@@ -359,7 +359,16 @@ export class MobModels {
   root.position.x=info.x;root.position.z=info.z;root.position.y=info.y+(Number(root.userData.yOffset)||0);
   root.userData.mobId=info.id;this.group.add(root);this.entries.set(info.id,{root,info:{...info},legs,crystal,beam,dragon,wither,warden,wings:dragon?.wings});
  }
- remove(id:string){const e=this.entries.get(id);if(e){this.group.remove(e.root);this.entries.delete(id);}}
+ remove(id:string){
+  const e=this.entries.get(id);
+  if(!e)return;
+  this.group.remove(e.root);
+  // Each Mob owns its mesh geometries; materials and textures are shared by the model cache.
+  e.root.traverse((object)=>{
+   if(object instanceof THREE.Mesh)object.geometry.dispose();
+  });
+  this.entries.delete(id);
+ }
  clear(){for(const id of [...this.entries.keys()])this.remove(id);}
  setRenderDistance(x:number,y:number,z:number,maxDistance:number){
   const limit=Number.isFinite(maxDistance)?Math.max(0,maxDistance):48,limitSq=limit*limit;

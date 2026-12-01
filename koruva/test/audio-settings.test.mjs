@@ -36,6 +36,7 @@ test("sound paths are assigned to the intended audio channel", () => {
   assert.equal(inferSoundCategory("step/grass1.ogg"), "blocks");
   assert.equal(inferSoundCategory("entity/player/hurt.ogg"), "players");
   assert.equal(inferSoundCategory("item/armor/equip_iron.ogg"), "players");
+  assert.equal(inferSoundCategory("random/classic_hurt.ogg"), "players");
   assert.equal(inferSoundCategory("random/click.ogg"), "ui");
   assert.equal(inferSoundCategory("ambient/cave/cave.ogg"), "ambient");
 });

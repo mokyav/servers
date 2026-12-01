@@ -206,7 +206,7 @@ export class SoundEngine {
 
   setListener(x: number, y: number, z: number, yaw: number) {
     if (![x, y, z, yaw].every(Number.isFinite)) return;
-    this.listener = { x, y, z, yaw };
+    this.listener.x = x; this.listener.y = y; this.listener.z = z; this.listener.yaw = yaw;
   }
 
   pool(directory: string, expression: RegExp): string[] {

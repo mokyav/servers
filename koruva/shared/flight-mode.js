@@ -6,3 +6,8 @@ export function canToggleFlight(mode) {
 export function isSpectatorFlightLocked(mode) {
   return mode === "spectator";
 }
+
+/** True when a stale creative/spectator-style flight flag must be cleared. */
+export function shouldResetFlightForMode(mode, isFlying) {
+  return mode !== "creative" && mode !== "spectator" && isFlying === true;
+}

@@ -165,6 +165,9 @@ export class SoundEngine {
         this.master.connect(this.context.destination);
       }
       if (this.context.state === "suspended") void this.context.resume().catch(() => undefined);
+      // A fresh user gesture should immediately retry music after an autoplay failure.
+      if (this.bgm?.paused && !this.bgm.ended) this.bgmRetryAt = 0;
+      else if (!this.bgm) this.bgmWait = 0;
     } catch { /* unsupported or restricted audio environment */ }
   }
 

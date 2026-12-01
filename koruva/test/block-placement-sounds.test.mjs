@@ -4,7 +4,7 @@ import { test } from "node:test";
 
 const source = readFileSync(new URL("../src/client/main.ts", import.meta.url), "utf8");
 
-function methodBody(startMarker: string, endMarker: string) {
+function methodBody(startMarker, endMarker) {
   const start = source.indexOf(startMarker);
   const end = source.indexOf(endMarker, start);
   assert.ok(start >= 0 && end > start, `Could not find method range: ${startMarker}`);

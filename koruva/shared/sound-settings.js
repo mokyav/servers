@@ -53,7 +53,7 @@ export function inferSoundCategory(path) {
   )) return "ui";
 
   if (normalized.startsWith("entity/player/") || normalized.startsWith("damage/") ||
-      normalized.startsWith("item/") ||
+      normalized.startsWith("item/") || normalized.startsWith("random/classic_hurt") ||
       (directory === "random" && (
         filename.startsWith("eat") || filename.startsWith("burp") ||
         filename.startsWith("levelup") || filename.startsWith("orb")

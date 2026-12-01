@@ -131,7 +131,7 @@ function applyPlaneAtlasUV(g:THREE.BufferGeometry,rect:[number,number,number,num
 interface DragonRig { head:THREE.Group; jaw:THREE.Group; wings:THREE.Group[]; wingTips:THREE.Group[]; neck:THREE.Group[]; tail:THREE.Group[]; legs:THREE.Group[]; legBaseX:number[] }
 interface WitherRig { heads:THREE.Group[]; ribcage:THREE.Group; tail:THREE.Group }
 interface WardenRig { head:THREE.Group; tendrils:THREE.Group[]; arms:THREE.Mesh[]; legs:THREE.Mesh[]; ribs:THREE.Group[] }
-interface MobEntry { root:THREE.Group; info:MobInfo; legs:THREE.Mesh[]; wings?:THREE.Group[]; crystal?:THREE.Mesh; beam?:THREE.Mesh; dragon?:DragonRig; wither?:WitherRig; warden?:WardenRig }
+interface MobEntry { root:THREE.Group; info:MobInfo; legs:THREE.Mesh[]; wings?:THREE.Group[]; crystal?:THREE.Mesh; beam?:THREE.Mesh; beamOrigin?:THREE.Vector3; beamDirection?:THREE.Vector3; beamUp?:THREE.Vector3; dragon?:DragonRig; wither?:WitherRig; warden?:WardenRig }
 
 export class MobModels {
  readonly group=new THREE.Group();
@@ -357,7 +357,7 @@ export class MobModels {
    else if(info.type==="warden")root.userData.yOffset=0;
   }
   root.position.x=info.x;root.position.z=info.z;root.position.y=info.y+(Number(root.userData.yOffset)||0);
-  root.userData.mobId=info.id;this.group.add(root);this.entries.set(info.id,{root,info:{...info},legs,crystal,beam,dragon,wither,warden,wings:dragon?.wings});
+  root.userData.mobId=info.id;this.group.add(root);this.entries.set(info.id,{root,info:{...info},legs,crystal,beam,beamOrigin:beam?new THREE.Vector3(0,.12,0):undefined,beamDirection:beam?new THREE.Vector3():undefined,beamUp:beam?new THREE.Vector3(0,1,0):undefined,dragon,wither,warden,wings:dragon?.wings});
  }
  remove(id:string){
   const e=this.entries.get(id);
@@ -387,7 +387,7 @@ export class MobModels {
    if(e.wither){e.wither.heads[0].rotation.y=Math.sin(t*.55)*.06;e.wither.heads[1].rotation.y=Math.sin(t*.8+1.4)*.16;e.wither.heads[2].rotation.y=Math.sin(t*.8-1.4)*.16;e.wither.ribcage.rotation.z=Math.sin(t*.35)*.025;e.wither.tail.rotation.y=Math.sin(t*.45)*.04;}
    if(e.warden){e.warden.head.rotation.y=Math.sin(t*.38)*.045;e.warden.tendrils.forEach((g,i)=>{g.rotation.z=Math.sin(t*.6+i*Math.PI)*.05;});e.warden.arms.forEach((m,i)=>{m.rotation.x=Math.sin(t*.75+i*Math.PI)*.035;});e.warden.ribs.forEach((g,i)=>{g.rotation.z=Math.sin(t*.5+i*Math.PI)*.025;});}
    if(e.crystal){e.crystal.rotation.y=t*.9;e.crystal.rotation.z=Math.sin(t*1.5)*.08;e.crystal.position.y=.1+Math.sin(t*2)*.12;}
-   if(e.beam){const origin=new THREE.Vector3(0,.12,0);const target=e.info.beamTarget?new THREE.Vector3(e.info.beamTarget[0]-e.info.x,e.info.beamTarget[1]-e.info.y,e.info.beamTarget[2]-e.info.z):new THREE.Vector3(0,36,0);const delta=target.sub(origin);const length=Math.max(.5,delta.length());e.beam.visible=true;e.beam.position.copy(origin).addScaledVector(delta,.5);e.beam.scale.y=length;e.beam.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),delta.normalize());}
+   if(e.beam&&e.beamOrigin&&e.beamDirection&&e.beamUp){const origin=e.beamOrigin,delta=e.beamDirection;const target=e.info.beamTarget;delta.set(target?target[0]-e.info.x:0,target?target[1]-e.info.y:36,target?target[2]-e.info.z:0).sub(origin);const length=Math.max(.5,delta.length());e.beam.visible=true;e.beam.position.copy(origin).addScaledVector(delta,.5);e.beam.scale.y=length;e.beam.quaternion.setFromUnitVectors(e.beamUp,delta.normalize());}
   }
  }
  target(camera:THREE.Camera,max=3.2):string|null{const ray=new THREE.Raycaster();ray.setFromCamera(new THREE.Vector2(0,0),camera);const hit=ray.intersectObject(this.group,true).find(x=>x.distance<=max);let o:THREE.Object3D|null=hit?.object??null;while(o&&o!==this.group){const id=o.userData.mobId;if(typeof id==="string")return id;o=o.parent;}return null;}

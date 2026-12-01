@@ -109,3 +109,14 @@ test("events from a previous music scene cannot delay the new scene's track", as
   assert.equal(FakeAudioElement.instances.length, 2, "the new scene should start music after its normal delay");
   assert.ok(FakeAudioElement.instances[1].src.includes("/assets/sounds/music/game/"));
 });
+
+test("setListener reuses its existing position object", async (t) => {
+  const engine = await createEngine(t);
+  const listener = (engine as any).listener;
+
+  engine.setListener(1, 2, 3, 0.5);
+  engine.setListener(4, 5, 6, 1);
+
+  assert.strictEqual((engine as any).listener, listener, "listener identity should remain stable across frames");
+  assert.deepEqual(listener, { x: 4, y: 5, z: 6, yaw: 1 });
+});

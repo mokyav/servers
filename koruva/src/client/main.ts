@@ -113,6 +113,7 @@ class Game {
   renderer = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: false, powerPreference: "high-performance" });
   scene = new THREE.Scene();
   camera = new THREE.PerspectiveCamera(75, 1, 0.05, 400);
+  private targetDirection = new THREE.Vector3();
   world = new World(1);
   soloRedstone = createSoloRedstoneRuntime({
     blockAt: (x, y, z) => this.world.get(x, y, z),
@@ -3749,7 +3750,7 @@ class Game {
     // body-origin ray can select a different block than the crosshair is pointing at.
     this.camera.updateWorldMatrix(true, false);
     const origin = this.camera.position;
-    const direction = this.camera.getWorldDirection(new THREE.Vector3());
+    const direction = this.camera.getWorldDirection(this.targetDirection);
     this.target = raycast(this.world, origin.x, origin.y, origin.z, direction.x, direction.y, direction.z, REACH);
     if (this.target) { this.highlight.visible = true; this.highlight.position.set(this.target.x + 0.5, this.target.y + 0.5, this.target.z + 0.5); }
     else this.highlight.visible = false;

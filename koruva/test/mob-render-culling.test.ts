@@ -29,8 +29,8 @@ test("MobModels skips per-frame animation for entities outside render distance",
 
   models.update(2);
 
-  assert.deepEqual(hiddenRoot.position, { x: 0, y: 0, z: 0 });
-  assert.equal(hiddenRoot.rotation.y, 0);
+  assert.deepEqual(hiddenRoot.position, { x: 10, y: 5, z: -4 }, "hidden entities should keep their transforms current");
+  assert.equal(hiddenRoot.rotation.y, 1);
   assert.ok(visibleRoot.position.x > 0, "visible entities should continue interpolating");
   assert.equal(visibleRoot.rotation.y, 1);
 });

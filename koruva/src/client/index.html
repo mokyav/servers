@@ -195,7 +195,20 @@
         <select id="mobile-handedness"><option value="right">右利き: 移動は左・操作は右</option><option value="left">左利き: 移動は右・操作は左</option></select>
       </label>
     </div>
-    <label class="slider">音量 <b id="volval"></b><input type="range" id="volume" min="0" max="100" step="5"></label>
+    <details id="audio-settings" class="audio-settings">
+      <summary>音声設定</summary>
+      <div class="audio-settings-grid">
+        <label class="slider">全体音量 <b id="volval"></b><input type="range" id="volume" min="0" max="100" step="1"></label>
+        <label class="slider">音楽 <b id="music-volval"></b><input type="range" id="volume-music" min="0" max="100" step="1"></label>
+        <label class="slider">天候 <b id="weather-volval"></b><input type="range" id="volume-weather" min="0" max="100" step="1"></label>
+        <label class="slider">ブロック <b id="blocks-volval"></b><input type="range" id="volume-blocks" min="0" max="100" step="1"></label>
+        <label class="slider">敵対的な生き物 <b id="hostile-volval"></b><input type="range" id="volume-hostile" min="0" max="100" step="1"></label>
+        <label class="slider">友好的な生き物 <b id="friendly-volval"></b><input type="range" id="volume-friendly" min="0" max="100" step="1"></label>
+        <label class="slider">プレイヤー <b id="players-volval"></b><input type="range" id="volume-players" min="0" max="100" step="1"></label>
+        <label class="slider">環境音 <b id="ambient-volval"></b><input type="range" id="volume-ambient" min="0" max="100" step="1"></label>
+        <label class="slider">UI <b id="ui-volval"></b><input type="range" id="volume-ui" min="0" max="100" step="1"></label>
+      </div>
+    </details>
     <label class="slider">Mob描画距離 <b id="entity-distance-val"></b>ブロック<input id="entity-distance" type="range" max="96" min="16" step="8"></label>
     <label class="slider">描画距離 <b id="rdval"></b><input type="range" id="rd" min="2" max="12" step="1"></label>
     <label class="slider">視点感度 <b id="sensval"></b><input type="range" id="sens" min="1" max="10" step="1"></label>

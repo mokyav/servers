@@ -1,6 +1,6 @@
 import { attackDelayTicks, damageMultiplier, attackChargeProgress } from "../../shared/combat.js";
 import { getDropCount } from "../../shared/item-drop.js";
-import { canToggleFlight, isSpectatorFlightLocked } from "../../shared/flight-mode.js";
+import { canToggleFlight, isSpectatorFlightLocked, shouldResetFlightForMode } from "../../shared/flight-mode.js";
 import * as THREE from "three";
 import { B, BLOCK_COUNT, BLOCKS, INVENTORY_ITEMS, MINECRAFT_ITEM_TO_RUNTIME_ID, blockItemId, blockPlacementId, blockStateVariantId, resolveBlockStateChanges } from "../../shared/blocks";
 import { craftFromGrid, craftGridForRecipe, craftRecipeFitsGrid, createCraftRecipes, getBlockDrops, miningTimeSeconds } from "../../shared/gameplay.js";
@@ -51,6 +51,7 @@ import { heightAt, LEGACY_WORLDGEN_VERSION, normalizeWorldgenVersion, WORLDGEN_V
 import { readMinecraftSkin } from "./skin-upload";
 import { DEFAULT_SKIN_IMAGE } from "./default-skin";
 import { sound, type MusicScene } from "./sound";
+import type { SoundCategory } from "../../shared/sound-settings.js";
 import type { MobInfo } from "../../shared/entities";
 
 import { nextRepeaterDelayBlockId } from "../../shared/redstone-world.js";
@@ -470,15 +471,33 @@ class Game {
     $("btn-admin-close").addEventListener("click", () => this.closeAdmin());
     $("btn-copycode").addEventListener("click", () => this.copyLink());
     $("copylink").addEventListener("click", () => this.copyLink());
-    const volume = $<HTMLInputElement>("volume");
-    const volumeValue = $("volval");
-    volume.value = String(Math.round(sound.volume * 100));
-    volumeValue.textContent = volume.value;
-    volume.addEventListener("input", () => {
-      sound.setVolume(Number(volume.value) / 100);
-      volumeValue.textContent = volume.value;
-      sound.fx("random/pop", { key: "volume-test", minGap: 0.15 });
-    });
+    const audioVolumeControls: { id: string; outputId: string; category: SoundCategory | null }[] = [
+      { id: "volume", outputId: "volval", category: null },
+      { id: "volume-music", outputId: "music-volval", category: "music" },
+      { id: "volume-weather", outputId: "weather-volval", category: "weather" },
+      { id: "volume-blocks", outputId: "blocks-volval", category: "blocks" },
+      { id: "volume-hostile", outputId: "hostile-volval", category: "hostile" },
+      { id: "volume-friendly", outputId: "friendly-volval", category: "friendly" },
+      { id: "volume-players", outputId: "players-volval", category: "players" },
+      { id: "volume-ambient", outputId: "ambient-volval", category: "ambient" },
+      { id: "volume-ui", outputId: "ui-volval", category: "ui" },
+    ];
+    for (const control of audioVolumeControls) {
+      const input = $<HTMLInputElement>(control.id);
+      const output = $(control.outputId);
+      const current = control.category ? sound.getCategoryVolume(control.category) : sound.volume;
+      input.value = String(Math.round(current * 100));
+      output.textContent = `${input.value}%`;
+      input.addEventListener("input", () => {
+        const value = Math.max(0, Math.min(100, Number(input.value))) / 100;
+        if (control.category) sound.setCategoryVolume(control.category, value);
+        else sound.setVolume(value);
+        output.textContent = `${input.value}%`;
+        if (control.category === null || control.category === "ui") {
+          sound.fx("random/pop", { key: "volume-test", minGap: 0.15, category: "ui" });
+        }
+      });
+    }
     const rd = $<HTMLInputElement>("rd"), sens = $<HTMLInputElement>("sens");
     const quality = $<HTMLSelectElement>("quality-level"), autoOptimize = $<HTMLInputElement>("auto-optimize");
     const entityDistance = $<HTMLInputElement>("entity-distance");
@@ -2119,9 +2138,10 @@ class Game {
         if (m.t === "init") {
           gotInit = true;
           this.myId = m.id;
+          const previousMode = this.gameMode;
           this.gameMode = m.mode;
           this.isHost = m.host;
-          this.fly = m.mode === "creative" || isSpectatorFlightLocked(m.mode);
+          this.syncFlightForGameMode(m.mode, previousMode);
           if (m.vitals) this.applyVitals(m.vitals);
           // The server owns the player's saved dimension and transform. Do not inherit the
           // previous local World.dimensionId when joining a different room or re-entering.
@@ -2504,7 +2524,7 @@ class Game {
     }
     if (previous && state === "attack" && previous.state !== "attack") sound.mob(mob.type, "attack", at);
     if (mob.type === "creeper" && state === "fuse" && previous && previous.state !== "fuse") {
-      sound.play("random/fuse.ogg", { at, range: 16, key: "creeper-fuse-" + mob.id });
+      sound.play("random/fuse.ogg", { at, range: 16, key: "creeper-fuse-" + mob.id, category: "hostile" });
     }
     this.soundMobs.set(mob.id, { type: mob.type, x: mob.x, y: mob.y, z: mob.z, health, state, hurtSeenAt, d: distance });
     while (this.soundMobs.size > 400) {
@@ -2519,7 +2539,7 @@ class Game {
     this.soundMobs.delete(id);
     if (!tracked || tracked.type === "end_crystal") return;
     if (tracked.type === "creeper" && tracked.state === "fuse") {
-      sound.fx("random/explode", { at: [tracked.x, tracked.y + 0.6, tracked.z], range: 48, key: "creeper-explosion", minGap: 0.25 });
+      sound.fx("random/explode", { at: [tracked.x, tracked.y + 0.6, tracked.z], range: 48, key: "creeper-explosion", minGap: 0.25, category: "hostile" });
       return;
     }
     const recentlyHurt = performance.now() - tracked.hurtSeenAt < 2500;
@@ -2787,7 +2807,7 @@ class Game {
     this.sendStackData();
     this.hotbarUI.refresh(); if (this.state === "inventory") this.renderInventorySlots();
     this.autosave(true);
-    sound.fx("random/pop", { volume: 0.5, pitch: 0.9 + Math.random() * 0.25, key: "item-pickup", minGap: 0.06 });
+    sound.fx("random/pop", { volume: 0.5, pitch: 0.9 + Math.random() * 0.25, key: "item-pickup", minGap: 0.06, category: "players" });
     toast(`${BLOCKS[id].name} +${accepted}`, 700);
     return accepted;
   }
@@ -2822,10 +2842,15 @@ class Game {
     }
   }
 
+  private updateSurvivalHudVisibility() {
+    const visible = this.survival;
+    $("hearts").hidden = !visible;
+    $("hunger").hidden = !visible;
+    $("experience-hud").hidden = !visible;
+  }
+
   updateSurvivalHud() {
-    $("hearts").hidden = !this.survival;
-    $("hunger").hidden = !this.survival;
-    $("experience-hud").hidden = !this.survival;
+    this.updateSurvivalHudVisibility();
     renderHearts(this.health);
     renderHunger(this.hunger);
   }
@@ -2833,8 +2858,12 @@ class Game {
   effectAmp(id: EffectId): number { return this.vitals.activeEffects.find(e => e.effectId === id)?.amplifier ?? -1; }
   applyVitals(v: PlayerVitals, event?: "death" | "respawn") {
     this.vitalsSound(this.vitals, v, event);
+    const previousMode = this.gameMode;
     const wasDead=this.vitals.dead; this.vitals=v; this.health=v.health; this.hunger=v.foodLevel;
-    this.gameMode=v.gameMode; renderHearts(v.health,v.maxHealth,v.activeEffects.map(e=>e.effectId),v.absorptionAmount);
+    this.gameMode=v.gameMode;
+    if (this.gameMode !== previousMode) this.syncFlightForGameMode(this.gameMode, previousMode);
+    this.updateSurvivalHudVisibility();
+    renderHearts(v.health,v.maxHealth,v.activeEffects.map(e=>e.effectId),v.absorptionAmount);
     renderHunger(v.foodLevel,v.activeEffects.some(e=>e.effectId==="hunger"));
     const xp = getExperienceProgress(v.experience ?? 0);
     $("experience-level").textContent = String(xp.level);
@@ -2886,12 +2915,34 @@ class Game {
     for(const food of entries){const b=document.createElement("button");b.className="food-button";b.textContent=this.vitals.eatingFoodId===food.id?`${food.name} 食事中…`:`${food.name} ×${this.vitals.foodCounts[food.id]}`;b.title=`満腹度 +${food.foodLevel} / 隠し満腹度 +${food.saturation}`;b.disabled=!this.survival||!!this.vitals.eatingFoodId||(this.vitals.foodLevel>=20&&!food.canEatWhenFull);b.addEventListener("click",()=>this.net.send({t:"eat",foodId:food.id}));el.appendChild(b);}
   }
 
+  /** ゲームモード変更時に、モードに応じた飛行状態へ正規化する。 */
+  private syncFlightForGameMode(mode: GameMode, previousMode: GameMode) {
+    const wasFreeFlying = this.fly || isSpectatorFlightLocked(previousMode);
+    if (isSpectatorFlightLocked(mode)) {
+      this.fly = true;
+      this.fallFlying = false;
+      this.body.vy = 0;
+      return;
+    }
+    if (mode === "creative") {
+      this.fly = true;
+      this.fallFlying = false;
+      return;
+    }
+    this.fly = false;
+    if (shouldResetFlightForMode(mode, wasFreeFlying)) {
+      this.fallFlying = false;
+      this.body.vy = 0;
+    }
+  }
+
   /** /gamemode でルームのモードが変わったとき */
   applyGameMode(mode: GameMode) {
     if (this.gameMode === mode) return;
+    const previousMode = this.gameMode;
     this.gameMode = mode;
     this.vitals.gameMode = mode;
-    this.fly = mode === "creative" || isSpectatorFlightLocked(mode);
+    this.syncFlightForGameMode(mode, previousMode);
     this.stopDig();
     if (this.survival) {
       this.pruneHotbar();
@@ -3183,7 +3234,7 @@ class Game {
         else this.stackData={...this.stackData,[active.slotKey]:damage.record!};
         this.sendStackData();
       }
-      this.projectileEntities.removeBobber(active.id);this.localFishing=null;this.autosave(true);sound.fx("entity/bobber/retrieve",{key:"local-fishing-catch"});sound.fx("random/pop",{key:"local-fishing-loot",minGap:0.08});toast(`${BLOCKS[lootId]?.name??loot.itemKey} を釣り上げました`);return;
+      this.projectileEntities.removeBobber(active.id);this.localFishing=null;this.autosave(true);sound.fx("entity/bobber/retrieve",{key:"local-fishing-catch"});sound.fx("random/pop",{key:"local-fishing-loot",minGap:0.08,category:"players"});toast(`${BLOCKS[lootId]?.name??loot.itemKey} を釣り上げました`);return;
     }
     const yaw=this.yaw,pitch=this.pitch,cp=Math.cos(pitch),dx=-Math.sin(yaw)*cp,dy=-Math.sin(pitch),dz=-Math.cos(yaw)*cp;
     const waterIds=new Set([B.WATER,MINECRAFT_BLOCK_TO_RUNTIME_ID["minecraft:water"]??0].filter(id=>id>0));
@@ -3549,6 +3600,11 @@ class Game {
 
   updatePlayer(dt: number, now: number) {
     const b = this.body;
+    if (shouldResetFlightForMode(this.gameMode, this.fly)) {
+      this.fly = false;
+      this.fallFlying = false;
+      b.vy = 0;
+    }
     if (isSpectatorFlightLocked(this.gameMode)) {
       this.fly = true;
       this.fallFlying = false;

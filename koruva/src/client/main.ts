@@ -2524,7 +2524,7 @@ class Game {
     }
     if (previous && state === "attack" && previous.state !== "attack") sound.mob(mob.type, "attack", at);
     if (mob.type === "creeper" && state === "fuse" && previous && previous.state !== "fuse") {
-      sound.play("random/fuse.ogg", { at, range: 16, key: "creeper-fuse-" + mob.id });
+      sound.play("random/fuse.ogg", { at, range: 16, key: "creeper-fuse-" + mob.id, category: "hostile" });
     }
     this.soundMobs.set(mob.id, { type: mob.type, x: mob.x, y: mob.y, z: mob.z, health, state, hurtSeenAt, d: distance });
     while (this.soundMobs.size > 400) {
@@ -2539,7 +2539,7 @@ class Game {
     this.soundMobs.delete(id);
     if (!tracked || tracked.type === "end_crystal") return;
     if (tracked.type === "creeper" && tracked.state === "fuse") {
-      sound.fx("random/explode", { at: [tracked.x, tracked.y + 0.6, tracked.z], range: 48, key: "creeper-explosion", minGap: 0.25 });
+      sound.fx("random/explode", { at: [tracked.x, tracked.y + 0.6, tracked.z], range: 48, key: "creeper-explosion", minGap: 0.25, category: "hostile" });
       return;
     }
     const recentlyHurt = performance.now() - tracked.hurtSeenAt < 2500;
@@ -2807,7 +2807,7 @@ class Game {
     this.sendStackData();
     this.hotbarUI.refresh(); if (this.state === "inventory") this.renderInventorySlots();
     this.autosave(true);
-    sound.fx("random/pop", { volume: 0.5, pitch: 0.9 + Math.random() * 0.25, key: "item-pickup", minGap: 0.06 });
+    sound.fx("random/pop", { volume: 0.5, pitch: 0.9 + Math.random() * 0.25, key: "item-pickup", minGap: 0.06, category: "players" });
     toast(`${BLOCKS[id].name} +${accepted}`, 700);
     return accepted;
   }
@@ -3234,7 +3234,7 @@ class Game {
         else this.stackData={...this.stackData,[active.slotKey]:damage.record!};
         this.sendStackData();
       }
-      this.projectileEntities.removeBobber(active.id);this.localFishing=null;this.autosave(true);sound.fx("entity/bobber/retrieve",{key:"local-fishing-catch"});sound.fx("random/pop",{key:"local-fishing-loot",minGap:0.08});toast(`${BLOCKS[lootId]?.name??loot.itemKey} を釣り上げました`);return;
+      this.projectileEntities.removeBobber(active.id);this.localFishing=null;this.autosave(true);sound.fx("entity/bobber/retrieve",{key:"local-fishing-catch"});sound.fx("random/pop",{key:"local-fishing-loot",minGap:0.08,category:"players"});toast(`${BLOCKS[lootId]?.name??loot.itemKey} を釣り上げました`);return;
     }
     const yaw=this.yaw,pitch=this.pitch,cp=Math.cos(pitch),dx=-Math.sin(yaw)*cp,dy=-Math.sin(pitch),dz=-Math.cos(yaw)*cp;
     const waterIds=new Set([B.WATER,MINECRAFT_BLOCK_TO_RUNTIME_ID["minecraft:water"]??0].filter(id=>id>0));

@@ -33,15 +33,32 @@ export function normalizeSoundCategoryVolumes(value) {
   return normalized;
 }
 
-/** Choose the channel for a regular one-shot sound path. Creature sounds override this in SoundEngine.mob(). */
+/** Choose a channel for regular one-shot sounds. Creature sounds override this in SoundEngine.mob(). */
 export function inferSoundCategory(path) {
-  const normalized = String(path ?? "").replace(/^\\/+/, "").replace(/\\.ogg$/i, "").toLowerCase();
+  let normalized = String(path ?? "").toLowerCase();
+  while (normalized.startsWith("/")) normalized = normalized.slice(1);
+  if (normalized.endsWith(".ogg")) normalized = normalized.slice(0, -4);
+
   if (normalized.startsWith("music/")) return "music";
   if (normalized.startsWith("weather/")) return "weather";
   if (normalized.startsWith("block/") || normalized.startsWith("dig/") || normalized.startsWith("step/")) return "blocks";
-  if (normalized.startsWith("ui/") || /^random\\/(?:click|pop)(?:\\d|$)/.test(normalized)) return "ui";
+  if (normalized.startsWith("ui/")) return "ui";
+
+  const slash = normalized.lastIndexOf("/");
+  const directory = slash >= 0 ? normalized.slice(0, slash) : "";
+  const filename = slash >= 0 ? normalized.slice(slash + 1) : normalized;
+  if (directory === "random" && (
+    filename === "click" || filename.startsWith("click") ||
+    filename === "pop" || filename.startsWith("pop")
+  )) return "ui";
+
   if (normalized.startsWith("entity/player/") || normalized.startsWith("damage/") ||
-      normalized.startsWith("item/") || /^random\\/(?:eat|burp|levelup|orb)(?:\\d|$)/.test(normalized)) return "players";
-  if (normalized.startsWith("ambient/")) return "ambient";
+      normalized.startsWith("item/") ||
+      (directory === "random" && (
+        filename.startsWith("eat") || filename.startsWith("burp") ||
+        filename.startsWith("levelup") || filename.startsWith("orb")
+      ))) return "players";
+
+  if (normalized.startsWith("random/wood_click")) return "blocks";
   return "ambient";
 }

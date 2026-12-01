@@ -13,7 +13,8 @@ test("block targeting ray starts at the rendered camera and follows its world di
 
   assert.match(aim, /this\.camera\.updateWorldMatrix\(true, false\)/);
   assert.match(aim, /const origin = this\.camera\.position/);
-  assert.match(aim, /this\.camera\.getWorldDirection\(new THREE\.Vector3\(\)\)/);
+  assert.match(main, /private targetDirection = new THREE\.Vector3\(\)/);
+  assert.match(aim, /this\.camera\.getWorldDirection\(this\.targetDirection\)/);
   assert.match(aim, /raycast\(this\.world, origin\.x, origin\.y, origin\.z, direction\.x, direction\.y, direction\.z, REACH\)/);
   assert.doesNotMatch(aim, /this\.body\.x|this\.body\.y|this\.body\.z|this\.yaw|this\.pitch/,
     "target ray must not use a separate player-body origin or independently reconstructed direction");

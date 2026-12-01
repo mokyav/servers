@@ -3292,6 +3292,8 @@ class Game {
       this.world.setBlock(x, y, z, lower); this.world.setBlock(x, y + 1, z, upper);
       this.net.send({ t: "place-door", x, y, z, blockId: lower });
     } else { this.world.setBlock(x, y, z, lower); this.world.setBlock(x, y + 1, z, upper); this.updateSoloBlockBehaviors(x, y, z); }
+    // A door occupies two cells, but should produce one placement sound.
+    this.blockChangeSound(lowerCurrent, lower, x, y, z, true);
     if (this.gameMode === "survival" && this.mode === "solo") this.useItem(itemId);
   }
 
@@ -3300,20 +3302,24 @@ class Game {
     const facing = String(BLOCKS[footId]?.state?.facing ?? "north");
     const [dx, dz] = ({ north: [0,-1], east: [1,0], south: [0,1], west: [-1,0] } as Record<string,[number,number]>)[facing] ?? [0,-1];
     const hx = x + dx, hz = z + dz, head = blockStateVariantId(footId, { part: "head" });
+    const footCurrent = this.world.get(x,y,z), headCurrent = this.world.get(hx,y,hz);
     const replaceable = (id: number) => isReplaceableBlock(id, BLOCKS);
-    if (!head || head === footId && BLOCKS[head]?.state?.part !== "head" || !replaceable(this.world.get(x,y,z)) || !replaceable(this.world.get(hx,y,hz)) || !BLOCKS[this.world.get(x,y-1,z)]?.solid || !BLOCKS[this.world.get(hx,y-1,hz)]?.solid) return;
+    if (!head || head === footId && BLOCKS[head]?.state?.part !== "head" || !replaceable(footCurrent) || !replaceable(headCurrent) || !BLOCKS[this.world.get(x,y-1,z)]?.solid || !BLOCKS[this.world.get(hx,y-1,hz)]?.solid) return;
     const body = this.body, hw = PLAYER_W / 2;
     const overlaps = (bx:number,bz:number) => body.x+hw>bx && body.x-hw<bx+1 && body.y+PLAYER_H>y && body.y<y+1 && body.z+hw>bz && body.z-hw<bz+1;
     if (overlaps(x,z) || overlaps(hx,hz)) return;
     if (this.mode === "room") {
       if (!this.net.connected) return;
       const a = `${x},${y},${z}`, b = `${hx},${y},${hz}`;
-      if (!this.pending.has(a)) this.pending.set(a, this.world.get(x,y,z)); if (!this.pending.has(b)) this.pending.set(b, this.world.get(hx,y,hz));
+      if (!this.pending.has(a)) this.pending.set(a, footCurrent); if (!this.pending.has(b)) this.pending.set(b, headCurrent);
       this.world.setBlock(x,y,z,footId); this.world.setBlock(hx,y,hz,head);
-      this.net.send({ t: "place-bed", x, y, z, blockId: footId }); return;
+      this.net.send({ t: "place-bed", x, y, z, blockId: footId });
+    } else {
+      this.world.setBlock(x,y,z,footId); this.world.setBlock(hx,y,hz,head);
+      this.updateSoloBlockBehaviors(x,y,z); this.updateSoloBlockBehaviors(hx,y,hz);
     }
-    this.world.setBlock(x,y,z,footId); this.world.setBlock(hx,y,hz,head);
-    this.updateSoloBlockBehaviors(x,y,z); this.updateSoloBlockBehaviors(hx,y,hz);
+    // A bed occupies two cells, but should produce one placement sound.
+    this.blockChangeSound(footCurrent, footId, x, y, z, true);
     if (this.gameMode === "survival") this.useItem(itemId);
   }
 

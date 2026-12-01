@@ -1,12 +1,16 @@
+import { DEFAULT_SOUND_CATEGORY_VOLUMES, inferSoundCategory, normalizeSoundCategoryVolumes, SOUND_CATEGORIES } from "../../shared/sound-settings.js";
+import type { SoundCategory, SoundCategoryVolumes } from "../../shared/sound-settings.js";
 const BASE = "/assets/sounds/";
 const VOLUME_KEY = "koruva.volume";
 const MAX_VOICES = 24;
 const MAX_BUFFER_CACHE = 48;
 const MAX_PLAY_KEYS = 512;
+const SOUND_SETTINGS_KEY = "koruva.sound-categories";
 
 export type Vec = [number, number, number];
 export interface PlayOpts {
   volume?: number;
+  category?: SoundCategory;
   pitch?: number;
   at?: Vec;
   range?: number;
@@ -37,6 +41,15 @@ export function blockMaterial(blockKey: string): Material {
     "fence", "sign", "door", "note_block", "jukebox", "bamboo", "composter", "lectern", "loom", "torch")) return "wood";
   return "stone";
 }
+
+const HOSTILE_MOBS = new Set([
+  "blaze", "bogged", "breeze", "cave_spider", "creeper", "drowned", "elder_guardian",
+  "ender_dragon", "endermite", "evoker", "ghast", "guardian", "hoglin", "husk",
+  "magma_cube", "phantom", "piglin_brute", "pillager", "ravager", "shulker",
+  "silverfish", "skeleton", "slime", "stray", "vex", "vindicator", "warden",
+  "witch", "wither", "wither_skeleton", "zoglin", "zombie", "zombie_villager",
+  "zombified_piglin",
+]);
 
 const MOB_DIR: Record<string, string> = {
   cave_spider: "mob/spider",
@@ -90,6 +103,7 @@ const escapeRegExp = (value: string) => value.replace(/[.*+?^$|()[\]\\]/g, "\\$&
 
 class SoundEngine {
   volume = 0.6;
+  categoryVolumes: SoundCategoryVolumes = normalizeSoundCategoryVolumes(DEFAULT_SOUND_CATEGORY_VOLUMES);
   private context: AudioContext | null = null;
   private master: GainNode | null = null;
   private files = new Set<string>();
@@ -114,8 +128,12 @@ class SoundEngine {
         const value = Number(saved);
         if (Number.isFinite(value)) this.volume = Math.max(0, Math.min(1, value));
       }
+      const savedCategories = localStorage.getItem(SOUND_SETTINGS_KEY);
+      if (savedCategories !== null) {
+        this.categoryVolumes = normalizeSoundCategoryVolumes(JSON.parse(savedCategories));
+      }
       if (this.master) this.master.gain.value = this.volume;
-    } catch { /* localStorage can be unavailable */ }
+    } catch { /* localStorage can be unavailable or settings may be malformed */ }
     try {
       const response = await fetch(BASE + "manifest.json", { cache: "force-cache" });
       if (!response.ok) return;
@@ -153,8 +171,33 @@ class SoundEngine {
     if (!Number.isFinite(value)) return;
     this.volume = Math.max(0, Math.min(1, value));
     if (this.master) this.master.gain.value = this.volume;
-    if (this.bgm) this.bgm.volume = this.volume * MUSIC_GAIN;
-    try { localStorage.setItem(VOLUME_KEY, String(this.volume)); } catch { /* localStorage can be unavailable */ }
+    this.applyMusicVolume();
+    this.persistSettings();
+  }
+
+  getCategoryVolume(category: SoundCategory): number {
+    return this.categoryVolumes[category];
+  }
+
+  setCategoryVolume(category: SoundCategory, value: number) {
+    if (!SOUND_CATEGORIES.includes(category) || !Number.isFinite(value)) return;
+    this.categoryVolumes = {
+      ...this.categoryVolumes,
+      [category]: Math.max(0, Math.min(1, value)),
+    };
+    this.applyMusicVolume();
+    this.persistSettings();
+  }
+
+  private applyMusicVolume() {
+    if (this.bgm) this.bgm.volume = this.volume * this.categoryVolumes.music * MUSIC_GAIN;
+  }
+
+  private persistSettings() {
+    try {
+      localStorage.setItem(VOLUME_KEY, String(this.volume));
+      localStorage.setItem(SOUND_SETTINGS_KEY, JSON.stringify(this.categoryVolumes));
+    } catch { /* localStorage can be unavailable */ }
   }
 
   setListener(x: number, y: number, z: number, yaw: number) {
@@ -212,12 +255,15 @@ class SoundEngine {
     const normalized = path.replace(/^\/+/, "");
     const file = normalized.endsWith(".ogg") ? normalized : normalized + ".ogg";
     if (!this.files.has(file)) return;
+    const category = options.category ?? inferSoundCategory(file);
+    const categoryVolume = this.categoryVolumes[category];
+    if (categoryVolume <= 0) return;
     const now = performance.now() / 1000;
     const key = options.key ?? file;
     if (now - (this.lastPlay.get(key) ?? -Infinity) < Math.max(0, options.minGap ?? 0.03)) return;
     if (this.voices + this.pendingVoices >= MAX_VOICES) return;
 
-    let gain = Math.max(0, Math.min(2, options.volume ?? 1));
+    let gain = Math.max(0, Math.min(2, options.volume ?? 1)) * categoryVolume;
     let pan = 0;
     if (options.at) {
       const dx = options.at[0] - this.listener.x;
@@ -307,7 +353,7 @@ class SoundEngine {
     if (list.length > 1 && selected === this.bgmLast) selected = list[(list.indexOf(selected) + 1) % list.length];
     this.bgmLast = selected;
     const player = new Audio(BASE + selected);
-    player.preload = "none"; player.volume = this.volume * MUSIC_GAIN;
+    player.preload = "none"; player.volume = this.volume * this.categoryVolumes.music * MUSIC_GAIN;
     player.onended = () => { if (this.bgm === player) this.bgm = null; this.bgmWait = 60 + Math.random() * 120; };
     player.onerror = () => { if (this.bgm === player) this.bgm = null; this.bgmWait = 45; };
     this.bgm = player;
@@ -318,16 +364,16 @@ class SoundEngine {
     const key = itemKey.replace(/^minecraft:/, "");
     const material = ["chainmail", "copper", "diamond", "golden", "iron", "leather", "netherite"].find(candidate => key.startsWith(candidate));
     const name = material === "chainmail" ? "chain" : material === "golden" ? "gold" : material ?? "generic";
-    this.fx("item/armor/equip_" + name, { key: "armor-equip", volume: 0.8, minGap: 0.08 });
+    this.fx("item/armor/equip_" + name, { key: "armor-equip", volume: 0.8, minGap: 0.08, category: "players" });
   }
 
   click(blockKey: string, at?: Vec) {
     const wood = /oak|spruce|birch|jungle|acacia|dark_oak|mangrove|cherry|pale_oak|bamboo|crimson|warped|wooden|lectern/.test(blockKey);
-    this.fx(wood ? "random/wood_click" : "random/click", { at, key: "block-click", volume: 0.8, pitch: randomBetween(0.9, 1.1) });
+    this.fx(wood ? "random/wood_click" : "random/click", { at, key: "block-click", volume: 0.8, pitch: randomBetween(0.9, 1.1), category: "ui" });
   }
 
   ui() {
-    const options = { volume: 0.55, key: "ui-click", minGap: 0.05 };
+    const options = { volume: 0.55, key: "ui-click", minGap: 0.05, category: "ui" as const };
     if (this.pool("random", /^click\d*\.ogg$/).length) this.fx("random/click", options);
     else this.playPool("ui/button", /^click\d*\.ogg$/, options);
   }
@@ -380,7 +426,7 @@ class SoundEngine {
     const volume = kind === "step" ? 0.15 : kind === "hit" ? 0.25 : 1;
     const pitch = (kind === "step" ? 1 : kind === "hit" ? 0.5 : 0.8) *
       randomBetween(0.94, 1.06) * (material === "metal" ? 1.25 : 1);
-    const options: PlayOpts = { volume, pitch, at, key: "block-" + kind, minGap: kind === "step" ? 0.08 : 0.04, ...extra };
+    const options: PlayOpts = { volume, pitch, at, key: "block-" + kind, minGap: kind === "step" ? 0.08 : 0.04, category: "blocks", ...extra };
     if (this.playBlockDirectory(kind, blockKey, options)) return;
     if (material === "glass" && kind === "break") { this.fx("random/glass", { ...options, pitch: randomBetween(0.9, 1.1) }); return; }
     if (kind === "place") {
@@ -403,7 +449,7 @@ class SoundEngine {
       : key.includes("trapdoor") ? "block/wooden_trapdoor"
       : "block/wooden_door";
     const expression = directory.includes("copper") ? /^toggle/ : open ? /^open/ : /^close/;
-    this.playPool(directory, expression, { at, volume: 0.85, pitch: randomBetween(0.95, 1.05), key: "door-" + directory, minGap: 0.25 });
+    this.playPool(directory, expression, { at, volume: 0.85, pitch: randomBetween(0.95, 1.05), key: "door-" + directory, minGap: 0.25, category: "blocks" });
   }
 
   mob(type: string, kind: MobSoundKind, at?: Vec) {
@@ -417,6 +463,7 @@ class SoundEngine {
     if (!directory) return;
     this.playPool(directory, MOB_RE[kind], {
       at, volume: kind === "say" ? 0.65 : 0.9,
+      category: HOSTILE_MOBS.has(normalized) ? "hostile" : "friendly",
       range: kind === "say" ? 16 : 24,
       pitch: randomBetween(0.95, 1.05),
       key: "mob-" + kind + "-" + normalized, minGap: 0.12,

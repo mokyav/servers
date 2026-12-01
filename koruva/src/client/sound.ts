@@ -101,7 +101,7 @@ const BLOCK_DIR_ALIAS: Record<string, string[][]> = {
 const randomBetween = (min: number, max: number) => min + Math.random() * (max - min);
 const escapeRegExp = (value: string) => value.replace(/[.*+?^$|()[\]\\]/g, "\\$&");
 
-class SoundEngine {
+export class SoundEngine {
   volume = 0.6;
   categoryVolumes: SoundCategoryVolumes = normalizeSoundCategoryVolumes(DEFAULT_SOUND_CATEGORY_VOLUMES);
   private context: AudioContext | null = null;
@@ -116,6 +116,7 @@ class SoundEngine {
   private listener = { x: 0, y: 0, z: 0, yaw: 0 };
   private bgm: HTMLAudioElement | null = null;
   private bgmWait = 2;
+  private bgmRetryAt = 0;
   private bgmLast = "";
   private bgmScene: MusicScene = "menu";
   private blockDirs: { dir: string; seq: string[] }[] | null = null;
@@ -164,6 +165,9 @@ class SoundEngine {
         this.master.connect(this.context.destination);
       }
       if (this.context.state === "suspended") void this.context.resume().catch(() => undefined);
+      // A fresh user gesture should immediately retry music after an autoplay failure.
+      if (this.bgm?.paused && !this.bgm.ended) this.bgmRetryAt = 0;
+      else if (!this.bgm) this.bgmWait = 0;
     } catch { /* unsupported or restricted audio environment */ }
   }
 
@@ -202,7 +206,7 @@ class SoundEngine {
 
   setListener(x: number, y: number, z: number, yaw: number) {
     if (![x, y, z, yaw].every(Number.isFinite)) return;
-    this.listener = { x, y, z, yaw };
+    this.listener.x = x; this.listener.y = y; this.listener.z = z; this.listener.yaw = yaw;
   }
 
   pool(directory: string, expression: RegExp): string[] {
@@ -338,10 +342,38 @@ class SoundEngine {
   updateMusic(dt: number, scene: MusicScene) {
     if (!this.context) return;
     if (scene !== this.bgmScene) {
-      this.bgmScene = scene; this.bgm?.pause(); this.bgm = null; this.bgmWait = scene === "menu" ? 1 : 4;
+      const previous = this.bgm;
+      this.bgmScene = scene;
+      this.bgm = null;
+      if (previous) {
+        // Ignore media events from a track that belongs to the previous scene.
+        previous.onended = null;
+        previous.onerror = null;
+        previous.pause();
+      }
+      this.bgmWait = scene === "menu" ? 1 : 4;
+      this.bgmRetryAt = 0;
     }
     if (this.bgm) {
-      if (this.bgm.paused && !this.bgm.ended) void this.bgm.play().catch(() => undefined);
+      const player = this.bgm;
+      if (player.ended) {
+        if (this.bgm === player) {
+          this.bgm = null;
+          this.bgmWait = 60 + Math.random() * 120;
+          this.bgmRetryAt = 0;
+        }
+      } else if (player.paused && performance.now() >= this.bgmRetryAt) {
+        // updateMusic runs every animation frame; a rejected play() must not be retried
+        // on every frame while the media element remains paused.
+        this.bgmRetryAt = performance.now() + 12_000;
+        void player.play().catch(() => {
+          if (this.bgm !== player) return;
+          player.pause();
+          this.bgm = null;
+          this.bgmWait = 12;
+          this.bgmRetryAt = 0;
+        });
+      }
       return;
     }
     this.bgmWait -= Math.max(0, dt);
@@ -354,10 +386,25 @@ class SoundEngine {
     this.bgmLast = selected;
     const player = new Audio(BASE + selected);
     player.preload = "none"; player.volume = this.volume * this.categoryVolumes.music * MUSIC_GAIN;
-    player.onended = () => { if (this.bgm === player) this.bgm = null; this.bgmWait = 60 + Math.random() * 120; };
-    player.onerror = () => { if (this.bgm === player) this.bgm = null; this.bgmWait = 45; };
+    player.onended = () => {
+      if (this.bgm !== player) return;
+      this.bgm = null;
+      this.bgmWait = 60 + Math.random() * 120;
+      this.bgmRetryAt = 0;
+    };
+    player.onerror = () => {
+      if (this.bgm !== player) return;
+      this.bgm = null;
+      this.bgmWait = 45;
+      this.bgmRetryAt = 0;
+    };
     this.bgm = player;
-    void player.play().catch(() => { if (this.bgm === player) this.bgm = null; this.bgmWait = 12; });
+    void player.play().catch(() => {
+      if (this.bgm !== player) return;
+      this.bgm = null;
+      this.bgmWait = 12;
+      this.bgmRetryAt = 0;
+    });
   }
 
   armorEquip(itemKey: string) {

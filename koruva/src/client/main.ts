@@ -113,6 +113,7 @@ class Game {
   renderer = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: false, powerPreference: "high-performance" });
   scene = new THREE.Scene();
   camera = new THREE.PerspectiveCamera(75, 1, 0.05, 400);
+  private targetDirection = new THREE.Vector3();
   world = new World(1);
   soloRedstone = createSoloRedstoneRuntime({
     blockAt: (x, y, z) => this.world.get(x, y, z),
@@ -3291,6 +3292,8 @@ class Game {
       this.world.setBlock(x, y, z, lower); this.world.setBlock(x, y + 1, z, upper);
       this.net.send({ t: "place-door", x, y, z, blockId: lower });
     } else { this.world.setBlock(x, y, z, lower); this.world.setBlock(x, y + 1, z, upper); this.updateSoloBlockBehaviors(x, y, z); }
+    // A door occupies two cells, but should produce one placement sound.
+    this.blockChangeSound(lowerCurrent, lower, x, y, z, true);
     if (this.gameMode === "survival" && this.mode === "solo") this.useItem(itemId);
   }
 
@@ -3299,20 +3302,24 @@ class Game {
     const facing = String(BLOCKS[footId]?.state?.facing ?? "north");
     const [dx, dz] = ({ north: [0,-1], east: [1,0], south: [0,1], west: [-1,0] } as Record<string,[number,number]>)[facing] ?? [0,-1];
     const hx = x + dx, hz = z + dz, head = blockStateVariantId(footId, { part: "head" });
+    const footCurrent = this.world.get(x,y,z), headCurrent = this.world.get(hx,y,hz);
     const replaceable = (id: number) => isReplaceableBlock(id, BLOCKS);
-    if (!head || head === footId && BLOCKS[head]?.state?.part !== "head" || !replaceable(this.world.get(x,y,z)) || !replaceable(this.world.get(hx,y,hz)) || !BLOCKS[this.world.get(x,y-1,z)]?.solid || !BLOCKS[this.world.get(hx,y-1,hz)]?.solid) return;
+    if (!head || head === footId && BLOCKS[head]?.state?.part !== "head" || !replaceable(footCurrent) || !replaceable(headCurrent) || !BLOCKS[this.world.get(x,y-1,z)]?.solid || !BLOCKS[this.world.get(hx,y-1,hz)]?.solid) return;
     const body = this.body, hw = PLAYER_W / 2;
     const overlaps = (bx:number,bz:number) => body.x+hw>bx && body.x-hw<bx+1 && body.y+PLAYER_H>y && body.y<y+1 && body.z+hw>bz && body.z-hw<bz+1;
     if (overlaps(x,z) || overlaps(hx,hz)) return;
     if (this.mode === "room") {
       if (!this.net.connected) return;
       const a = `${x},${y},${z}`, b = `${hx},${y},${hz}`;
-      if (!this.pending.has(a)) this.pending.set(a, this.world.get(x,y,z)); if (!this.pending.has(b)) this.pending.set(b, this.world.get(hx,y,hz));
+      if (!this.pending.has(a)) this.pending.set(a, footCurrent); if (!this.pending.has(b)) this.pending.set(b, headCurrent);
       this.world.setBlock(x,y,z,footId); this.world.setBlock(hx,y,hz,head);
-      this.net.send({ t: "place-bed", x, y, z, blockId: footId }); return;
+      this.net.send({ t: "place-bed", x, y, z, blockId: footId });
+    } else {
+      this.world.setBlock(x,y,z,footId); this.world.setBlock(hx,y,hz,head);
+      this.updateSoloBlockBehaviors(x,y,z); this.updateSoloBlockBehaviors(hx,y,hz);
     }
-    this.world.setBlock(x,y,z,footId); this.world.setBlock(hx,y,hz,head);
-    this.updateSoloBlockBehaviors(x,y,z); this.updateSoloBlockBehaviors(hx,y,hz);
+    // A bed occupies two cells, but should produce one placement sound.
+    this.blockChangeSound(footCurrent, footId, x, y, z, true);
     if (this.gameMode === "survival") this.useItem(itemId);
   }
 
@@ -3587,8 +3594,8 @@ class Game {
     this.sky.update(this.time, this.camera, sky);
 
     this.remotes.update(dt, 0.3 + 0.7 * sky.daylight);
-    this.mobModels.update(now / 1000);
     this.mobModels.setRenderDistance?.(this.body.x, this.body.y, this.body.z, this.settings.entityRenderDistance);
+    this.mobModels.update(now / 1000);
     this.projectileEntities.update();
     this.drops.setLight(0.3 + 0.7 * sky.daylight);
     this.updateOwnModel(dt, sky.daylight);
@@ -3749,7 +3756,7 @@ class Game {
     // body-origin ray can select a different block than the crosshair is pointing at.
     this.camera.updateWorldMatrix(true, false);
     const origin = this.camera.position;
-    const direction = this.camera.getWorldDirection(new THREE.Vector3());
+    const direction = this.camera.getWorldDirection(this.targetDirection);
     this.target = raycast(this.world, origin.x, origin.y, origin.z, direction.x, direction.y, direction.z, REACH);
     if (this.target) { this.highlight.visible = true; this.highlight.position.set(this.target.x + 0.5, this.target.y + 0.5, this.target.z + 0.5); }
     else this.highlight.visible = false;

@@ -173,7 +173,8 @@ export class ChunkView {
     }
 
     // 4) 遠いチャンクを破棄(編集差分は World.edits に残る)
-    for (const [key, c] of Array.from(this.world.chunks)) {
+    // Removing the current Map entry during iteration is safe; avoid a per-frame snapshot allocation.
+    for (const [key, c] of this.world.chunks) {
       if (Math.max(Math.abs(c.cx - pcx), Math.abs(c.cz - pcz)) > rd + 2) {
         this.dispose(key);
         this.world.unloadChunk(c.cx, c.cz);

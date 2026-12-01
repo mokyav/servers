@@ -42,3 +42,14 @@ test("the frame loop applies Mob visibility culling before animation updates", (
   assert.ok(cull >= 0, "render-distance culling must be wired into the frame loop");
   assert.ok(update > cull, "visibility must be updated before the Mob animation loop");
 });
+
+test("End crystal beam vectors are reused instead of allocated on every animation frame", () => {
+  const source = readFileSync(new URL("../src/client/mobs.ts", import.meta.url), "utf8");
+  const start = source.indexOf(" update(t:number){");
+  const end = source.indexOf("\n target(camera", start);
+  assert.ok(start >= 0 && end > start, "MobModels.update must exist");
+  const update = source.slice(start, end);
+  assert.match(source, /beamDirection:beam\?new THREE\.Vector3\(\):undefined/);
+  assert.match(update, /e\.beamDirection/);
+  assert.doesNotMatch(update, /new THREE\.Vector3\(/, "the frame update must reuse preallocated vectors");
+});

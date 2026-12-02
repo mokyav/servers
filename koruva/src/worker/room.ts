@@ -1100,15 +1100,19 @@ export class Room extends DurableObject<Env> {
       case "place-door": {
         if (!this.take(me.setB, 30, 20)) return;
         const { x, y, z, blockId } = msg;
+        const rejectDoor = () => this.send(ws, {
+          t: "reject", x, y, z,
+          cells: [{ x, y, z }, { x, y: y + 1, z }],
+        });
         if (![x, y, z, blockId].every(Number.isSafeInteger) || y < 1 || y + 1 >= WORLD_HEIGHT || !BLOCKS[blockId] || BLOCKS[blockId].shape !== "door" || BLOCKS[blockId].key.includes("_fence_gate")) return;
         const itemId = blockItemId(blockId), gm = this.meta!.mode ?? "creative";
-        if (gm === "spectator" || !itemId || ((gm === "survival" || gm === "adventure") && (me.counts[itemId] ?? 0) <= 0)) { this.send(ws, { t: "reject", x, y, z }); this.sendInventory(ws, me); return; }
+        if (gm === "spectator" || !itemId || ((gm === "survival" || gm === "adventure") && (me.counts[itemId] ?? 0) <= 0)) { rejectDoor(); this.sendInventory(ws, me); return; }
         const dx = x + 0.5 - me.p[0], dy = y + 1 - (me.p[1] + 1.6), dz = z + 0.5 - me.p[2];
         const overlaps = (cy: number) => me.p[0] + 0.3 > x && me.p[0] - 0.3 < x + 1 && me.p[1] + 1.8 > cy && me.p[1] < cy + 1 && me.p[2] + 0.3 > z && me.p[2] - 0.3 < z + 1;
-        if (dx * dx + dy * dy + dz * dz > SERVER_REACH * SERVER_REACH || !isReplaceableBlock(this.blockAt(x, y, z, me.dimensionId), BLOCKS) || !isReplaceableBlock(this.blockAt(x, y + 1, z, me.dimensionId), BLOCKS) || !BLOCKS[this.blockAt(x, y - 1, z, me.dimensionId)]?.solid || overlaps(y) || overlaps(y + 1)) { this.send(ws, { t: "reject", x, y, z }); return; }
+        if (dx * dx + dy * dy + dz * dz > SERVER_REACH * SERVER_REACH || !isReplaceableBlock(this.blockAt(x, y, z, me.dimensionId), BLOCKS) || !isReplaceableBlock(this.blockAt(x, y + 1, z, me.dimensionId), BLOCKS) || !BLOCKS[this.blockAt(x, y - 1, z, me.dimensionId)]?.solid || overlaps(y) || overlaps(y + 1)) { rejectDoor(); return; }
         const lower = blockStateVariantId(blockId, { half: "lower" }), upper = blockStateVariantId(blockId, { half: "upper" });
-        if (!await this.applyEdit(x, y, z, lower, me.dimensionId)) { this.send(ws, { t: "reject", x, y, z }); return; }
-        if (!await this.applyEdit(x, y + 1, z, upper, me.dimensionId)) { await this.applyEdit(x, y, z, 0, me.dimensionId); this.broadcastDimension({ t: "set", x, y, z, b: 0, id: me.id }, me.dimensionId); this.send(ws, { t: "reject", x, y, z }); return; }
+        if (!await this.applyEdit(x, y, z, lower, me.dimensionId)) { rejectDoor(); return; }
+        if (!await this.applyEdit(x, y + 1, z, upper, me.dimensionId)) { await this.applyEdit(x, y, z, 0, me.dimensionId); this.broadcastDimension({ t: "set", x, y, z, b: 0, id: me.id }, me.dimensionId); rejectDoor(); return; }
         if (gm === "survival" || gm === "adventure") { me.counts[itemId] = Math.max(0, me.counts[itemId] - 1); await this.persistInventory(ws, me); this.sendInventory(ws, me); }
         this.broadcastDimension({ t: "set", x, y, z, b: lower, id: me.id }, me.dimensionId);
         this.broadcastDimension({ t: "set", x, y: y + 1, z, b: upper, id: me.id }, me.dimensionId);
@@ -1118,17 +1122,21 @@ export class Room extends DurableObject<Env> {
       case "place-bed": {
         if (!this.take(me.setB, 30, 20)) return;
         const { x, y, z, blockId } = msg; const def = BLOCKS[blockId];
-        if (![x, y, z, blockId].every(Number.isSafeInteger) || y < 1 || y >= WORLD_HEIGHT || !def?.key.endsWith("_bed") || def.state?.part !== "foot") { this.send(ws, { t: "reject", x, y, z }); return; }
+        if (![x, y, z, blockId].every(Number.isSafeInteger) || y < 1 || y >= WORLD_HEIGHT || !def?.key.endsWith("_bed") || def.state?.part !== "foot") { rejectBed(); return; }
         const itemId = blockItemId(blockId), gm = this.meta!.mode ?? "creative";
-        if (gm === "spectator" || !itemId || ((gm === "survival" || gm === "adventure") && (me.counts[itemId] ?? 0) <= 0)) { this.send(ws, { t: "reject", x, y, z }); this.sendInventory(ws, me); return; }
         const facing = String(def.state?.facing ?? "north"); const [dx, dz] = ({ north: [0, -1], east: [1, 0], south: [0, 1], west: [-1, 0] } as Record<string, [number, number]>)[facing] ?? [0, -1];
         const hx = x + dx, hz = z + dz, head = blockStateVariantId(blockId, { part: "head" });
+        const rejectBed = () => this.send(ws, {
+          t: "reject", x, y, z,
+          cells: [{ x, y, z }, { x: hx, y, z: hz }],
+        });
+        if (gm === "spectator" || !itemId || ((gm === "survival" || gm === "adventure") && (me.counts[itemId] ?? 0) <= 0)) { rejectBed(); this.sendInventory(ws, me); return; }
         const px = x + 0.5 - me.p[0], py = y + 1 - (me.p[1] + 1.6), pz = z + 0.5 - me.p[2];
         const replaceable = (bx: number, by: number, bz: number) => isReplaceableBlock(this.blockAt(bx, by, bz, me.dimensionId), BLOCKS);
         const overlap = (bx: number, bz: number) => me.p[0] + 0.3 > bx && me.p[0] - 0.3 < bx + 1 && me.p[1] + 1.8 > y && me.p[1] < y + 1 && me.p[2] + 0.3 > bz && me.p[2] - 0.3 < bz + 1;
-        if (px * px + py * py + pz * pz > SERVER_REACH * SERVER_REACH || !head || head === blockId || !replaceable(x, y, z) || !replaceable(hx, y, hz) || !BLOCKS[this.blockAt(x, y - 1, z, me.dimensionId)]?.solid || !BLOCKS[this.blockAt(hx, y - 1, hz, me.dimensionId)]?.solid || overlap(x, z) || overlap(hx, hz)) { this.send(ws, { t: "reject", x, y, z }); return; }
-        if (!await this.applyEdit(x, y, z, blockId, me.dimensionId)) { this.send(ws, { t: "reject", x, y, z }); return; }
-        if (!await this.applyEdit(hx, y, hz, head, me.dimensionId)) { await this.applyEdit(x, y, z, 0, me.dimensionId); this.broadcastDimension({ t: "set", x, y, z, b: 0 }, me.dimensionId); this.send(ws, { t: "reject", x, y, z }); return; }
+        if (px * px + py * py + pz * pz > SERVER_REACH * SERVER_REACH || !head || head === blockId || !replaceable(x, y, z) || !replaceable(hx, y, hz) || !BLOCKS[this.blockAt(x, y - 1, z, me.dimensionId)]?.solid || !BLOCKS[this.blockAt(hx, y - 1, hz, me.dimensionId)]?.solid || overlap(x, z) || overlap(hx, hz)) { rejectBed(); return; }
+        if (!await this.applyEdit(x, y, z, blockId, me.dimensionId)) { rejectBed(); return; }
+        if (!await this.applyEdit(hx, y, hz, head, me.dimensionId)) { await this.applyEdit(x, y, z, 0, me.dimensionId); this.broadcastDimension({ t: "set", x, y, z, b: 0 }, me.dimensionId); rejectBed(); return; }
         if (gm === "survival" || gm === "adventure") { me.counts[itemId] = Math.max(0, me.counts[itemId] - 1); await this.persistInventory(ws, me); this.sendInventory(ws, me); }
         this.broadcastDimension({ t: "set", x, y, z, b: blockId, id: me.id }, me.dimensionId); this.broadcastDimension({ t: "set", x: hx, y, z: hz, b: head, id: me.id }, me.dimensionId);
         await this.updateBlockStatesAt(x, y, z, me.dimensionId); await this.updateBlockStatesAt(hx, y, hz, me.dimensionId); return;

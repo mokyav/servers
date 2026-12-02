@@ -46,6 +46,9 @@ interface Entry {
   liquid: THREE.Mesh | null;
 }
 
+/** Initial entry waits for the nearby four-chunk radius; farther chunks stream in afterward. */
+export const INITIAL_WORLD_LOAD_RADIUS = 4;
+
 /** チャンクのロード/アンロード、メッシュ生成キュー、描画を管理 */
 export class ChunkView {
   readonly group = new THREE.Group();
@@ -118,14 +121,19 @@ export class ChunkView {
   }
 
   /** プレイヤー周辺のチャンクをロードし、メッシュ生成・不要チャンク破棄を行う */
-  update(px: number, pz: number, genBudget = 2, meshBudget = 3) {
+  update(px: number, pz: number, genBudget = 2, meshBudget = 3, minimumWorkRadius = 0) {
     if (updateAtlasAnimations(this.atlasCanvas, performance.now())) this.atlasTexture.needsUpdate = true;
     const pcx = Math.floor(px / CHUNK_SIZE), pcz = Math.floor(pz / CHUNK_SIZE);
     const rd = this.renderDistance;
+    const requestedRadius = Number.isFinite(minimumWorkRadius)
+      ? Math.max(0, Math.min(32, Math.floor(minimumWorkRadius))) : 0;
+    // During entry, keep generating/meshing at least the near radius even when a
+    // low graphics preset has a smaller render distance.
+    const workRadius = Math.max(rd, requestedRadius);
 
-    // 1) 生成: 近い順に、描画範囲+1 まで(メッシュ生成には隣接が必要なため)
+    // 1) 生成: 近い順に、作業範囲+1 まで(メッシュ生成には隣接が必要なため)
     let gen = 0;
-    for (const [dx, dz] of this.ring(rd + 1)) {
+    for (const [dx, dz] of this.ring(workRadius + 1)) {
       if (gen >= genBudget) break;
       if (!this.world.getChunk(pcx + dx, pcz + dz)) {
         this.world.ensureChunk(pcx + dx, pcz + dz);
@@ -144,7 +152,7 @@ export class ChunkView {
       }
       const dx = c.cx - pcx, dz = c.cz - pcz;
       const key = chunkKey(c.cx, c.cz);
-      const inVisibleRing = dx * dx + dz * dz <= rd * rd + rd;
+      const inVisibleRing = dx * dx + dz * dz <= workRadius * workRadius + workRadius;
       if (!inVisibleRing || !this.entries.has(key)) {
         // Dirty state remains on the Chunk; the normal near-to-far pass will
         // build it when it enters the visible ring.
@@ -161,7 +169,7 @@ export class ChunkView {
     }
 
     // 3) 未メッシュ/ダーティを近い順に処理(4近傍が揃っているもののみ)
-    for (const [dx, dz] of this.ring(rd)) {
+    for (const [dx, dz] of this.ring(workRadius)) {
       if (meshed >= meshBudget) break;
       const c = this.world.getChunk(pcx + dx, pcz + dz);
       if (!c) continue;
@@ -174,7 +182,7 @@ export class ChunkView {
 
     // 4) 遠いチャンクを破棄(編集差分は World.edits に残る)
     for (const [key, c] of Array.from(this.world.chunks)) {
-      if (Math.max(Math.abs(c.cx - pcx), Math.abs(c.cz - pcz)) > rd + 2) {
+      if (Math.max(Math.abs(c.cx - pcx), Math.abs(c.cz - pcz)) > Math.max(rd + 2, workRadius + 1)) {
         this.dispose(key);
         this.world.unloadChunk(c.cx, c.cz);
       }

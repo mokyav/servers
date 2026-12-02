@@ -37,9 +37,22 @@ export function blockMaterial(blockKey: string): Material {
     "carrots", "potatoes", "beetroots", "melon", "pumpkin", "sugar_cane", "kelp", "seagrass",
     "hay_block", "mycelium", "podzol", "peony", "lilac")) return "grass";
   if (has("iron", "gold_block", "copper", "netherite", "chain", "anvil", "bell", "lantern", "rail", "hopper", "cauldron")) return "metal";
+  const woodenVariant = /^(?:oak|spruce|birch|jungle|acacia|dark_oak|mangrove|cherry|pale_oak|bamboo|crimson|warped)_(?:slab|stairs|button|pressure_plate|door|trapdoor|fence|fence_gate|sign|hanging_sign|wall_sign|wall_hanging_sign|shelf|mosaic_slab|mosaic_stairs)(?:_|$)/;
   if (has("planks", "log", "wood", "stem", "hyphae", "chest", "barrel", "crafting_table", "bookshelf",
-    "fence", "sign", "door", "note_block", "jukebox", "bamboo", "composter", "lectern", "loom", "torch")) return "wood";
+    "fence", "sign", "door", "note_block", "jukebox", "bamboo", "composter", "lectern", "loom", "torch") || woodenVariant.test(key)) return "wood";
   return "stone";
+}
+
+export function blockSoundFallback(kind: BlockSoundKind, blockKey: string) {
+  const material = blockMaterial(blockKey);
+  const soundMaterial = material === "glass" || material === "metal" ? "stone"
+    : material === "ladder" ? (kind === "step" ? "ladder" : "wood") : material;
+  const directory = kind === "step" || kind === "hit" ? "step" : "dig";
+  return {
+    material: soundMaterial,
+    directory,
+    expression: new RegExp("^" + soundMaterial + "\\d*\\.ogg$"),
+  };
 }
 
 const HOSTILE_MOBS = new Set([
@@ -423,20 +436,24 @@ class SoundEngine {
   block(kind: BlockSoundKind, blockKey: string, at?: Vec, extra: PlayOpts = {}) {
     if (!blockKey || /water|lava|^minecraft:air$/.test(blockKey)) return;
     const material = blockMaterial(blockKey);
+    const fallback = blockSoundFallback(kind, blockKey);
     const volume = kind === "step" ? 0.15 : kind === "hit" ? 0.25 : 1;
     const pitch = (kind === "step" ? 1 : kind === "hit" ? 0.5 : 0.8) *
       randomBetween(0.94, 1.06) * (material === "metal" ? 1.25 : 1);
-    const options: PlayOpts = { volume, pitch, at, key: "block-" + kind, minGap: kind === "step" ? 0.08 : 0.04, category: "blocks", ...extra };
+    const options: PlayOpts = { volume, pitch, at, key: "block-" + kind + "-" + fallback.material, minGap: kind === "step" ? 0.08 : 0.04, category: "blocks", ...extra };
     if (this.playBlockDirectory(kind, blockKey, options)) return;
     if (material === "glass" && kind === "break") { this.fx("random/glass", { ...options, pitch: randomBetween(0.9, 1.1) }); return; }
     if (kind === "place") {
-      this.fx("random/pop", { ...options, volume: Math.min(0.55, options.volume ?? 1), pitch: 0.9 + Math.random() * 0.2 });
+      // Most vanilla blocks have no block/<name>/place*.ogg files. Use the
+      // existing material samples instead of the same random/pop sound for everything.
+      this.playPool(fallback.directory, fallback.expression, {
+        ...options,
+        volume: Math.min(0.55, options.volume ?? 1),
+        pitch: 0.9 + Math.random() * 0.2,
+      });
       return;
     }
-    const directory = kind === "step" || kind === "hit" ? "step" : "dig";
-    const soundMaterial = material === "glass" || material === "metal" ? "stone"
-      : material === "ladder" ? (kind === "step" ? "ladder" : "wood") : material;
-    this.playPool(directory, new RegExp("^" + soundMaterial + "\\d*\\.ogg$"), options);
+    this.playPool(fallback.directory, fallback.expression, options);
   }
 
   door(blockKey: string, open: boolean, at?: Vec) {

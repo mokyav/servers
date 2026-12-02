@@ -65,8 +65,9 @@ function minecraftPart(imageData: string, baseFaces: SkinFace[], outerFaces: Ski
   const base = make(baseFaces, false), outer = make(outerFaces, true);
   const load = (src: string, fallback: string | null): void => {
     const image = new Image();
-    // Set CORS mode before src so remote skin URLs can be safely copied to WebGL canvases.
-    image.crossOrigin = "anonymous";
+    // Set CORS mode for HTTP URLs before src so remote images remain origin-clean.
+    // data: and blob: skins are local sources and must not be sent through CORS mode.
+    if (/^https?:\\/\\//i.test(src)) image.crossOrigin = "anonymous";
     image.onload = () => {
       try {
         const normalized = normalizeSkinImage(image);

@@ -10,5 +10,5 @@ export const DIMENSIONS: Readonly<Record<DimensionId, Readonly<DimensionInfo>>>;
 export function normalizeDimensionId(id: unknown): DimensionId;
 export function isDimensionId(id: unknown): id is DimensionId;
 export function mapDimensionCoordinates(from: unknown, to: unknown, position: { x?: number; y?: number; z?: number }): { x: number; y: number; z: number };
-export function findSafeSpawn(world: { ensureChunk(cx: number, cz: number): unknown; get(x: number,y: number,z: number): number }, position: { x?:number; y?:number; z?:number }, options: { height?:number; searchRadius?:number; isSolid:(blockId:number)=>boolean; isHazard?:(blockId:number)=>boolean }): { x:number;y:number;z:number } | null;
+export function findSafeSpawn(world: { ensureChunk(cx: number, cz: number): unknown; get(x: number,y: number,z: number): number }, position: { x?:number; y?:number; z?:number }, options: { height?:number; searchRadius?:number; isSolid:(blockId:number)=>boolean; isHazard?:(blockId:number)=>boolean; requireOpenSky?:boolean }): { x:number;y:number;z:number } | null;
 export function resolveDimensionAlias(value: unknown): DimensionId | null;

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { readMinecraftSkin } from "../src/client/skin-upload";
-import { applyNotchTransparencyHack, drawSkinFaceTexture, LEGACY_MIRROR_COPIES, RIGHT_SIDE, skinFaces, type PartFaces, type SkinFace } from "../src/client/skin-uv";
+import { applyNotchTransparencyHack, drawSkinFaceTexture, LEGACY_MIRROR_COPIES, normalizeMinecraftSkinPixels, RIGHT_SIDE, skinFaces, type PartFaces, type SkinFace } from "../src/client/skin-uv";
 
 // Atlas regions from the 64x64 guide: [x, y, w, h]
 const REGION: Record<string, [number, number, number, number]> = {
@@ -174,3 +174,34 @@ try {
   }
 }
 console.log("skin-uv and alpha-upload tests passed");
+
+
+// Every load path (not only fresh uploads) must make the base opaque and preserve outer alpha.
+{
+  const pixels = new Uint8ClampedArray(64 * 64 * 4);
+  const set = (x: number, y: number, color: [number, number, number, number]) => pixels.set(color, (y * 64 + x) * 4);
+  set(1, 1, [200, 100, 50, 0]);       // transparent pixel in the base head
+  set(2, 2, [10, 20, 30, 64]);        // partially transparent pixel in the base head
+  set(40, 40, [90, 80, 70, 64]);      // partially transparent outer-layer pixel
+  normalizeMinecraftSkinPixels(pixels, false);
+  assert.deepEqual(Array.from(pixels.slice((1 * 64 + 1) * 4, (1 * 64 + 1) * 4 + 4)), [0, 0, 0, 255]);
+  assert.deepEqual(Array.from(pixels.slice((2 * 64 + 2) * 4, (2 * 64 + 2) * 4 + 4)), [10, 20, 30, 255]);
+  assert.deepEqual(Array.from(pixels.slice((40 * 64 + 40) * 4, (40 * 64 + 40) * 4 + 4)), [90, 80, 70, 64]);
+}
+
+// Old 64x32 skins are padded, notch-normalized, and have their right limbs copied into left UVs
+// before any renderer crops faces (including the rear strips in rows 48..63).
+{
+  const legacy = new Uint8ClampedArray(64 * 64 * 4);
+  for (let y = 0; y < 32; y++) for (let x = 0; x < 64; x++) {
+    legacy.set([30, 40, 50, 255], (y * 64 + x) * 4);
+  }
+  legacy.set([11, 22, 33, 255], (16 * 64 + 7) * 4);
+  normalizeMinecraftSkinPixels(legacy, true);
+  assert.deepEqual(Array.from(legacy.slice((48 * 64 + 20) * 4, (48 * 64 + 20) * 4 + 4)), [11, 22, 33, 255],
+    "legacy right-limb texels must be copied into the left-limb atlas");
+  assert.equal(legacy[(8 * 64 + 40) * 4 + 3], 0,
+    "legacy hat area must remain transparent after base normalization");
+  assert.equal(legacy[(60 * 64 + 40) * 4 + 3], 0,
+    "outer-layer area absent from a 64x32 skin must remain transparent");
+}

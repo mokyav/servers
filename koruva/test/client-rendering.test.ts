@@ -8,6 +8,7 @@ import { MINECRAFT_BLOCK_ALPHA_TEST_TEXTURES } from "../shared/minecraft-block-a
 import { resolveBlockTextureResource } from "../shared/legacy-texture-aliases.js";
 import { canToggleFlight, isSpectatorFlightLocked } from "../shared/flight-mode.js";
 import { itemDropTexturePath } from "../shared/drop-item-texture.js";
+import { blockMaterial, blockSoundFallback } from "../src/client/sound";
 import { CHUNK_SIZE, CHUNK_VOLUME, WORLD_HEIGHT } from "../shared/constants";
 import { buildChunkMesh } from "../src/client/mesher";
 import type { Chunk } from "../src/client/world";
@@ -416,4 +417,48 @@ test("partial vanilla models with cube fallback shape do not cull adjacent solid
 test("non-air texture keys without explicit aliases resolve to a vanilla texture path", () => {
   assert.equal(resolveBlockTextureResource("none"), null);
   assert.equal(resolveBlockTextureResource("end_stone"), "minecraft:block/end_stone");
+});
+
+
+test("block placement fallback selects the matching material sound instead of a shared pop", () => {
+  const cases: Array<[string, string]> = [
+    ["minecraft:oak_planks", "wood"],
+    ["minecraft:oak_log", "wood"],
+    ["minecraft:oak_slab", "wood"],
+    ["minecraft:spruce_stairs", "wood"],
+    ["minecraft:birch_button", "wood"],
+    ["minecraft:acacia_pressure_plate", "wood"],
+    ["minecraft:dark_oak_fence_gate", "wood"],
+    ["minecraft:mangrove_door", "wood"],
+    ["minecraft:cherry_trapdoor", "wood"],
+    ["minecraft:pale_oak_shelf", "wood"],
+    ["minecraft:bamboo_mosaic_slab", "wood"],
+    ["minecraft:crimson_stairs", "wood"],
+    ["minecraft:warped_button", "wood"],
+    ["minecraft:stone", "stone"],
+    ["minecraft:grass_block", "grass"],
+    ["minecraft:dirt", "gravel"],
+    ["minecraft:sand", "sand"],
+  ];
+
+  for (const [blockKey, material] of cases) {
+    assert.equal(blockMaterial(blockKey), material, blockKey);
+    const fallback = blockSoundFallback("place", blockKey);
+    assert.equal(fallback.directory, "dig", blockKey);
+    assert.equal(fallback.material, material, blockKey);
+    assert.equal(fallback.expression.test(material + "1.ogg"), true, blockKey);
+    assert.equal(fallback.expression.test("pop.ogg"), false, blockKey);
+  }
+});
+
+test("step and hit fallback keep using the step sound directory", () => {
+  const woodStep = blockSoundFallback("step", "minecraft:oak_slab");
+  assert.equal(woodStep.directory, "step");
+  assert.equal(woodStep.material, "wood");
+  assert.equal(woodStep.expression.test("wood1.ogg"), true);
+
+  const ladderStep = blockSoundFallback("step", "minecraft:ladder");
+  assert.equal(ladderStep.directory, "step");
+  assert.equal(ladderStep.material, "ladder");
+  assert.equal(ladderStep.expression.test("ladder1.ogg"), true);
 });

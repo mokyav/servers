@@ -54,14 +54,25 @@ test("V cycles through first person, rear third person, and front third person",
   assert.match(main, /this\.camera\.position\.set\(cx \+ ox \* dist, cy \+ oy \* dist, cz \+ oz \* dist\)/);
 });
 
-test("initial loading waits for every chunk in the visible streaming ring", () => {
+test("initial entry waits for the fully meshed four-chunk radius, not the full render distance", () => {
   const main = read("../src/client/main.ts");
   const chunkView = read("../src/client/chunkview.ts");
-  assert.match(main, /readyRatio\(this\.body\.x, this\.body\.z, this\.view\.renderDistance\)/);
+  assert.match(chunkView, /export const INITIAL_WORLD_LOAD_RADIUS = 4/);
+  assert.match(chunkView, /const workRadius = Math\.max\(rd, requestedRadius\)/);
+  assert.match(chunkView, /this\.ring\(workRadius \+ 1\)/);
+  assert.match(chunkView, /this\.ring\(workRadius\)/);
+  assert.match(main, /waitingForWorld \? INITIAL_WORLD_LOAD_RADIUS : 0/);
+  assert.match(main, /readyRatio\(this\.body\.x, this\.body\.z, INITIAL_WORLD_LOAD_RADIUS\)/);
   assert.match(main, /if \(r >= 1\) this\.finishLoading\(\)/);
   assert.doesNotMatch(main, /r >= 0\.99 \|\| performance\.now\(\) - this\.loadStart > 10000/);
-  assert.match(chunkView, /for \(const \[dx, dz\] of this\.ring\(radius\)\)/);
-  assert.match(chunkView, /return total > 0 \? ready \/ total : 1/);
+});
+
+test("network room handshake cannot finish loading the previous world's chunks", () => {
+  const main = read("../src/client/main.ts");
+  assert.match(main, /waitingForWorld = loading && !this\.ready && this\.loadingFor === "world"/);
+  assert.match(main, /if \(!loading \|\| waitingForWorld\)/);
+  assert.match(main, /showLoading\(text, loadingFor: "world" \| "net" = "net"\)/);
+  assert.match(main, /this\.showLoading\(text, "world"\)/);
 });
 
 

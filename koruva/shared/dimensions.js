@@ -37,7 +37,7 @@ export function mapDimensionCoordinates(from,to,position) {
 /** Find a deterministic two-block-high spawn above solid ground in a loaded dimension.
  * `isSolid` and `isHazard` are supplied by the game so block rules stay data-driven.
  */
-export function findSafeSpawn(world, position, { height = 128, searchRadius = 8, isSolid, isHazard = () =>false } = {}) {
+export function findSafeSpawn(world, position, { height = 128, searchRadius = 8, isSolid, isHazard = () =>false, requireOpenSky = false } = {}) {
   if (!world || typeof world.ensureChunk !== "function" || typeof world.get !== "function") throw new TypeError("world must expose ensureChunk() and get()");
   if (typeof isSolid !== "function") throw new TypeError("isSolid(blockId) is required");
   const x = Number.isFinite(position?.x) ? position.x : 0;
@@ -60,9 +60,19 @@ export function findSafeSpawn(world, position, { height = 128, searchRadius = 8,
       const floor = blockAt(px, floorY, pz);
       const feet = blockAt(px, floorY + 1, pz);
       const head = blockAt(px, floorY + 2, pz);
-      if (isSolid(floor) && !isHazard(floor) && !isSolid(feet) && !isHazard(feet) && !isSolid(head) && !isHazard(head)) {
-        return { x: px + 0.5, y: floorY + 1, z: pz + 0.5 };
+      if (!isSolid(floor) || isHazard(floor) || isSolid(feet) || isHazard(feet) || isSolid(head) || isHazard(head)) continue;
+
+      // A first-world spawn must be exposed to the sky. Without this check a dry
+      // cavern floor below an ocean/overhang can look like a valid two-block space.
+      if (requireOpenSky) {
+        let exposed = true;
+        for (let skyY = floorY + 1; skyY < Math.min(128, Math.floor(height)); skyY++) {
+          const above = blockAt(px, skyY, pz);
+          if (isSolid(above) || isHazard(above)) { exposed = false; break; }
+        }
+        if (!exposed) continue;
       }
+      return { x: px + 0.5, y: floorY + 1, z: pz + 0.5 };
     }
   }
   return null;

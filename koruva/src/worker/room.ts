@@ -516,7 +516,20 @@ export class Room extends DurableObject<Env> {
       if (!restoredLocation) {
         // Local save is only a fallback; valid server-side location remains authoritative.
         me.dimensionId = isDimensionId(msg.dimensionId) ? normalizeDimensionId(msg.dimensionId) : DIMENSION_IDS.OVERWORLD;
-        me.p = sanitizeVec3(msg.p, [0, 40, 0]);
+        const hasRequestedPosition = Array.isArray(msg.p) && msg.p.length === 3 && msg.p.every(Number.isFinite);
+        if (hasRequestedPosition) {
+          me.p = sanitizeVec3(msg.p, [0, 40, 0]);
+        } else {
+          // A new player must start on an exposed surface, not at the old fixed Y=40
+          // (which can be underground in hills and mountains).
+          const spawn = await this.safeDimensionArrival(
+            this.cachedBlockReader(me.dimensionId),
+            { x: 0, y: 64, z: 0 },
+            32,
+            me.dimensionId === DIMENSION_IDS.OVERWORLD,
+          );
+          me.p = [spawn.x, spawn.y, spawn.z];
+        }
         me.r = sanitizeRot(msg.r, [0, 0]);
       }
       me.joined = true;
@@ -2537,9 +2550,15 @@ export class Room extends DurableObject<Env> {
     };
   }
 
-  private async safeDimensionArrival(get: (x: number, y: number, z: number) => number, position: { x: number; y: number; z: number }): Promise<{ x: number; y: number; z: number }> {
+  private async safeDimensionArrival(
+    get: (x: number, y: number, z: number) => number,
+    position: { x: number; y: number; z: number },
+    searchRadius = 8,
+    requireOpenSky = false,
+  ): Promise<{ x: number; y: number; z: number }> {
     return findSafeSpawn({ ensureChunk: () => undefined, get }, position, {
-      height: WORLD_HEIGHT, searchRadius: 8, isSolid: (id: number) => !!BLOCKS[id]?.solid,
+      height: WORLD_HEIGHT, searchRadius, requireOpenSky,
+      isSolid: (id: number) => !!BLOCKS[id]?.solid,
       isHazard: (id: number) => id === B.WATER || id === B.LAVA || id === B.MAGMA_BLOCK,
     }) ?? position;
   }

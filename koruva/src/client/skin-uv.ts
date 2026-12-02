@@ -93,3 +93,27 @@ export function applyNotchTransparencyHack(data: Uint8ClampedArray): void {
   for (let y = 0; y < 32; y++) for (let x = 32; x < 64; x++) if (data[(y * 64 + x) * 4 + 3] < 128) return;
   for (let y = 0; y < 32; y++) for (let x = 32; x < 64; x++) data[(y * 64 + x) * 4 + 3] = 0;
 }
+
+
+/** Normalize pixels exactly once for every path that supplies a player skin.
+ * The base layer is opaque in Java; transparent base texels become black, while partial
+ * alpha keeps its original RGB. Outer-layer alpha remains untouched. Legacy 64x32 skins
+ * first receive the notch fix and right-limb → left-limb mirror copies. */
+export function normalizeMinecraftSkinPixels(data: Uint8ClampedArray, legacy = false): void {
+  if (!(data instanceof Uint8ClampedArray) || data.length !== 64 * 64 * 4) {
+    throw new RangeError("Expected one 64x64 RGBA skin image");
+  }
+  if (legacy) applyNotchTransparencyHack(data);
+
+  const baseRegions = [
+    [0, 0, 32, 16], [0, 16, 56, 16], [16, 48, 32, 16],
+  ] as const;
+  for (const [x, y, w, h] of baseRegions) {
+    for (let py = y; py < y + h; py++) for (let px = x; px < x + w; px++) {
+      const i = (py * 64 + px) * 4;
+      if (data[i + 3] === 0) data[i] = data[i + 1] = data[i + 2] = 0;
+      data[i + 3] = 255;
+    }
+  }
+  if (legacy) mirrorLegacySkinPixels(data);
+}

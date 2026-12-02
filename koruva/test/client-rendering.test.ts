@@ -9,6 +9,8 @@ import { resolveBlockTextureResource } from "../shared/legacy-texture-aliases.js
 import { canToggleFlight, isSpectatorFlightLocked } from "../shared/flight-mode.js";
 import { itemDropTexturePath } from "../shared/drop-item-texture.js";
 import { blockMaterial, blockSoundFallback } from "../src/client/sound";
+import { disposeMobResources } from "../src/client/mobs";
+import * as THREE from "three";
 import { CHUNK_SIZE, CHUNK_VOLUME, WORLD_HEIGHT } from "../shared/constants";
 import { buildChunkMesh } from "../src/client/mesher";
 import type { Chunk } from "../src/client/world";
@@ -461,4 +463,33 @@ test("step and hit fallback keep using the step sound directory", () => {
   assert.equal(ladderStep.directory, "step");
   assert.equal(ladderStep.material, "ladder");
   assert.equal(ladderStep.expression.test("ladder1.ogg"), true);
+});
+
+
+test("removing a mob releases instance geometry and local materials but preserves shared materials", () => {
+  const root = new THREE.Group();
+  const sharedMaterial = new THREE.MeshBasicMaterial();
+  const ownedMaterial = new THREE.MeshBasicMaterial();
+  const ownedGeometry = new THREE.BoxGeometry();
+  const sharedGeometry = new THREE.BoxGeometry();
+  let ownedGeometryDisposals = 0;
+  let sharedGeometryDisposals = 0;
+  let ownedMaterialDisposals = 0;
+  let sharedMaterialDisposals = 0;
+  ownedGeometry.addEventListener("dispose", () => ownedGeometryDisposals++);
+  sharedGeometry.addEventListener("dispose", () => sharedGeometryDisposals++);
+  ownedMaterial.addEventListener("dispose", () => ownedMaterialDisposals++);
+  sharedMaterial.addEventListener("dispose", () => sharedMaterialDisposals++);
+
+  // Overlay meshes can share a geometry within one mob; it must only be disposed once.
+  root.add(new THREE.Mesh(ownedGeometry, ownedMaterial));
+  root.add(new THREE.Mesh(ownedGeometry, ownedMaterial));
+  root.add(new THREE.Mesh(sharedGeometry, sharedMaterial));
+
+  disposeMobResources(root, new Set([sharedMaterial]));
+
+  assert.equal(ownedGeometryDisposals, 1);
+  assert.equal(sharedGeometryDisposals, 1, "geometry is owned by the mob even when its material is shared");
+  assert.equal(ownedMaterialDisposals, 1);
+  assert.equal(sharedMaterialDisposals, 0, "cached materials are shared by other mob instances");
 });

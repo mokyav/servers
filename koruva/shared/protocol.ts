@@ -90,7 +90,7 @@ export type ServerMsg =
   | { t: "player-equipment"; id: string; armorSlots: number[] }
   | { t: "set"; x: number; y: number; z: number; b: number; id?: string }
   | { t: "chat"; id: string; name: string; text: string }
-  | { t: "reject"; x: number; y: number; z: number }
+  | { t: "reject"; x: number; y: number; z: number; cells?: { x: number; y: number; z: number }[] }
   | { t: "drop"; eid: string; x: number; y: number; z: number; b?: number; itemId?: number; xp?: number; count?: number }
   | { t: "gone"; eid: string; by: string } // by = 回収したプレイヤーID(期限切れ等は空)
   | { t: "drop-item-result"; slotKey: string; itemId: number; count: number; remaining: number; accepted: boolean }

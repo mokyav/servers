@@ -9,7 +9,7 @@ import { defaultPerformanceSettings, normalizePerformanceSettings, applyPerforma
 import type { PerformanceSettings } from "./performance.js";
 import { addEffect, createVitals, EFFECT_DEFS, type EffectId, type PlayerVitals, canSprint } from "../../shared/vitals";
 import { FOOD_DEFS } from "../../shared/food";
-import { DAY_LENGTH_SEC, REACH, SEA_LEVEL, WORLD_HEIGHT } from "../../shared/constants";
+import { DAY_LENGTH_SEC, REACH, WORLD_HEIGHT } from "../../shared/constants";
 import { DEFAULT_SKIN, type BanEntry, type GameMode, type PlayerInfo, type ServerMsg, type Skin } from "../../shared/protocol";
 import { NAME_RULE, validateName } from "../../shared/validate";
 import type { FurnaceState, FurnaceStation } from "../../shared/smelting.js";
@@ -47,7 +47,7 @@ import { findPortalAt } from "../../shared/dimension-portals.js";
 import { PORTAL_BLOCK_IDS, PORTAL_DELAY_CREATIVE_MS, PORTAL_DELAY_SURVIVAL_MS, buildPortalEdits, findNearestPortal, findPortalBuildSite, portalCollapseEdits, tryLightPortal } from "../../shared/portal.js";
 import { MINECRAFT_BLOCK_TO_RUNTIME_ID, MINECRAFT_BLOCK_STATE_BY_RUNTIME_ID } from "../../shared/minecraft-block-runtime.js";
 import { blockToken, canBlockStay, canPlaceBlockAt, isFallingBlock, isReplaceableBlock, neighborCells, pairedBlockPosition, requiresBlockSupport } from "../../shared/block-behavior.js";
-import { heightAt, LEGACY_WORLDGEN_VERSION, normalizeWorldgenVersion, WORLDGEN_VERSION } from "./worldgen";
+import { LEGACY_WORLDGEN_VERSION, normalizeWorldgenVersion, WORLDGEN_VERSION } from "./worldgen";
 import { readMinecraftSkin } from "./skin-upload";
 import { DEFAULT_SKIN_IMAGE } from "./default-skin";
 import { sound, type MusicScene } from "./sound";
@@ -2242,8 +2242,9 @@ class Game {
     // Find an actually exposed surface column instead of assuming Y=heightAt+2.
     // Requiring open sky prevents a first spawn underneath an overhang or in a cave.
     const safe = this.safeDimensionSpawn(0, 0, 32, true);
-    const surfaceY = Math.max(heightAt(this.world.seed, 0, 0, this.world.worldgenVersion), SEA_LEVEL);
-    const start = safe ?? { x: 0.5, y: surfaceY + 1, z: 0.5 };
+    // The generator's surface is below Y=64; this fallback is therefore in open sky,
+    // not embedded underground, even if the nearby terrain is entirely water.
+    const start = safe ?? { x: 0.5, y: 64, z: 0.5 };
     this.body = { x: start.x, y: start.y, z: start.z, vx: 0, vy: 0, vz: 0, onGround: false };
     this.yaw = 0; this.pitch = 0;
     this.hotbar = this.survival ? new Array(9).fill(0) : [...DEFAULT_HOTBAR]; this.sel = 0;

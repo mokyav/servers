@@ -122,7 +122,7 @@ function makeMinecraftSkinMaterials(image: string, model: "classic" | "slim" = "
 type MinecraftSkinBundle = ReturnType<typeof makeMinecraftSkinMaterials>;
 const MINECRAFT_SKIN_MATERIAL_CACHE = new Map<string, { bundle: MinecraftSkinBundle; references: number }>();
 function acquireMinecraftSkinMaterials(image: string, model: "classic" | "slim") {
-  const key = model + "\\u0000" + image;
+  const key = model + ":" + image;
   let entry = MINECRAFT_SKIN_MATERIAL_CACHE.get(key);
   if (!entry) {
     entry = { bundle: makeMinecraftSkinMaterials(image, model), references: 0 };

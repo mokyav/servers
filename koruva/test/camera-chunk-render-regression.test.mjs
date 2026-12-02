@@ -71,7 +71,7 @@ test("network room handshake cannot finish loading the previous world's chunks",
   const main = read("../src/client/main.ts");
   assert.match(main, /waitingForWorld = loading && !this\.ready && this\.loadingFor === "world"/);
   assert.match(main, /if \(!loading \|\| waitingForWorld\)/);
-  assert.match(main, /showLoading\(text, loadingFor: "world" \| "net" = "net"\)/);
+  assert.match(main, /showLoading\(text: string, loadingFor: "world" \| "net" = "net"\)/);
   assert.match(main, /this\.showLoading\(text, "world"\)/);
 });
 
@@ -138,7 +138,7 @@ test("urgent remeshing cannot spend the frame budget on offscreen or never-meshe
   const normalStart = chunkView.indexOf("// 3) 未メッシュ/ダーティ", urgentStart);
   assert.ok(urgentStart >= 0 && normalStart > urgentStart);
   const urgent = chunkView.slice(urgentStart, normalStart);
-  assert.match(urgent, /const inVisibleRing = dx \* dx \+ dz \* dz <= rd \* rd \+ rd/);
+  assert.match(urgent, /const inVisibleRing = dx \* dx \+ dz \* dz <= workRadius \* workRadius \+ workRadius/);
   assert.match(urgent, /!this\.entries\.has\(key\)/);
   assert.match(urgent, /if \(c\.dirty\)/);
 });

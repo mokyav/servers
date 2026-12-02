@@ -2,7 +2,7 @@ import * as THREE from "three";
 import type { PlayerInfo, Rot, Skin, Vec3 } from "../../shared/protocol";
 import { MINECRAFT_ITEM_TO_RUNTIME_ID } from "../../shared/blocks";
 import { DEFAULT_SKIN_IMAGE } from "./default-skin";
-import { drawSkinFaceTexture, RIGHT_SIDE, skinFaces, type SkinFace } from "./skin-uv";
+import { drawSkinFaceTexture, normalizeMinecraftSkinPixels, RIGHT_SIDE, skinFaces, type SkinFace } from "./skin-uv";
 
 function px(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, c: string) {
   ctx.fillStyle = c;
@@ -27,8 +27,32 @@ function tex(draw: (ctx: CanvasRenderingContext2D) => void): THREE.CanvasTexture
 }
 const mat = (t: THREE.Texture) => new THREE.MeshBasicMaterial({ map: t });
 
-type SkinPartTextures = { base: THREE.MeshBasicMaterial[]; outer: THREE.MeshBasicMaterial[] };
+
+/** Convert an incoming skin (including old 64x32 records) into the canonical opaque-base
+ * 64x64 atlas before any face is cropped. Without this step, source pixels outside a legacy
+ * image's 32px height were transparent and the black canvas backing made rear/limb faces black. */
+function normalizeSkinImage(image: HTMLImageElement): HTMLCanvasElement {
+  const width = image.naturalWidth || image.width;
+  const height = image.naturalHeight || image.height;
+  if (width !== 64 || (height !== 32 && height !== 64)) {
+    throw new Error(`Unsupported player skin size: ${width}x${height}`);
+  }
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = 64;
+  const ctx = canvas.getContext("2d", { willReadFrequently: true });
+  if (!ctx) throw new Error("Could not create a skin normalization canvas");
+  ctx.imageSmoothingEnabled = false;
+  ctx.clearRect(0, 0, 64, 64);
+  ctx.drawImage(image, 0, 0);
+  const pixels = ctx.getImageData(0, 0, 64, 64);
+  normalizeMinecraftSkinPixels(pixels.data, height === 32);
+  ctx.putImageData(pixels, 0, 0);
+  return canvas;
+}
+
+type SkinPartTextures = { base: THREE.MeshBasicMaterial[]; outer: THREE.MeshBasicMaterial[]; cancelLoad: () => void };
 function minecraftPart(imageData: string, baseFaces: SkinFace[], outerFaces: SkinFace[]): SkinPartTextures & { textures: THREE.Texture[] } {
+  let cancelled = false;
   const make = (faces: SkinFace[], outer: boolean) => faces.map((r) => {
     const cv = document.createElement("canvas"); cv.width = r.w; cv.height = r.h;
     const ctx = cv.getContext("2d")!; ctx.imageSmoothingEnabled = false;
@@ -40,22 +64,44 @@ function minecraftPart(imageData: string, baseFaces: SkinFace[], outerFaces: Ski
     return { cv, texture, material, rect: r };
   });
   const base = make(baseFaces, false), outer = make(outerFaces, true);
-  const image = new Image();
-  image.onload = () => {
-    for (const item of base) {
-      const c = item.cv.getContext("2d")!;
-      c.fillStyle = "#000"; c.fillRect(0, 0, item.cv.width, item.cv.height);
-      drawSkinFaceTexture(c, image, item.rect);
-      item.texture.needsUpdate = true;
-    }
-    for (const item of outer) {
-      const c = item.cv.getContext("2d")!;
-      drawSkinFaceTexture(c, image, item.rect);
-      item.texture.needsUpdate = true;
-    }
+  const load = (src: string, fallback: string | null): void => {
+    const image = new Image();
+    // Set CORS mode for HTTP URLs before src so remote images remain origin-clean.
+    // data: and blob: skins are local sources and must not be sent through CORS mode.
+    if (src.startsWith("http://") || src.startsWith("https://")) image.crossOrigin = "anonymous";
+    image.onload = () => {
+      if (cancelled) return;
+      try {
+        const normalized = normalizeSkinImage(image);
+        for (const item of base) {
+          const c = item.cv.getContext("2d")!;
+          c.imageSmoothingEnabled = false;
+          c.fillStyle = "#000"; c.fillRect(0, 0, item.cv.width, item.cv.height);
+          drawSkinFaceTexture(c, normalized, item.rect);
+          item.texture.needsUpdate = true;
+        }
+        for (const item of outer) {
+          const c = item.cv.getContext("2d")!;
+          c.imageSmoothingEnabled = false;
+          c.clearRect(0, 0, item.cv.width, item.cv.height);
+          drawSkinFaceTexture(c, normalized, item.rect);
+          item.texture.needsUpdate = true;
+        }
+      } catch (err) {
+        console.warn("skin texture normalization/draw failed; using bundled skin", err);
+        if (!cancelled && fallback && fallback !== src) load(fallback, null);
+      }
+    };
+    // A broken skin must never stop the game: fall back to the bundled default skin once.
+    image.onerror = () => {
+      if (cancelled) return;
+      if (fallback && fallback !== src) load(fallback, null);
+      else console.warn("skin image failed to load");
+    };
+    image.src = src;
   };
-  image.src = imageData;
-  return { base: base.map(x => x.material), outer: outer.map(x => x.material), textures: [...base, ...outer].map(x => x.texture) };
+  load(imageData, DEFAULT_SKIN_IMAGE);
+  return { base: base.map(x => x.material), outer: outer.map(x => x.material), textures: [...base, ...outer].map(x => x.texture), cancelLoad: () => { cancelled = true; } };
 }
 
 /** Minecraft 64x64 UV skin. Face order matches BoxGeometry (+X,-X,+Y,-Y,+Z,-Z); tables live in skin-uv.ts. */
@@ -67,7 +113,37 @@ function makeMinecraftSkinMaterials(image: string, model: "classic" | "slim" = "
   const allParts = [head, body, armR, armL, legR, legL];
   return { head, body, armR, armL, legR, legL,
     materials: allParts.flatMap(p => [...p.base, ...p.outer]),
-    all: allParts.flatMap(p => p.textures) };
+    all: allParts.flatMap(p => p.textures),
+    cancelLoads: () => allParts.forEach(p => p.cancelLoad()) };
+}
+
+/** Share one skin material/texture bundle between models using the same atlas and arm type.
+ * Ref-counting prevents one player's removal from disposing textures still used by others. */
+type MinecraftSkinBundle = ReturnType<typeof makeMinecraftSkinMaterials>;
+const MINECRAFT_SKIN_MATERIAL_CACHE = new Map<string, { bundle: MinecraftSkinBundle; references: number }>();
+function acquireMinecraftSkinMaterials(image: string, model: "classic" | "slim") {
+  const key = model + ":" + image;
+  let entry = MINECRAFT_SKIN_MATERIAL_CACHE.get(key);
+  if (!entry) {
+    entry = { bundle: makeMinecraftSkinMaterials(image, model), references: 0 };
+    MINECRAFT_SKIN_MATERIAL_CACHE.set(key, entry);
+  }
+  entry.references++;
+  let released = false;
+  return {
+    bundle: entry.bundle,
+    release: () => {
+      if (released) return;
+      released = true;
+      entry!.references--;
+      if (entry!.references === 0) {
+        entry!.bundle.cancelLoads();
+        for (const texture of entry!.bundle.all) texture.dispose();
+        for (const material of entry!.bundle.materials) material.dispose();
+        MINECRAFT_SKIN_MATERIAL_CACHE.delete(key);
+      }
+    },
+  };
 }
 
 /** スキン(4色)から、手続き生成のテクスチャ付きマテリアルを作る */
@@ -122,8 +198,10 @@ export class PlayerModel {
   readonly root = new THREE.Group();
   private armL: THREE.Group; private armR: THREE.Group;
   private legL: THREE.Group; private legR: THREE.Group;
-  private disposables: THREE.Texture[];
+  private disposables: THREE.Texture[] = [];
   private mats: THREE.MeshBasicMaterial[] = [];
+  private ownedMaterials: THREE.MeshBasicMaterial[] = [];
+  private releaseSkinMaterials: (() => void) | null = null;
   private geos: THREE.BufferGeometry[] = [];
   private phase = 0;
   private tag: THREE.Sprite | null = null;
@@ -145,8 +223,9 @@ export class PlayerModel {
     };
     this.root.add(this.upper);
     if (skin.image || DEFAULT_SKIN_IMAGE) {
-      const m = makeMinecraftSkinMaterials(skin.image || DEFAULT_SKIN_IMAGE, skin.model ?? "classic");
-      this.disposables = m.all;
+      const lease = acquireMinecraftSkinMaterials(skin.image || DEFAULT_SKIN_IMAGE, skin.model ?? "classic");
+      const m = lease.bundle;
+      this.releaseSkinMaterials = lease.release;
       this.mats = m.materials;
       const U = 0.05625; // 1 skin pixel in blocks (32px = 1.8 blocks)
       // Java 26.3 model inflation: hat = 0.5 model units per side (1 skin px total);
@@ -162,7 +241,9 @@ export class PlayerModel {
       const limb = (x: number, y: number, w: number, h: number, base: THREE.Material[], outer: THREE.Material[], depth = w, parent: THREE.Object3D = this.root) => {
         const grp = new THREE.Group(); grp.position.set(x, y, 0);
         const mesh = box(w, h, depth, base); mesh.position.y = -h / 2; grp.add(mesh);
-        const coat = box(w + BODY_OUTER_INFLATE, h + BODY_OUTER_INFLATE, depth + BODY_OUTER_INFLATE, outer); coat.position.y = -(h + BODY_OUTER_INFLATE) / 2; coat.renderOrder = 1; grp.add(coat);
+        // Java inflates a cube symmetrically around its centre, so the overlay shares the base's centre
+        // (shifting it down put the sleeve/pants top face exactly on the base top face and made it z-fight).
+        const coat = box(w + BODY_OUTER_INFLATE, h + BODY_OUTER_INFLATE, depth + BODY_OUTER_INFLATE, outer); coat.position.y = -h / 2; coat.renderOrder = 1; grp.add(coat);
         parent.add(grp); return grp;
       };
       const slim = skin.model === "slim";
@@ -177,6 +258,7 @@ export class PlayerModel {
       const m = makeSkinMaterials(skin);
       this.disposables = m.all;
       this.mats = [...(m.head as THREE.MeshBasicMaterial[]), m.body, m.arm, m.leg];
+      this.ownedMaterials.push(...this.mats);
       const limb = (x: number, y: number, mt: THREE.Material, w: number, h: number) => {
         const grp = new THREE.Group(); grp.position.set(x, y, 0);
         const mesh = box(w, h, w, mt); mesh.position.y = -h / 2; grp.add(mesh);
@@ -197,6 +279,7 @@ export class PlayerModel {
     this.disposables.push(wingTexture);
     const wingMaterial = new THREE.MeshBasicMaterial({ map: wingTexture, transparent: true, alphaTest: 0.08, side: THREE.DoubleSide, depthWrite: true });
     this.mats.push(wingMaterial);
+    this.ownedMaterials.push(wingMaterial);
     const addWing = (side: -1 | 1) => {
       const hinge = new THREE.Group();
       hinge.position.set(side * 0.12, 0.1, -0.15);
@@ -245,8 +328,9 @@ export class PlayerModel {
   }
 
   dispose() {
+    this.releaseSkinMaterials?.();
     for (const t of this.disposables) t.dispose();
-    for (const m of this.mats) m.dispose();
+    for (const m of this.ownedMaterials) m.dispose();
     for (const g of this.geos) g.dispose();
     if (this.tag) { this.tag.material.map?.dispose(); this.tag.material.dispose(); }
   }

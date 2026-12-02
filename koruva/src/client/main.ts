@@ -124,7 +124,8 @@ class Game {
   sky = new Sky();
   remotes = new RemotePlayers();
   ownModel: PlayerModel | null = null;
-  ownSkinKey = "";
+  /** Snapshot of the skin the own model was built from; compared field by field (strings compare cheaply). */
+  ownSkin: Skin | null = null;
   highlight: THREE.LineSegments;
   breakOverlay: THREE.Mesh<THREE.BoxGeometry, THREE.MeshBasicMaterial[]>;
   breakTextures: THREE.Texture[] = [];
@@ -3783,11 +3784,13 @@ class Game {
   }
 
   updateOwnModel(dt: number, daylight: number) {
-    const skinKey = JSON.stringify(this.profile.skin);
-    if (!this.ownModel || this.ownSkinKey !== skinKey) {
+    const sk = this.profile.skin, prev = this.ownSkin;
+    const changed = !prev || prev.skin !== sk.skin || prev.hair !== sk.hair || prev.shirt !== sk.shirt
+      || prev.pants !== sk.pants || prev.image !== sk.image || prev.model !== sk.model;
+    if (!this.ownModel || changed) {
       if (this.ownModel) { this.scene.remove(this.ownModel.root); this.ownModel.dispose(); }
-      this.ownModel = new PlayerModel(this.profile.skin, null);
-      this.ownSkinKey = skinKey;
+      this.ownModel = new PlayerModel(sk, null);
+      this.ownSkin = { ...sk };
       this.scene.add(this.ownModel.root);
     }
     const m = this.ownModel;
@@ -3796,6 +3799,8 @@ class Game {
     m.root.position.set(this.body.x, this.body.y, this.body.z);
     m.root.rotation.y = this.yaw + Math.PI;
     m.setSneak(this.sneaking);
+    m.setArmorSlots(this.armorSlots);
+    m.setFallFlying(this.fallFlying);
     m.animate(dt, Math.hypot(this.body.vx, this.body.vz));
     m.setLight(0.3 + 0.7 * daylight);
   }

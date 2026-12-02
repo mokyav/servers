@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { readMinecraftSkin } from "../src/client/skin-upload";
-import { drawSkinFaceTexture, LEGACY_MIRROR_COPIES, RIGHT_SIDE, skinFaces, type PartFaces, type SkinFace } from "../src/client/skin-uv";
+import { applyNotchTransparencyHack, drawSkinFaceTexture, LEGACY_MIRROR_COPIES, normalizeMinecraftSkinPixels, RIGHT_SIDE, skinFaces, type PartFaces, type SkinFace } from "../src/client/skin-uv";
 
 // Atlas regions from the 64x64 guide: [x, y, w, h]
 const REGION: Record<string, [number, number, number, number]> = {
@@ -43,12 +43,12 @@ for (const [actual, expected] of [
   [c.legL.base[5], { x: 28, y: 52, w: 4, h: 12 }],
 ] as const) assert.deepEqual(actual, expected);
 
-// All six base/outer parts use a 180-degree rotation for the bottom face only.
+// All six base/outer parts flip the bottom face vertically (only); no other face is flipped.
 for (const model of ["classic", "slim"] as const) {
   const faces = skinFaces(model);
   for (const part of [faces.head, faces.body, faces.armR, faces.armL, faces.legR, faces.legL]) {
     for (const layer of [part.base, part.outer]) {
-      assert.equal(layer[3].flipX, true, "bottom face must flip horizontally");
+      assert.equal(!!layer[3].flipX, false, "bottom face must not mirror horizontally (Java maps u toward the character's left)");
       assert.equal(layer[3].flipY, true, "bottom face must flip vertically");
       for (const faceIndex of [0, 1, 2, 4, 5]) {
         assert.equal(!!layer[faceIndex].flipX || !!layer[faceIndex].flipY, false,
@@ -58,7 +58,7 @@ for (const model of ["classic", "slim"] as const) {
   }
 }
 
-// Exercise the real face-draw helper: bottom faces rotate 180 degrees, back faces do not.
+// Exercise the real face-draw helper: bottom faces flip vertically, back faces do not.
 const drawCalls: unknown[][] = [];
 const drawContext = {
   save() { drawCalls.push(["save"]); },
@@ -70,7 +70,7 @@ const drawContext = {
 const sourceImage = {} as CanvasImageSource;
 drawSkinFaceTexture(drawContext, sourceImage, c.head.base[3]);
 assert.deepEqual(drawCalls, [
-  ["save"], ["translate", 8, 8], ["scale", -1, -1],
+  ["save"], ["translate", 0, 8], ["scale", 1, -1],
   ["drawImage", 16, 0, 8, 8, 0, 0, 8, 8], ["restore"],
 ]);
 drawCalls.length = 0;
@@ -80,7 +80,7 @@ assert.deepEqual(drawCalls, [
 ]);
 
 const slim = skinFaces("slim");
-assert.deepEqual(slim.armL.outer[3], { x: 55, y: 48, w: 3, h: 4, flipX: true, flipY: true }); // slim bottom is 3px wide and rotated 180 degrees
+assert.deepEqual(slim.armL.outer[3], { x: 55, y: 48, w: 3, h: 4, flipY: true }); // slim bottom is 3px wide and flipped vertically
 
 // Legacy 64x32 → 64x64: mirrored copies must land inside the left limb base regions.
 for (const [sx, sy, dx, dy, w, h] of LEGACY_MIRROR_COPIES) {
@@ -133,4 +133,75 @@ try {
   if (originalCreateImageBitmap === undefined) delete (globalThis as any).createImageBitmap;
   else (globalThis as any).createImageBitmap = originalCreateImageBitmap;
 }
+
+// Legacy 64x32 skins: Java clears a fully opaque hat area ("notch transparency hack") before forcing the base opaque.
+{
+  const opaque = new Uint8ClampedArray(64 * 64 * 4);
+  for (let i = 0; i < 64 * 64; i++) opaque.set([10, 20, 30, 255], i * 4);
+  applyNotchTransparencyHack(opaque);
+  assert.equal(opaque[(8 * 64 + 40) * 4 + 3], 0, "opaque hat area becomes transparent");
+  assert.deepEqual(Array.from(opaque.slice((8 * 64 + 40) * 4, (8 * 64 + 40) * 4 + 3)), [10, 20, 30], "RGB is kept");
+  assert.equal(opaque[(8 * 64 + 8) * 4 + 3], 255, "head base is untouched");
+  const withHole = new Uint8ClampedArray(64 * 64 * 4);
+  for (let i = 0; i < 64 * 64; i++) withHole.set([10, 20, 30, 255], i * 4);
+  withHole[(31 * 64 + 63) * 4 + 3] = 127; // one translucent pixel anywhere in the area: skin has a real hat layer
+  applyNotchTransparencyHack(withHole);
+  assert.equal(withHole[(8 * 64 + 40) * 4 + 3], 255, "a skin with a real transparent area is left alone");
+}
+{
+  const original = { document: (globalThis as any).document, createImageBitmap: (globalThis as any).createImageBitmap };
+  const px = new Uint8ClampedArray(64 * 64 * 4);
+  for (let i = 0; i < 64 * 32; i++) px.set([200, 100, 50, 255], i * 4); // fully opaque legacy 64x32 skin
+  let written2: ImageData | null = null;
+  let bitmapArgs: unknown[] = [];
+  const ctx2 = {
+    imageSmoothingEnabled: true, clearRect() {}, drawImage() {},
+    getImageData() { return { data: px, width: 64, height: 64 } as ImageData; },
+    putImageData(image: ImageData) { written2 = image; },
+  };
+  (globalThis as any).document = { createElement: () => ({ width: 0, height: 0, getContext: () => ctx2, toDataURL: () => "data:image/png;base64,AA==" }) };
+  (globalThis as any).createImageBitmap = async (...args: unknown[]) => { bitmapArgs = args; return { width: 64, height: 32, close() {} }; };
+  try {
+    await readMinecraftSkin(new Blob([new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10])]) as File);
+    assert.deepEqual(bitmapArgs[1], { colorSpaceConversion: "none" }, "PNG pixels must be decoded without colour conversion");
+    const out = (written2 as ImageData).data;
+    assert.equal(out[(8 * 64 + 40) * 4 + 3], 0, "legacy opaque hat area is cleared");
+    assert.equal(out[(3 * 64 + 3) * 4 + 3], 255, "legacy head base stays opaque");
+    assert.equal(out[(52 * 64 + 20) * 4 + 3], 255, "mirrored left-leg base stays opaque");
+  } finally {
+    if (original.document === undefined) delete (globalThis as any).document; else (globalThis as any).document = original.document;
+    if (original.createImageBitmap === undefined) delete (globalThis as any).createImageBitmap; else (globalThis as any).createImageBitmap = original.createImageBitmap;
+  }
+}
 console.log("skin-uv and alpha-upload tests passed");
+
+
+// Every load path (not only fresh uploads) must make the base opaque and preserve outer alpha.
+{
+  const pixels = new Uint8ClampedArray(64 * 64 * 4);
+  const set = (x: number, y: number, color: [number, number, number, number]) => pixels.set(color, (y * 64 + x) * 4);
+  set(1, 1, [200, 100, 50, 0]);       // transparent pixel in the base head
+  set(2, 2, [10, 20, 30, 64]);        // partially transparent pixel in the base head
+  set(40, 40, [90, 80, 70, 64]);      // partially transparent outer-layer pixel
+  normalizeMinecraftSkinPixels(pixels, false);
+  assert.deepEqual(Array.from(pixels.slice((1 * 64 + 1) * 4, (1 * 64 + 1) * 4 + 4)), [0, 0, 0, 255]);
+  assert.deepEqual(Array.from(pixels.slice((2 * 64 + 2) * 4, (2 * 64 + 2) * 4 + 4)), [10, 20, 30, 255]);
+  assert.deepEqual(Array.from(pixels.slice((40 * 64 + 40) * 4, (40 * 64 + 40) * 4 + 4)), [90, 80, 70, 64]);
+}
+
+// Old 64x32 skins are padded, notch-normalized, and have their right limbs copied into left UVs
+// before any renderer crops faces (including the rear strips in rows 48..63).
+{
+  const legacy = new Uint8ClampedArray(64 * 64 * 4);
+  for (let y = 0; y < 32; y++) for (let x = 0; x < 64; x++) {
+    legacy.set([30, 40, 50, 255], (y * 64 + x) * 4);
+  }
+  legacy.set([11, 22, 33, 255], (16 * 64 + 7) * 4);
+  normalizeMinecraftSkinPixels(legacy, true);
+  assert.deepEqual(Array.from(legacy.slice((48 * 64 + 20) * 4, (48 * 64 + 20) * 4 + 4)), [11, 22, 33, 255],
+    "legacy right-limb texels must be copied into the left-limb atlas");
+  assert.equal(legacy[(8 * 64 + 40) * 4 + 3], 0,
+    "legacy hat area must remain transparent after base normalization");
+  assert.equal(legacy[(60 * 64 + 60) * 4 + 3], 0,
+    "unmapped outer-layer area absent from a 64x32 skin must remain transparent");
+}

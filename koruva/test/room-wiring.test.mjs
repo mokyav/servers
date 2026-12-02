@@ -88,3 +88,25 @@ test("death drops and XP orbs are server-authoritative and persisted", () => {
  assert.match(room, /takeExperienceFromDrop\(me\.vitals\.experience/);
  assert.match(room, /this\.broadcastDimension\(\{ t: "drop"[^}]*xp: drop\.xp/);
 });
+
+
+test("door and bed rejection atomically rolls back all optimistic cells without refunding online inventory", () => {
+ const doorStart = room.indexOf('case "place-door"');
+ const bedStart = room.indexOf('case "place-bed"', doorStart);
+ const digStart = room.indexOf('case "dig-start"', bedStart);
+ assert.ok(doorStart >= 0 && bedStart > doorStart && digStart > bedStart);
+ const door = room.slice(doorStart, bedStart);
+ const bed = room.slice(bedStart, digStart);
+ assert.match(door, /cells: \[\{ x, y, z \}, \{ x, y: y \+ 1, z \}\]/);
+ assert.match(bed, /cells: \[\{ x, y, z \}, \{ x: hx, y, z: hz \}\]/);
+ assert.match(door, /rejectDoor\(\)/);
+ assert.match(bed, /rejectBed\(\)/);
+ assert.match(protocol, /t: "reject"; x: number; y: number; z: number; cells\?: \{ x: number; y: number; z: number \}\[\]/);
+ const rollbackStart = main.indexOf('case "reject"');
+ const rollbackEnd = main.indexOf('default: break;', rollbackStart);
+ assert.ok(rollbackStart >= 0 && rollbackEnd > rollbackStart);
+ const rollback = main.slice(rollbackStart, rollbackEnd);
+ assert.match(rollback, /for \(const cell of cells\)/);
+ assert.match(rollback, /this\.pending\.delete\(k\)/);
+ assert.doesNotMatch(rollback, /giveItem\(/, "a server-rejected online placement has not consumed an item locally");
+});

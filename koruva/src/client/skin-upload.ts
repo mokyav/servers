@@ -1,9 +1,5 @@
-import { applyNotchTransparencyHack, mirrorLegacySkinPixels } from "./skin-uv";
+import { normalizeMinecraftSkinPixels } from "./skin-uv";
 const PNG_SIGNATURE = [137, 80, 78, 71, 13, 10, 26, 10];
-// First-layer UV areas in a standard 64x64 Minecraft skin atlas.
-const BASE_LAYER = [
-  [0, 0, 32, 16], [0, 16, 56, 16], [16, 48, 32, 16],
-] as const;
 
 /** Read a modern 64x64 or classic 64x32 Minecraft PNG skin and normalize it to 64x64.
  * Classic skins have no second layer or left-limb textures, so their right limbs are
@@ -35,23 +31,7 @@ export async function readMinecraftSkin(file: File): Promise<string> {
     ctx.clearRect(0, 0, 64, 64);
     ctx.drawImage(bitmap, 0, 0);
     const image = ctx.getImageData(0, 0, 64, 64);
-    if (legacy) applyNotchTransparencyHack(image.data); // before the base layer is forced opaque
-    for (let y = 0; y < 64; y++) for (let x = 0; x < 64; x++) {
-      const i = (y * 64 + x) * 4;
-      const a = image.data[i + 3];
-      const base = BASE_LAYER.some(([bx, by, bw, bh]) => x >= bx && x < bx + bw && y >= by && y < by + bh);
-      if (base) {
-        if (a === 0) {
-          image.data[i] = image.data[i + 1] = image.data[i + 2] = 0;
-        }
-        // Java draws the inner/base skin layer as fully opaque, unlike the outer layer.
-        image.data[i + 3] = 255;
-      }
-    }
-    if (legacy) {
-      // Copy each classic right-limb face into the modern left-limb UV slots.
-      mirrorLegacySkinPixels(image.data);
-    }
+    normalizeMinecraftSkinPixels(image.data, legacy);
     ctx.putImageData(image, 0, 0);
     return canvas.toDataURL("image/png");
   } finally { bitmap.close(); }

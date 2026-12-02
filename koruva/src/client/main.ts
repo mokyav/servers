@@ -3799,6 +3799,8 @@ class Game {
     m.root.position.set(this.body.x, this.body.y, this.body.z);
     m.root.rotation.y = this.yaw + Math.PI;
     m.setSneak(this.sneaking);
+    m.setArmorSlots(this.armorSlots);
+    m.setFallFlying(this.fallFlying);
     m.animate(dt, Math.hypot(this.body.vx, this.body.vz));
     m.setLight(0.3 + 0.7 * daylight);
   }

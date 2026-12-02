@@ -153,6 +153,10 @@ assert.match(remote, /new PlayerModel\(info\.skin, info\.name\)/, "remote player
 assert.match(main, /const sk = this\.profile\.skin,[\s\S]{0,600}new PlayerModel\(sk, null\)/, "own player uses the profile skin");
 assert.match(main, /m\.setArmorSlots\(this\.armorSlots\)/, "own third-person model uses equipped armor");
 assert.match(main, /m\.setFallFlying\(this\.fallFlying\)/, "own third-person model uses elytra flight state");
+assert.match(remote, /MINECRAFT_SKIN_MATERIAL_CACHE = new Map/, "identical player skins share texture bundles");
+assert.match(remote, /entry\.references\+\+/, "skin cache retains each active model reference");
+assert.match(remote, /entry!\.references--[\s\S]{0,400}MINECRAFT_SKIN_MATERIAL_CACHE\.delete\(key\)/, "cached GPU resources are released after the final player leaves");
+assert.match(remote, /cancelLoads: \(\) => allParts\.forEach/, "pending image loads are cancelled when cached skin is released");
 assert.match(remote, /this\.armR = limb\(RIGHT_SIDE \* armX[^\n]*m\.armR\.base, m\.armR\.outer/);
 assert.match(remote, /this\.armL = limb\(-RIGHT_SIDE \* armX[^\n]*m\.armL\.base, m\.armL\.outer/);
 assert.match(remote, /this\.legR = limb\(RIGHT_SIDE \* 2 \* U[^\n]*m\.legR\.base, m\.legR\.outer/);

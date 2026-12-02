@@ -13,7 +13,7 @@ on:
       - ".github/workflows/koruva-ci.yml"
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   validate:
@@ -31,15 +31,15 @@ jobs:
           node-version: 22
           cache: npm
           cache-dependency-path: koruva/package-lock.json
-      - name: Regenerate package lock for dependency updates
-        run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund
-      - name: Upload regenerated package lock
-        uses: actions/upload-artifact@v4
-        with:
-          name: koruva-package-lock
-          path: ${{ github.workspace }}/koruva/package-lock.json
-          if-no-files-found: error
-          retention-days: 1
+      - name: Commit regenerated package lock
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add package-lock.json
+          if ! git diff --cached --quiet; then
+            git commit -m "chore(koruva): refresh dependency lockfile"
+            git push origin HEAD:main
+          fi
       - name: Install dependencies
         run: npm ci
       - name: Report dependency security advisories

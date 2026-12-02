@@ -9,6 +9,9 @@ export class ProjectileEntities {
   readonly group = new THREE.Group();
   private entries = new Map<string, Entry>();
   private bobbers = new Map<string, BobberEntry>();
+  // Reuse the same vectors while orienting every projectile each frame.
+  private readonly direction = new THREE.Vector3();
+  private readonly forward = new THREE.Vector3(0, 0, 1);
   private bobberGeometry = new THREE.SphereGeometry(0.105, 8, 6);
   private bobberWhite = new THREE.MeshBasicMaterial({ color: 0xf3f4f6 });
   private bobberRed = new THREE.MeshBasicMaterial({ color: 0xd62828 });
@@ -34,10 +37,10 @@ export class ProjectileEntities {
   private place(entry: Entry) {
     const p = entry.info;
     entry.root.position.set(p.x, p.y, p.z);
-    const direction = new THREE.Vector3(p.vx, p.vy, p.vz);
-    if (direction.lengthSq() > 1e-8) {
-      direction.normalize();
-      entry.root.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), direction);
+    this.direction.set(p.vx, p.vy, p.vz);
+    if (this.direction.lengthSq() > 1e-8) {
+      this.direction.normalize();
+      entry.root.quaternion.setFromUnitVectors(this.forward, this.direction);
     }
   }
   addBobber(id: string, x: number, y: number, z: number, state: "waiting" | "bite") {

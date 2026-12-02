@@ -220,6 +220,9 @@ ok(guest2.inbox.some((m: any) => m.t === "init"), "キックだけなら再入�
 const gid2 = host.inbox.filter((m: any) => m.t === "join").pop().player.id;
 await hroom.webSocketMessage(host, JSON.stringify({ t: "ban", id: gid2 }));
 ok(guest2.inbox.some((m: any) => m.t === "kicked") && guest2.closed, "BAN: 本人に通知して切断");
+// A kicked active player persists final vitals asynchronously; settle that write before
+// taking the baseline so the assertions below isolate writes from rejected joins.
+await new Promise((resolve) => setTimeout(resolve, 0));
 const storageBeforeBannedCidJoin = JSON.stringify([...hstore.entries()]);
 const again = await join2(hroom, "Guest", { cid: "cid-guest-0002" }, "7.7.7.7");
 ok(again.inbox.some((m: any) => m.t === "kicked") && !again.inbox.some((m: any) => m.t === "init"), "BAN: 同じ端末ID(別IP)は入室拒否");

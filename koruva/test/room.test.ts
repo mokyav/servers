@@ -184,7 +184,8 @@ const potionInventory = host.inbox.filter((m: any) => m.t === "inventory").pop()
 const glassBottleId = MINECRAFT_ITEM_TO_RUNTIME_ID["minecraft:glass_bottle"];
 ok(potionStats?.vitals?.activeEffects?.some((e: any) => e.effectId === "speed" && e.durationTicks === 3600), "ポーションがJava式の効果と持続時間を適用する");
 ok(potionInventory?.counts?.[swiftnessPotionId] === 0 && potionInventory?.counts?.[glassBottleId] === 1, "ポーション使用で1個消費し、ガラス瓶を返す");
-await hroom.webSocketMessage(host, JSON.stringify({ t: "pos", p: [0, 40, 0], r: [0, 0], sneak: true }));
+const hostState = hroom.player(host);
+await hroom.webSocketMessage(host, JSON.stringify({ t: "pos", p: [...hostState.p], r: [0, 0], sneak: true }));
 ok(guest.inbox.some((m: any) => m.t === "pos" && m.sneak === true), "スニーク状態がマルチへ同期される");
 
 // Rejected speed-hack positions must not grant fall velocity or mutate movement flags.

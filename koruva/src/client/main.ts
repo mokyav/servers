@@ -2687,12 +2687,18 @@ class Game {
 
   private blockChangeSound(previous: number, next: number, x: number, y: number, z: number, announce: boolean) {
     const at: [number, number, number] = [x + 0.5, y + 0.5, z + 0.5];
+    const isSecondaryPart = (id: number) => {
+      const def = BLOCKS[id];
+      return (def?.shape === "door" && def.state?.half === "upper") ||
+        (def?.key.endsWith("_bed") && def.state?.part === "head");
+    };
     if (next === B.AIR) {
-      if (announce && previous > 0) sound.block("break", BLOCKS[previous]?.key ?? "", at);
+      if (announce && previous > 0 && !isSecondaryPart(previous)) sound.block("break", BLOCKS[previous]?.key ?? "", at);
       return;
     }
     if (previous <= 0 || isReplaceableBlock(previous, BLOCKS)) {
-      if (announce) sound.block("place", BLOCKS[next]?.key ?? "", at);
+      // Doors and beds occupy two cells but have one placement sound.
+      if (announce && !isSecondaryPart(next)) sound.block("place", BLOCKS[next]?.key ?? "", at);
       return;
     }
     const before = BLOCKS[previous], after = BLOCKS[next];

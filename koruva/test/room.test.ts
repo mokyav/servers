@@ -1,4 +1,5 @@
 import { B, BLOCKS, MINECRAFT_ITEM_TO_RUNTIME_ID, POTION_VARIANT_ITEM_IDS } from "../shared/blocks";
+import { WORLD_HEIGHT } from "../shared/constants";
 // Durable Object (Room) のロジックを、Cloudflare ランタイムの簡易モックで検証する
 const OrigResponse = Response;
 (globalThis as any).Response = class extends OrigResponse {
@@ -153,6 +154,21 @@ const hi = host.inbox.find((m: any) => m.t === "init"), gi = guest.inbox.find((m
 ok(hi.mode === "survival" && hi.host === true, "ホストは host=true / mode 通知");
 ok(gi.mode === "survival" && gi.host === false, "ゲストは host=false");
 ok(gi.players.some((p: any) => p.name === "Host" && p.host === true), "ホストは一覧で host 表示");
+
+// New room players must spawn on an exposed surface, not in an underground cavern.
+const initialSpawn = hi.p as [number, number, number];
+const spawnX = Math.floor(initialSpawn[0]), spawnZ = Math.floor(initialSpawn[2]);
+const spawnFloor = hroom.blockAt(spawnX, Math.floor(initialSpawn[1]) - 1, spawnZ, hi.dimensionId);
+ok(!!BLOCKS[spawnFloor]?.solid, "初期スポーン地点の足元に固体ブロックがある");
+let openToSky = true;
+for (let y = Math.floor(initialSpawn[1]); y < WORLD_HEIGHT; y++) {
+  const blockId = hroom.blockAt(spawnX, y, spawnZ, hi.dimensionId);
+  if (BLOCKS[blockId]?.solid || blockId === B.WATER || blockId === B.LAVA || blockId === B.MAGMA_BLOCK) {
+    openToSky = false;
+    break;
+  }
+}
+ok(openToSky, "初期スポーン地点の上空に洞窟天井・水などの遮蔽物がない");
 const gid = host.inbox.find((m: any) => m.t === "join").player.id;
 const hid = hi.id;
 // Inventory catalog IDs beyond the world-block range can still be persisted and granted.
@@ -168,7 +184,8 @@ const potionInventory = host.inbox.filter((m: any) => m.t === "inventory").pop()
 const glassBottleId = MINECRAFT_ITEM_TO_RUNTIME_ID["minecraft:glass_bottle"];
 ok(potionStats?.vitals?.activeEffects?.some((e: any) => e.effectId === "speed" && e.durationTicks === 3600), "ポーションがJava式の効果と持続時間を適用する");
 ok(potionInventory?.counts?.[swiftnessPotionId] === 0 && potionInventory?.counts?.[glassBottleId] === 1, "ポーション使用で1個消費し、ガラス瓶を返す");
-await hroom.webSocketMessage(host, JSON.stringify({ t: "pos", p: [0, 40, 0], r: [0, 0], sneak: true }));
+const hostState = hroom.player(host);
+await hroom.webSocketMessage(host, JSON.stringify({ t: "pos", p: [...hostState.p], r: [0, 0], sneak: true }));
 ok(guest.inbox.some((m: any) => m.t === "pos" && m.sneak === true), "スニーク状態がマルチへ同期される");
 
 // Rejected speed-hack positions must not grant fall velocity or mutate movement flags.

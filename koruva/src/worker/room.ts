@@ -1122,7 +1122,7 @@ export class Room extends DurableObject<Env> {
       case "place-bed": {
         if (!this.take(me.setB, 30, 20)) return;
         const { x, y, z, blockId } = msg; const def = BLOCKS[blockId];
-        if (![x, y, z, blockId].every(Number.isSafeInteger) || y < 1 || y >= WORLD_HEIGHT || !def?.key.endsWith("_bed") || def.state?.part !== "foot") { rejectBed(); return; }
+        if (![x, y, z, blockId].every(Number.isSafeInteger) || y < 1 || y >= WORLD_HEIGHT || !def?.key.endsWith("_bed") || def.state?.part !== "foot") { this.send(ws, { t: "reject", x, y, z }); return; }
         const itemId = blockItemId(blockId), gm = this.meta!.mode ?? "creative";
         const facing = String(def.state?.facing ?? "north"); const [dx, dz] = ({ north: [0, -1], east: [1, 0], south: [0, 1], west: [-1, 0] } as Record<string, [number, number]>)[facing] ?? [0, -1];
         const hx = x + dx, hz = z + dz, head = blockStateVariantId(blockId, { part: "head" });

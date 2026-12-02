@@ -202,6 +202,6 @@ console.log("skin-uv and alpha-upload tests passed");
     "legacy right-limb texels must be copied into the left-limb atlas");
   assert.equal(legacy[(8 * 64 + 40) * 4 + 3], 0,
     "legacy hat area must remain transparent after base normalization");
-  assert.equal(legacy[(60 * 64 + 40) * 4 + 3], 0,
-    "outer-layer area absent from a 64x32 skin must remain transparent");
+  assert.equal(legacy[(60 * 64 + 60) * 4 + 3], 0,
+    "unmapped outer-layer area absent from a 64x32 skin must remain transparent");
 }

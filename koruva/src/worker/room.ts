@@ -524,7 +524,7 @@ export class Room extends DurableObject<Env> {
           // (which can be underground in hills and mountains).
           const spawn = await this.safeDimensionArrival(
             this.cachedBlockReader(me.dimensionId),
-            { x: 0, y: 64, z: 0 },
+            { x: 0.5, y: 64, z: 0.5 },
             32,
             me.dimensionId === DIMENSION_IDS.OVERWORLD,
           );

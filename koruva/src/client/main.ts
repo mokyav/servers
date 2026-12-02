@@ -2481,15 +2481,19 @@ class Game {
       }
       case "chat": if (m.name === "") this.chat.add(m.text); else this.chat.add(m.text, m.name); break;
       case "reject": {
-        const k = `${m.x},${m.y},${m.z}`;
-        const prev = this.pending.get(k);
-        if (prev !== undefined) {
-          if (this.survival) {
-            // 楽観的に反映していた「設置」を巻き戻すので、使った分を返す(破壊はドロップ待ちなので何も戻さない)
-            const cur = this.world.get(m.x, m.y, m.z);
-            if (cur > 0 && prev === 0) this.giveItem(cur);
-          }
-          this.world.setBlock(m.x, m.y, m.z, prev); this.pending.delete(k);
+        // Multi-block placements (doors/beds) are rolled back atomically from one
+        // rejection message. The server owns online inventory consumption, so a
+        // rejected optimistic placement must not locally refund an unspent item.
+        const cells = Array.isArray(m.cells) && m.cells.length
+          ? m.cells
+          : [{ x: m.x, y: m.y, z: m.z }];
+        for (const cell of cells) {
+          if (!cell || ![cell.x, cell.y, cell.z].every(Number.isSafeInteger)) continue;
+          const k = `${cell.x},${cell.y},${cell.z}`;
+          const prev = this.pending.get(k);
+          if (prev === undefined) continue;
+          this.world.setBlock(cell.x, cell.y, cell.z, prev);
+          this.pending.delete(k);
         }
         break;
       }

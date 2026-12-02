@@ -31,6 +31,15 @@ jobs:
           node-version: 22
           cache: npm
           cache-dependency-path: koruva/package-lock.json
+      - name: Regenerate package lock for dependency updates
+        run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+      - name: Upload regenerated package lock
+        uses: actions/upload-artifact@v4
+        with:
+          name: koruva-package-lock
+          path: ${{ github.workspace }}/koruva/package-lock.json
+          if-no-files-found: error
+          retention-days: 1
       - name: Install dependencies
         run: npm ci
       - name: Report dependency security advisories

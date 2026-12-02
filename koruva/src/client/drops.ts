@@ -206,7 +206,8 @@ export class DropEntities {
     const out: string[] = [];
     const now = performance.now();
     const cy = py + 0.9;
-    for (const d of Array.from(this.map.values())) {
+    // Map iterators allow deleting the current entry; avoid an array allocation on every frame.
+    for (const d of this.map.values()) {
       if (now - d.born > DROP_TTL_MS) { this.remove(d.eid); continue; }
       d.age += dt;
 

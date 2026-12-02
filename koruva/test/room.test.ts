@@ -220,10 +220,18 @@ ok(guest2.inbox.some((m: any) => m.t === "init"), "キックだけなら再入�
 const gid2 = host.inbox.filter((m: any) => m.t === "join").pop().player.id;
 await hroom.webSocketMessage(host, JSON.stringify({ t: "ban", id: gid2 }));
 ok(guest2.inbox.some((m: any) => m.t === "kicked") && guest2.closed, "BAN: 本人に通知して切断");
+// A kicked active player persists final vitals asynchronously; settle that write before
+// taking the baseline so the assertions below isolate writes from rejected joins.
+await new Promise((resolve) => setTimeout(resolve, 0));
+const storageBeforeBannedCidJoin = JSON.stringify([...hstore.entries()]);
 const again = await join2(hroom, "Guest", { cid: "cid-guest-0002" }, "7.7.7.7");
 ok(again.inbox.some((m: any) => m.t === "kicked") && !again.inbox.some((m: any) => m.t === "init"), "BAN: 同じ端末ID(別IP)は入室拒否");
+ok(JSON.stringify([...hstore.entries()]) === storageBeforeBannedCidJoin, "BAN拒否されたCID再接続は保存データを変更しない");
+
+const storageBeforeBannedIpJoin = JSON.stringify([...hstore.entries()]);
 const again2 = await join2(hroom, "Other", { cid: "cid-other-0009" }, "1.1.1.1");
 ok(again2.inbox.some((m: any) => m.t === "kicked"), "BAN: 同じIP(別端末ID)も入室拒否");
+ok(JSON.stringify([...hstore.entries()]) === storageBeforeBannedIpJoin, "BAN拒否された新規CIDは保存データを作成・変更しない");
 await hroom.webSocketMessage(host, JSON.stringify({ t: "bans" }));
 const bl = host.inbox.filter((m: any) => m.t === "bans").pop();
 ok(bl?.list.length === 1 && bl.list[0].name === "Guest", "BAN一覧");

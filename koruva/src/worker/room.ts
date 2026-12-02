@@ -466,6 +466,14 @@ export class Room extends DurableObject<Env> {
       me.cid = sanitizeToken(msg.cid);
       const token = sanitizeToken(msg.hostToken);
       me.host = !!token && !!this.meta.hostToken && token === this.meta.hostToken;
+      // Reject banned CID/IP pairs before reading or writing any client-selected player save.
+      // Otherwise a rejected connection can create or migrate persistent data with a fresh CID.
+      if (!me.host && this.isBanned(me)) {
+        this.send(ws, { t: "kicked", reason: "このルームからBANされています" });
+        this.leave(ws);
+        try { ws.close(4003, "banned"); } catch { /* already closed */ }
+        return;
+      }
       const savedPlayer = me.cid ? await loadPlayerSave(this.ctx.storage, me.cid) : null;
       const saveSnapshot = savedPlayer?.snapshot;
       const savedLocation = saveSnapshot?.location;
@@ -492,13 +500,6 @@ export class Room extends DurableObject<Env> {
         await this.persistVersionedPlayerSave(me);
       } else if (storedCounts === undefined) {
         await this.persistInventory(ws, me);
-      }
-      // BAN 判定(ホスト本人は常に入室可能。自分を締め出さないため)
-      if (!me.host && this.isBanned(me)) {
-        this.send(ws, { t: "kicked", reason: "このルームからBANされています" });
-        this.leave(ws);
-        try { ws.close(4003, "banned"); } catch { /* already closed */ }
-        return;
       }
       // 名前: 英数字と _ のみ・空は不可・他の入室者と重複不可(大文字小文字を区別しない)
       const name = validateName(msg.name);

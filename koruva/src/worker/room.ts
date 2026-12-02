@@ -1098,13 +1098,14 @@ export class Room extends DurableObject<Env> {
         await this.persistStackData(ws,me); return;
       }
       case "place-door": {
-        if (!this.take(me.setB, 30, 20)) return;
         const { x, y, z, blockId } = msg;
+        if (![x, y, z].every(Number.isSafeInteger)) return;
         const rejectDoor = () => this.send(ws, {
           t: "reject", x, y, z,
           cells: [{ x, y, z }, { x, y: y + 1, z }],
         });
-        if (![x, y, z, blockId].every(Number.isSafeInteger) || y < 1 || y + 1 >= WORLD_HEIGHT || !BLOCKS[blockId] || BLOCKS[blockId].shape !== "door" || BLOCKS[blockId].key.includes("_fence_gate")) return;
+        if (!this.take(me.setB, 30, 20)) { rejectDoor(); return; }
+        if (![blockId].every(Number.isSafeInteger) || y < 1 || y + 1 >= WORLD_HEIGHT || !BLOCKS[blockId] || BLOCKS[blockId].shape !== "door" || BLOCKS[blockId].key.includes("_fence_gate")) { rejectDoor(); return; }
         const itemId = blockItemId(blockId), gm = this.meta!.mode ?? "creative";
         if (gm === "spectator" || !itemId || ((gm === "survival" || gm === "adventure") && (me.counts[itemId] ?? 0) <= 0)) { rejectDoor(); this.sendInventory(ws, me); return; }
         const dx = x + 0.5 - me.p[0], dy = y + 1 - (me.p[1] + 1.6), dz = z + 0.5 - me.p[2];
@@ -1120,9 +1121,11 @@ export class Room extends DurableObject<Env> {
         return;
       }
       case "place-bed": {
-        if (!this.take(me.setB, 30, 20)) return;
         const { x, y, z, blockId } = msg; const def = BLOCKS[blockId];
-        if (![x, y, z, blockId].every(Number.isSafeInteger) || y < 1 || y >= WORLD_HEIGHT || !def?.key.endsWith("_bed") || def.state?.part !== "foot") { this.send(ws, { t: "reject", x, y, z }); return; }
+        if (![x, y, z, blockId].every(Number.isSafeInteger) || y < 1 || y >= WORLD_HEIGHT || !def?.key.endsWith("_bed") || def.state?.part !== "foot") {
+          if ([x, y, z].every(Number.isSafeInteger)) this.send(ws, { t: "reject", x, y, z });
+          return;
+        }
         const itemId = blockItemId(blockId), gm = this.meta!.mode ?? "creative";
         const facing = String(def.state?.facing ?? "north"); const [dx, dz] = ({ north: [0, -1], east: [1, 0], south: [0, 1], west: [-1, 0] } as Record<string, [number, number]>)[facing] ?? [0, -1];
         const hx = x + dx, hz = z + dz, head = blockStateVariantId(blockId, { part: "head" });
@@ -1130,6 +1133,7 @@ export class Room extends DurableObject<Env> {
           t: "reject", x, y, z,
           cells: [{ x, y, z }, { x: hx, y, z: hz }],
         });
+        if (!this.take(me.setB, 30, 20)) { rejectBed(); return; }
         if (gm === "spectator" || !itemId || ((gm === "survival" || gm === "adventure") && (me.counts[itemId] ?? 0) <= 0)) { rejectBed(); this.sendInventory(ws, me); return; }
         const px = x + 0.5 - me.p[0], py = y + 1 - (me.p[1] + 1.6), pz = z + 0.5 - me.p[2];
         const replaceable = (bx: number, by: number, bz: number) => isReplaceableBlock(this.blockAt(bx, by, bz, me.dimensionId), BLOCKS);
@@ -1266,9 +1270,9 @@ export class Room extends DurableObject<Env> {
         return;
       }
       case "set": {
-        if (!this.take(me.setB, 30, 20)) return;
         const { x, y, z, b } = msg;
         if (!isValidSet(x, y, z, b)) return;
+        if (!this.take(me.setB, 30, 20)) { this.send(ws, { t: "reject", x, y, z }); return; }
         if (b > 0 && (!BLOCKS[b] || blockItemId(b) <= 0 || b === B.BEDROCK || b === B.WATER || b === B.LAVA || (BLOCKS[b].shape === "door" && !BLOCKS[b].key.includes("_fence_gate")) || BLOCKS[b].key.endsWith("_bed"))) { this.send(ws, { t: "reject", x, y, z }); return; }
         const brokenBlockId = b === 0 ? this.blockAt(x, y, z, me.dimensionId) : 0;
         const brokenStation = b === 0 ? this.furnaceStationForBlock(brokenBlockId) : null;

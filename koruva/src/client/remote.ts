@@ -2,7 +2,7 @@ import * as THREE from "three";
 import type { PlayerInfo, Rot, Skin, Vec3 } from "../../shared/protocol";
 import { MINECRAFT_ITEM_TO_RUNTIME_ID } from "../../shared/blocks";
 import { DEFAULT_SKIN_IMAGE } from "./default-skin";
-import { drawSkinFaceTexture, RIGHT_SIDE, skinFaces, type SkinFace } from "./skin-uv";
+import { drawSkinFaceTexture, normalizeMinecraftSkinPixels, RIGHT_SIDE, skinFaces, type SkinFace } from "./skin-uv";
 
 function px(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, c: string) {
   ctx.fillStyle = c;
@@ -27,6 +27,29 @@ function tex(draw: (ctx: CanvasRenderingContext2D) => void): THREE.CanvasTexture
 }
 const mat = (t: THREE.Texture) => new THREE.MeshBasicMaterial({ map: t });
 
+
+/** Convert an incoming skin (including old 64x32 records) into the canonical opaque-base
+ * 64x64 atlas before any face is cropped. Without this step, source pixels outside a legacy
+ * image's 32px height were transparent and the black canvas backing made rear/limb faces black. */
+function normalizeSkinImage(image: HTMLImageElement): HTMLCanvasElement {
+  const width = image.naturalWidth || image.width;
+  const height = image.naturalHeight || image.height;
+  if (width !== 64 || (height !== 32 && height !== 64)) {
+    throw new Error(`Unsupported player skin size: ${width}x${height}`);
+  }
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = 64;
+  const ctx = canvas.getContext("2d", { willReadFrequently: true });
+  if (!ctx) throw new Error("Could not create a skin normalization canvas");
+  ctx.imageSmoothingEnabled = false;
+  ctx.clearRect(0, 0, 64, 64);
+  ctx.drawImage(image, 0, 0);
+  const pixels = ctx.getImageData(0, 0, 64, 64);
+  normalizeMinecraftSkinPixels(pixels.data, height === 32);
+  ctx.putImageData(pixels, 0, 0);
+  return canvas;
+}
+
 type SkinPartTextures = { base: THREE.MeshBasicMaterial[]; outer: THREE.MeshBasicMaterial[] };
 function minecraftPart(imageData: string, baseFaces: SkinFace[], outerFaces: SkinFace[]): SkinPartTextures & { textures: THREE.Texture[] } {
   const make = (faces: SkinFace[], outer: boolean) => faces.map((r) => {
@@ -42,24 +65,28 @@ function minecraftPart(imageData: string, baseFaces: SkinFace[], outerFaces: Ski
   const base = make(baseFaces, false), outer = make(outerFaces, true);
   const load = (src: string, fallback: string | null): void => {
     const image = new Image();
+    // Set CORS mode before src so remote skin URLs can be safely copied to WebGL canvases.
+    image.crossOrigin = "anonymous";
     image.onload = () => {
       try {
+        const normalized = normalizeSkinImage(image);
         for (const item of base) {
           const c = item.cv.getContext("2d")!;
           c.imageSmoothingEnabled = false;
           c.fillStyle = "#000"; c.fillRect(0, 0, item.cv.width, item.cv.height);
-          drawSkinFaceTexture(c, image, item.rect);
+          drawSkinFaceTexture(c, normalized, item.rect);
           item.texture.needsUpdate = true;
         }
         for (const item of outer) {
           const c = item.cv.getContext("2d")!;
           c.imageSmoothingEnabled = false;
           c.clearRect(0, 0, item.cv.width, item.cv.height);
-          drawSkinFaceTexture(c, image, item.rect);
+          drawSkinFaceTexture(c, normalized, item.rect);
           item.texture.needsUpdate = true;
         }
       } catch (err) {
-        console.warn("skin texture draw failed", err);
+        console.warn("skin texture normalization/draw failed; using bundled skin", err);
+        if (fallback && fallback !== src) load(fallback, null);
       }
     };
     // A broken skin must never stop the game: fall back to the bundled default skin once.

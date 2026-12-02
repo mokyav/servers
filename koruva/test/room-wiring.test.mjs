@@ -110,3 +110,30 @@ test("door and bed rejection atomically rolls back all optimistic cells without 
  assert.match(rollback, /this\.pending\.delete\(k\)/);
  assert.doesNotMatch(rollback, /giveItem\(/, "a server-rejected online placement has not consumed an item locally");
 });
+
+
+test("optimistic block edits receive rejection when the server edit rate limit is exhausted", () => {
+ const doorStart = room.indexOf('case "place-door"');
+ const bedStart = room.indexOf('case "place-bed"', doorStart);
+ const digStart = room.indexOf('case "dig-start"', bedStart);
+ const setStart = room.indexOf('case "set":');
+ const setEnd = room.indexOf('case "jump":', setStart);
+ assert.ok(doorStart >= 0 && bedStart > doorStart && digStart > bedStart && setStart > digStart && setEnd > setStart);
+ const door = room.slice(doorStart, bedStart);
+ const bed = room.slice(bedStart, digStart);
+ const set = room.slice(setStart, setEnd);
+ assert.match(door, /if \(!this\.take\(me\.setB, 30, 20\)\) \{ rejectDoor\(\); return; \}/);
+ assert.match(bed, /if \(!this\.take\(me\.setB, 30, 20\)\) \{ rejectBed\(\); return; \}/);
+ assert.match(set, /if \(!this\.take\(me\.setB, 30, 20\)\) \{ this\.send\(ws, \{ t: "reject", x, y, z \}\); return; \}/);
+});
+
+test("paired door and bed cells play only one placement and break sound", () => {
+ const start = main.indexOf("private blockChangeSound(");
+ const end = main.indexOf("setLocal(", start);
+ assert.ok(start >= 0 && end > start);
+ const body = main.slice(start, end);
+ assert.match(body, /def\?\.shape === "door" && def\.state\?\.half === "upper"/);
+ assert.match(body, /def\?\.key\.endsWith\("_bed"\) && def\.state\?\.part === "head"/);
+ assert.match(body, /!isSecondaryPart\(previous\)/);
+ assert.match(body, /!isSecondaryPart\(next\)/);
+});

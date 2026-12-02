@@ -133,9 +133,27 @@ interface WitherRig { heads:THREE.Group[]; ribcage:THREE.Group; tail:THREE.Group
 interface WardenRig { head:THREE.Group; tendrils:THREE.Group[]; arms:THREE.Mesh[]; legs:THREE.Mesh[]; ribs:THREE.Group[] }
 interface MobEntry { root:THREE.Group; info:MobInfo; legs:THREE.Mesh[]; wings?:THREE.Group[]; crystal?:THREE.Mesh; beam?:THREE.Mesh; dragon?:DragonRig; wither?:WitherRig; warden?:WardenRig }
 
+/** Dispose per-instance GPU resources while keeping cached materials shared by other mobs. */
+export function disposeMobResources(root: THREE.Object3D, sharedMaterials: ReadonlySet<THREE.Material>) {
+ const geometries = new Set<THREE.BufferGeometry>();
+ const ownedMaterials = new Set<THREE.Material>();
+ root.traverse((object) => {
+  const mesh = object as THREE.Mesh;
+  if (!mesh.isMesh) return;
+  geometries.add(mesh.geometry);
+  const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+  for (const material of materials) if (!sharedMaterials.has(material)) ownedMaterials.add(material);
+ });
+ for (const geometry of geometries) geometry.dispose();
+ for (const material of ownedMaterials) material.dispose();
+}
+
 export class MobModels {
  readonly group=new THREE.Group();
  private entries=new Map<string,MobEntry>();
+ private readonly beamOrigin=new THREE.Vector3(0,.12,0);
+ private readonly beamDirection=new THREE.Vector3();
+ private readonly beamAxis=new THREE.Vector3(0,1,0);
  private dragonMat:THREE.MeshBasicMaterial;
  private dragonEyesMat:THREE.MeshBasicMaterial;
  private crystalMat:THREE.MeshBasicMaterial;
@@ -359,7 +377,17 @@ export class MobModels {
   root.position.x=info.x;root.position.z=info.z;root.position.y=info.y+(Number(root.userData.yOffset)||0);
   root.userData.mobId=info.id;this.group.add(root);this.entries.set(info.id,{root,info:{...info},legs,crystal,beam,dragon,wither,warden,wings:dragon?.wings});
  }
- remove(id:string){const e=this.entries.get(id);if(e){this.group.remove(e.root);this.entries.delete(id);}}
+ remove(id:string){
+  const e=this.entries.get(id);if(!e)return;
+  this.group.remove(e.root);
+  const sharedMaterials=new Set<THREE.Material>([
+   ...this.entityMaterials.values(),
+   this.dragonMat,this.dragonEyesMat,this.crystalMat,this.beamMat,
+   this.witherMaterial,this.wardenMaterial,this.wardenGlowMaterial,
+  ]);
+  disposeMobResources(e.root,sharedMaterials);
+  this.entries.delete(id);
+ }
  clear(){for(const id of [...this.entries.keys()])this.remove(id);}
  setRenderDistance(x:number,y:number,z:number,maxDistance:number){
   const limit=Number.isFinite(maxDistance)?Math.max(0,maxDistance):48,limitSq=limit*limit;
@@ -376,7 +404,15 @@ export class MobModels {
    if(e.wither){e.wither.heads[0].rotation.y=Math.sin(t*.55)*.06;e.wither.heads[1].rotation.y=Math.sin(t*.8+1.4)*.16;e.wither.heads[2].rotation.y=Math.sin(t*.8-1.4)*.16;e.wither.ribcage.rotation.z=Math.sin(t*.35)*.025;e.wither.tail.rotation.y=Math.sin(t*.45)*.04;}
    if(e.warden){e.warden.head.rotation.y=Math.sin(t*.38)*.045;e.warden.tendrils.forEach((g,i)=>{g.rotation.z=Math.sin(t*.6+i*Math.PI)*.05;});e.warden.arms.forEach((m,i)=>{m.rotation.x=Math.sin(t*.75+i*Math.PI)*.035;});e.warden.ribs.forEach((g,i)=>{g.rotation.z=Math.sin(t*.5+i*Math.PI)*.025;});}
    if(e.crystal){e.crystal.rotation.y=t*.9;e.crystal.rotation.z=Math.sin(t*1.5)*.08;e.crystal.position.y=.1+Math.sin(t*2)*.12;}
-   if(e.beam){const origin=new THREE.Vector3(0,.12,0);const target=e.info.beamTarget?new THREE.Vector3(e.info.beamTarget[0]-e.info.x,e.info.beamTarget[1]-e.info.y,e.info.beamTarget[2]-e.info.z):new THREE.Vector3(0,36,0);const delta=target.sub(origin);const length=Math.max(.5,delta.length());e.beam.visible=true;e.beam.position.copy(origin).addScaledVector(delta,.5);e.beam.scale.y=length;e.beam.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),delta.normalize());}
+   if(e.beam){
+    const target=e.info.beamTarget;
+    this.beamDirection.set(target?target[0]-e.info.x:0,target?target[1]-e.info.y:36,target?target[2]-e.info.z:0).sub(this.beamOrigin);
+    const length=Math.max(.5,this.beamDirection.length());
+    e.beam.visible=true;
+    e.beam.position.copy(this.beamOrigin).addScaledVector(this.beamDirection,.5);
+    e.beam.scale.y=length;
+    e.beam.quaternion.setFromUnitVectors(this.beamAxis,this.beamDirection.normalize());
+   }
   }
  }
  target(camera:THREE.Camera,max=3.2):string|null{const ray=new THREE.Raycaster();ray.setFromCamera(new THREE.Vector2(0,0),camera);const hit=ray.intersectObject(this.group,true).find(x=>x.distance<=max);let o:THREE.Object3D|null=hit?.object??null;while(o&&o!==this.group){const id=o.userData.mobId;if(typeof id==="string")return id;o=o.parent;}return null;}

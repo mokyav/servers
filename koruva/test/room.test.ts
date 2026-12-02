@@ -1,4 +1,5 @@
 import { B, BLOCKS, MINECRAFT_ITEM_TO_RUNTIME_ID, POTION_VARIANT_ITEM_IDS } from "../shared/blocks";
+import { WORLD_HEIGHT } from "../shared/constants";
 // Durable Object (Room) のロジックを、Cloudflare ランタイムの簡易モックで検証する
 const OrigResponse = Response;
 (globalThis as any).Response = class extends OrigResponse {
@@ -153,6 +154,21 @@ const hi = host.inbox.find((m: any) => m.t === "init"), gi = guest.inbox.find((m
 ok(hi.mode === "survival" && hi.host === true, "ホストは host=true / mode 通知");
 ok(gi.mode === "survival" && gi.host === false, "ゲストは host=false");
 ok(gi.players.some((p: any) => p.name === "Host" && p.host === true), "ホストは一覧で host 表示");
+
+// New room players must spawn on an exposed surface, not in an underground cavern.
+const initialSpawn = hi.p as [number, number, number];
+const spawnX = Math.floor(initialSpawn[0]), spawnZ = Math.floor(initialSpawn[2]);
+const spawnFloor = hroom.blockAt(spawnX, Math.floor(initialSpawn[1]) - 1, spawnZ, hi.dimensionId);
+ok(!!BLOCKS[spawnFloor]?.solid, "初期スポーン地点の足元に固体ブロックがある");
+let openToSky = true;
+for (let y = Math.floor(initialSpawn[1]); y < WORLD_HEIGHT; y++) {
+  const blockId = hroom.blockAt(spawnX, y, spawnZ, hi.dimensionId);
+  if (BLOCKS[blockId]?.solid || blockId === B.WATER || blockId === B.LAVA || blockId === B.MAGMA_BLOCK) {
+    openToSky = false;
+    break;
+  }
+}
+ok(openToSky, "初期スポーン地点の上空に洞窟天井・水などの遮蔽物がない");
 const gid = host.inbox.find((m: any) => m.t === "join").player.id;
 const hid = hi.id;
 // Inventory catalog IDs beyond the world-block range can still be persisted and granted.

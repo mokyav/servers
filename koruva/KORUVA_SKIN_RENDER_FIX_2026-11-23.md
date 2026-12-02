@@ -1,5 +1,7 @@
 # Koruva skin rendering audit — 2026-11-23
 
+> **Correction (2026-12-02):** the statement below that every bottom face is rotated 180 degrees is wrong. Checked against Java's `ModelPart$Cube`, the bottom face needs a vertical flip only (a 180-degree rotation mirrors it left/right). See `test/skin-vanilla-orientation.test.ts`.
+
 ## Fixed
 
 - Applied Java skin-atlas orientation to all base and overlay cube faces. Every bottom face is rotated 180 degrees; front/back, top, and side UV regions remain in their own atlas locations.

@@ -150,7 +150,7 @@ assert.equal(RIGHT_SIDE, -1);
 const remote = readFileSync(new URL("../src/client/remote.ts", import.meta.url), "utf8");
 const main = readFileSync(new URL("../src/client/main.ts", import.meta.url), "utf8");
 assert.match(remote, /new PlayerModel\(info\.skin, info\.name\)/, "remote players use their own skin");
-assert.match(main, /new PlayerModel\(this\.profile\.skin, null\)/, "own player uses the profile skin");
+assert.match(main, /const sk = this\.profile\.skin,[\s\S]{0,600}new PlayerModel\(sk, null\)/, "own player uses the profile skin");
 assert.match(remote, /this\.armR = limb\(RIGHT_SIDE \* armX[^\n]*m\.armR\.base, m\.armR\.outer/);
 assert.match(remote, /this\.armL = limb\(-RIGHT_SIDE \* armX[^\n]*m\.armL\.base, m\.armL\.outer/);
 assert.match(remote, /this\.legR = limb\(RIGHT_SIDE \* 2 \* U[^\n]*m\.legR\.base, m\.legR\.outer/);
@@ -164,5 +164,11 @@ assert.match(remote, /coat\.position\.y = -h \/ 2;/);
 // A failed skin load must not throw: onerror falls back to the default skin, and drawing is guarded.
 assert.match(remote, /image\.onerror = \(\) =>/);
 assert.match(remote, /load\(fallback, null\)/);
+
+// The own model is rebuilt by comparing skin fields, not by stringifying a ~32KB data URL every frame.
+const updateOwn = main.slice(main.indexOf("updateOwnModel(dt: number"), main.indexOf("updateOwnModel(dt: number") + 900);
+assert.doesNotMatch(updateOwn, /JSON\.stringify/);
+assert.match(updateOwn, /prev\.image !== sk\.image/);
+assert.match(updateOwn, /prev\.model !== sk\.model/);
 
 console.log(`skin-vanilla-orientation tests passed (${checkedTexels} texels checked against vanilla UVs)`);

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { readMinecraftSkin } from "../src/client/skin-upload";
-import { drawSkinFaceTexture, LEGACY_MIRROR_COPIES, RIGHT_SIDE, skinFaces, type PartFaces, type SkinFace } from "../src/client/skin-uv";
+import { applyNotchTransparencyHack, drawSkinFaceTexture, LEGACY_MIRROR_COPIES, RIGHT_SIDE, skinFaces, type PartFaces, type SkinFace } from "../src/client/skin-uv";
 
 // Atlas regions from the 64x64 guide: [x, y, w, h]
 const REGION: Record<string, [number, number, number, number]> = {
@@ -132,5 +132,45 @@ try {
   else (globalThis as any).document = originalDocument;
   if (originalCreateImageBitmap === undefined) delete (globalThis as any).createImageBitmap;
   else (globalThis as any).createImageBitmap = originalCreateImageBitmap;
+}
+
+// Legacy 64x32 skins: Java clears a fully opaque hat area ("notch transparency hack") before forcing the base opaque.
+{
+  const opaque = new Uint8ClampedArray(64 * 64 * 4);
+  for (let i = 0; i < 64 * 64; i++) opaque.set([10, 20, 30, 255], i * 4);
+  applyNotchTransparencyHack(opaque);
+  assert.equal(opaque[(8 * 64 + 40) * 4 + 3], 0, "opaque hat area becomes transparent");
+  assert.deepEqual(Array.from(opaque.slice((8 * 64 + 40) * 4, (8 * 64 + 40) * 4 + 3)), [10, 20, 30], "RGB is kept");
+  assert.equal(opaque[(8 * 64 + 8) * 4 + 3], 255, "head base is untouched");
+  const withHole = new Uint8ClampedArray(64 * 64 * 4);
+  for (let i = 0; i < 64 * 64; i++) withHole.set([10, 20, 30, 255], i * 4);
+  withHole[(31 * 64 + 63) * 4 + 3] = 127; // one translucent pixel anywhere in the area: skin has a real hat layer
+  applyNotchTransparencyHack(withHole);
+  assert.equal(withHole[(8 * 64 + 40) * 4 + 3], 255, "a skin with a real transparent area is left alone");
+}
+{
+  const original = { document: (globalThis as any).document, createImageBitmap: (globalThis as any).createImageBitmap };
+  const px = new Uint8ClampedArray(64 * 64 * 4);
+  for (let i = 0; i < 64 * 32; i++) px.set([200, 100, 50, 255], i * 4); // fully opaque legacy 64x32 skin
+  let written2: ImageData | null = null;
+  let bitmapArgs: unknown[] = [];
+  const ctx2 = {
+    imageSmoothingEnabled: true, clearRect() {}, drawImage() {},
+    getImageData() { return { data: px, width: 64, height: 64 } as ImageData; },
+    putImageData(image: ImageData) { written2 = image; },
+  };
+  (globalThis as any).document = { createElement: () => ({ width: 0, height: 0, getContext: () => ctx2, toDataURL: () => "data:image/png;base64,AA==" }) };
+  (globalThis as any).createImageBitmap = async (...args: unknown[]) => { bitmapArgs = args; return { width: 64, height: 32, close() {} }; };
+  try {
+    await readMinecraftSkin(new Blob([new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10])]) as File);
+    assert.deepEqual(bitmapArgs[1], { colorSpaceConversion: "none" }, "PNG pixels must be decoded without colour conversion");
+    const out = (written2 as ImageData).data;
+    assert.equal(out[(8 * 64 + 40) * 4 + 3], 0, "legacy opaque hat area is cleared");
+    assert.equal(out[(3 * 64 + 3) * 4 + 3], 255, "legacy head base stays opaque");
+    assert.equal(out[(52 * 64 + 20) * 4 + 3], 255, "mirrored left-leg base stays opaque");
+  } finally {
+    if (original.document === undefined) delete (globalThis as any).document; else (globalThis as any).document = original.document;
+    if (original.createImageBitmap === undefined) delete (globalThis as any).createImageBitmap; else (globalThis as any).createImageBitmap = original.createImageBitmap;
+  }
 }
 console.log("skin-uv and alpha-upload tests passed");

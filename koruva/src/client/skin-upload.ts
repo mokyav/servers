@@ -1,4 +1,4 @@
-import { mirrorLegacySkinPixels } from "./skin-uv";
+import { applyNotchTransparencyHack, mirrorLegacySkinPixels } from "./skin-uv";
 const PNG_SIGNATURE = [137, 80, 78, 71, 13, 10, 26, 10];
 // First-layer UV areas in a standard 64x64 Minecraft skin atlas.
 const BASE_LAYER = [
@@ -17,8 +17,11 @@ export async function readMinecraftSkin(file: File): Promise<string> {
     throw new Error("64×64または旧形式64×32のPNG画像を選んでください");
   }
   let bitmap: ImageBitmap;
-  try { bitmap = await createImageBitmap(file); }
-  catch { throw new Error("PNG画像を読み込めませんでした"); }
+  try {
+    // Keep the PNG's own pixel values: no colour-space conversion (gAMA/iCCP) on decode.
+    try { bitmap = await createImageBitmap(file, { colorSpaceConversion: "none" }); }
+    catch { bitmap = await createImageBitmap(file); } // browsers that reject the options
+  } catch { throw new Error("PNG画像を読み込めませんでした"); }
   try {
     const legacy = bitmap.width === 64 && bitmap.height === 32;
     if (!legacy && (bitmap.width !== 64 || bitmap.height !== 64)) {
@@ -32,6 +35,7 @@ export async function readMinecraftSkin(file: File): Promise<string> {
     ctx.clearRect(0, 0, 64, 64);
     ctx.drawImage(bitmap, 0, 0);
     const image = ctx.getImageData(0, 0, 64, 64);
+    if (legacy) applyNotchTransparencyHack(image.data); // before the base layer is forced opaque
     for (let y = 0; y < 64; y++) for (let x = 0; x < 64; x++) {
       const i = (y * 64 + x) * 4;
       const a = image.data[i + 3];

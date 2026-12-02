@@ -82,3 +82,14 @@ export function mirrorLegacySkinPixels(data: Uint8ClampedArray): void {
     }
   }
 }
+
+/** Java's HttpTexture "notch transparency hack" for legacy 64x32 skins: old skins have no real hat layer, so if the
+ * whole hat area (x 32..63, y 0..31) is opaque (every alpha >= 128) it is cleared to transparent instead of
+ * rendering a solid box around the head. Must run on the raw alpha, before the base layer is forced opaque. */
+export function applyNotchTransparencyHack(data: Uint8ClampedArray): void {
+  if (!(data instanceof Uint8ClampedArray) || data.length !== 64 * 64 * 4) {
+    throw new RangeError("Expected one 64x64 RGBA skin image");
+  }
+  for (let y = 0; y < 32; y++) for (let x = 32; x < 64; x++) if (data[(y * 64 + x) * 4 + 3] < 128) return;
+  for (let y = 0; y < 32; y++) for (let x = 32; x < 64; x++) data[(y * 64 + x) * 4 + 3] = 0;
+}

@@ -40,21 +40,36 @@ function minecraftPart(imageData: string, baseFaces: SkinFace[], outerFaces: Ski
     return { cv, texture, material, rect: r };
   });
   const base = make(baseFaces, false), outer = make(outerFaces, true);
-  const image = new Image();
-  image.onload = () => {
-    for (const item of base) {
-      const c = item.cv.getContext("2d")!;
-      c.fillStyle = "#000"; c.fillRect(0, 0, item.cv.width, item.cv.height);
-      drawSkinFaceTexture(c, image, item.rect);
-      item.texture.needsUpdate = true;
-    }
-    for (const item of outer) {
-      const c = item.cv.getContext("2d")!;
-      drawSkinFaceTexture(c, image, item.rect);
-      item.texture.needsUpdate = true;
-    }
+  const load = (src: string, fallback: string | null): void => {
+    const image = new Image();
+    image.onload = () => {
+      try {
+        for (const item of base) {
+          const c = item.cv.getContext("2d")!;
+          c.imageSmoothingEnabled = false;
+          c.fillStyle = "#000"; c.fillRect(0, 0, item.cv.width, item.cv.height);
+          drawSkinFaceTexture(c, image, item.rect);
+          item.texture.needsUpdate = true;
+        }
+        for (const item of outer) {
+          const c = item.cv.getContext("2d")!;
+          c.imageSmoothingEnabled = false;
+          c.clearRect(0, 0, item.cv.width, item.cv.height);
+          drawSkinFaceTexture(c, image, item.rect);
+          item.texture.needsUpdate = true;
+        }
+      } catch (err) {
+        console.warn("skin texture draw failed", err);
+      }
+    };
+    // A broken skin must never stop the game: fall back to the bundled default skin once.
+    image.onerror = () => {
+      if (fallback && fallback !== src) load(fallback, null);
+      else console.warn("skin image failed to load");
+    };
+    image.src = src;
   };
-  image.src = imageData;
+  load(imageData, DEFAULT_SKIN_IMAGE);
   return { base: base.map(x => x.material), outer: outer.map(x => x.material), textures: [...base, ...outer].map(x => x.texture) };
 }
 
@@ -162,7 +177,9 @@ export class PlayerModel {
       const limb = (x: number, y: number, w: number, h: number, base: THREE.Material[], outer: THREE.Material[], depth = w, parent: THREE.Object3D = this.root) => {
         const grp = new THREE.Group(); grp.position.set(x, y, 0);
         const mesh = box(w, h, depth, base); mesh.position.y = -h / 2; grp.add(mesh);
-        const coat = box(w + BODY_OUTER_INFLATE, h + BODY_OUTER_INFLATE, depth + BODY_OUTER_INFLATE, outer); coat.position.y = -(h + BODY_OUTER_INFLATE) / 2; coat.renderOrder = 1; grp.add(coat);
+        // Java inflates a cube symmetrically around its centre, so the overlay shares the base's centre
+        // (shifting it down put the sleeve/pants top face exactly on the base top face and made it z-fight).
+        const coat = box(w + BODY_OUTER_INFLATE, h + BODY_OUTER_INFLATE, depth + BODY_OUTER_INFLATE, outer); coat.position.y = -h / 2; coat.renderOrder = 1; grp.add(coat);
         parent.add(grp); return grp;
       };
       const slim = skin.model === "slim";

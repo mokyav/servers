@@ -16,8 +16,10 @@ export function boxFaces(ox: number, oy: number, w: number, h: number, d: number
   const left: SkinFace = { x: ox + d + w, y: oy + d, w: d, h };
   const right: SkinFace = { x: ox, y: oy + d, w: d, h };
   const top: SkinFace = { x: ox + d, y: oy, w, h: d };
-  // Java's unfolded skin atlas stores every bottom face rotated 180 degrees.
-  const bottom: SkinFace = { x: ox + d + w, y: oy, w, h: d, flipX: true, flipY: true };
+  // Java's ModelPart.Cube maps the bottom polygon with u growing toward the character's left and
+  // v growing toward the front (same as the top face), whereas BoxGeometry's -Y face has the front
+  // at the image top. That is a vertical flip only; a 180-degree rotation would mirror it left/right.
+  const bottom: SkinFace = { x: ox + d + w, y: oy, w, h: d, flipY: true };
   const front: SkinFace = { x: ox + d, y: oy + d, w, h };
   const back: SkinFace = { x: ox + d + w + d, y: oy + d, w, h };
   return [left, right, top, bottom, front, back];

@@ -43,12 +43,12 @@ for (const [actual, expected] of [
   [c.legL.base[5], { x: 28, y: 52, w: 4, h: 12 }],
 ] as const) assert.deepEqual(actual, expected);
 
-// All six base/outer parts use a 180-degree rotation for the bottom face only.
+// All six base/outer parts flip the bottom face vertically (only); no other face is flipped.
 for (const model of ["classic", "slim"] as const) {
   const faces = skinFaces(model);
   for (const part of [faces.head, faces.body, faces.armR, faces.armL, faces.legR, faces.legL]) {
     for (const layer of [part.base, part.outer]) {
-      assert.equal(layer[3].flipX, true, "bottom face must flip horizontally");
+      assert.equal(!!layer[3].flipX, false, "bottom face must not mirror horizontally (Java maps u toward the character's left)");
       assert.equal(layer[3].flipY, true, "bottom face must flip vertically");
       for (const faceIndex of [0, 1, 2, 4, 5]) {
         assert.equal(!!layer[faceIndex].flipX || !!layer[faceIndex].flipY, false,
@@ -58,7 +58,7 @@ for (const model of ["classic", "slim"] as const) {
   }
 }
 
-// Exercise the real face-draw helper: bottom faces rotate 180 degrees, back faces do not.
+// Exercise the real face-draw helper: bottom faces flip vertically, back faces do not.
 const drawCalls: unknown[][] = [];
 const drawContext = {
   save() { drawCalls.push(["save"]); },
@@ -70,7 +70,7 @@ const drawContext = {
 const sourceImage = {} as CanvasImageSource;
 drawSkinFaceTexture(drawContext, sourceImage, c.head.base[3]);
 assert.deepEqual(drawCalls, [
-  ["save"], ["translate", 8, 8], ["scale", -1, -1],
+  ["save"], ["translate", 0, 8], ["scale", 1, -1],
   ["drawImage", 16, 0, 8, 8, 0, 0, 8, 8], ["restore"],
 ]);
 drawCalls.length = 0;
@@ -80,7 +80,7 @@ assert.deepEqual(drawCalls, [
 ]);
 
 const slim = skinFaces("slim");
-assert.deepEqual(slim.armL.outer[3], { x: 55, y: 48, w: 3, h: 4, flipX: true, flipY: true }); // slim bottom is 3px wide and rotated 180 degrees
+assert.deepEqual(slim.armL.outer[3], { x: 55, y: 48, w: 3, h: 4, flipY: true }); // slim bottom is 3px wide and flipped vertically
 
 // Legacy 64x32 → 64x64: mirrored copies must land inside the left limb base regions.
 for (const [sx, sy, dx, dy, w, h] of LEGACY_MIRROR_COPIES) {

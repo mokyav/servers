@@ -3291,6 +3291,8 @@ class Game {
       this.world.setBlock(x, y, z, lower); this.world.setBlock(x, y + 1, z, upper);
       this.net.send({ t: "place-door", x, y, z, blockId: lower });
     } else { this.world.setBlock(x, y, z, lower); this.world.setBlock(x, y + 1, z, upper); this.updateSoloBlockBehaviors(x, y, z); }
+    // Door placement bypasses setLocal because it occupies two cells; still play one material sound.
+    sound.block("place", BLOCKS[lower]?.key ?? "", [x + 0.5, y + 0.5, z + 0.5]);
     if (this.gameMode === "survival" && this.mode === "solo") this.useItem(itemId);
   }
 
@@ -3309,10 +3311,13 @@ class Game {
       const a = `${x},${y},${z}`, b = `${hx},${y},${hz}`;
       if (!this.pending.has(a)) this.pending.set(a, this.world.get(x,y,z)); if (!this.pending.has(b)) this.pending.set(b, this.world.get(hx,y,hz));
       this.world.setBlock(x,y,z,footId); this.world.setBlock(hx,y,hz,head);
+      // The bed is a two-block placement; emit one sound at the foot block.
+      sound.block("place", BLOCKS[footId]?.key ?? "", [x + 0.5, y + 0.5, z + 0.5]);
       this.net.send({ t: "place-bed", x, y, z, blockId: footId }); return;
     }
     this.world.setBlock(x,y,z,footId); this.world.setBlock(hx,y,hz,head);
     this.updateSoloBlockBehaviors(x,y,z); this.updateSoloBlockBehaviors(hx,y,hz);
+    sound.block("place", BLOCKS[footId]?.key ?? "", [x + 0.5, y + 0.5, z + 0.5]);
     if (this.gameMode === "survival") this.useItem(itemId);
   }
 

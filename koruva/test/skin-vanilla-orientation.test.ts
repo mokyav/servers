@@ -151,6 +151,8 @@ const remote = readFileSync(new URL("../src/client/remote.ts", import.meta.url),
 const main = readFileSync(new URL("../src/client/main.ts", import.meta.url), "utf8");
 assert.match(remote, /new PlayerModel\(info\.skin, info\.name\)/, "remote players use their own skin");
 assert.match(main, /const sk = this\.profile\.skin,[\s\S]{0,600}new PlayerModel\(sk, null\)/, "own player uses the profile skin");
+assert.match(main, /m\.setArmorSlots\(this\.armorSlots\)/, "own third-person model uses equipped armor");
+assert.match(main, /m\.setFallFlying\(this\.fallFlying\)/, "own third-person model uses elytra flight state");
 assert.match(remote, /this\.armR = limb\(RIGHT_SIDE \* armX[^\n]*m\.armR\.base, m\.armR\.outer/);
 assert.match(remote, /this\.armL = limb\(-RIGHT_SIDE \* armX[^\n]*m\.armL\.base, m\.armL\.outer/);
 assert.match(remote, /this\.legR = limb\(RIGHT_SIDE \* 2 \* U[^\n]*m\.legR\.base, m\.legR\.outer/);
@@ -162,6 +164,9 @@ assert.doesNotMatch(remote, /alphaTest:[^\n]*outer/);
 // Overlays share their base's centre (symmetric inflation) so no face is coplanar with the base.
 assert.match(remote, /coat\.position\.y = -h \/ 2;/);
 // A failed skin load must not throw: onerror falls back to the default skin, and drawing is guarded.
+assert.match(remote, /normalizeSkinImage\(image\)/, "all player skins are normalized before face crops");
+assert.match(remote, /normalizeMinecraftSkinPixels\(pixels\.data, height === 32\)/, "legacy 64x32 source is upgraded before rendering");
+assert.match(remote, /image\.crossOrigin = "anonymous"/, "HTTP skin textures are loaded with CORS before drawing");
 assert.match(remote, /image\.onerror = \(\) =>/);
 assert.match(remote, /load\(fallback, null\)/);
 

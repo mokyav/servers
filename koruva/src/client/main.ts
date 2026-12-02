@@ -27,7 +27,7 @@ import { stepElytraPhysics } from "../../shared/elytra-physics.js";
 import { potionSpecForItemId } from "../../shared/potions.js";
 import { maxStackSizeForItemKey, maxInventoryCountForItemKey, inventoryStorageCapacity, stackComponentsEqual as inventoryStackComponentsEqual, mergeStackAmounts, splitStackInHalf } from "../../shared/inventory-stacks.js";
 import { consumePlayerCraftGrid, playerCraftGridToRecipeGrid } from "../../shared/inventory-crafting.js";
-import { ChunkView } from "./chunkview";
+import { ChunkView, INITIAL_WORLD_LOAD_RADIUS } from "./chunkview";
 import { DropEntities } from "./drops";
 import { MobModels } from "./mobs";
 import { ProjectileEntities } from "./projectiles";
@@ -1899,9 +1899,9 @@ class Game {
     this.switchSoloDimension(target);
   }
 
-  safeDimensionSpawn(x: number, z: number) {
+  safeDimensionSpawn(x: number, z: number, searchRadius = 8, requireOpenSky = false) {
     return findSafeSpawn(this.world, { x, z }, {
-      height: WORLD_HEIGHT, searchRadius: 8,
+      height: WORLD_HEIGHT, searchRadius, requireOpenSky,
       isSolid: (id: number) => !!BLOCKS[id]?.solid,
       isHazard: (id: number) => id === B.WATER || id === B.LAVA || id === B.MAGMA_BLOCK,
     });
@@ -1972,7 +1972,8 @@ class Game {
   }
 
   // ------------------------------------------------------------ flow
-  showLoading(text: string) {
+  showLoading(text: string, loadingFor: "world" | "net" = "net") {
+    this.loadingFor = loadingFor;
     this.state = "loading";
     $("title").hidden = true;
     $("pause").hidden = true;
@@ -2039,7 +2040,7 @@ class Game {
       this.time = 0.05;
       this.setSpawn();
     }
-    this.beginLoading("ワールドを生成中…");
+    this.beginLoading("周囲4チャンクを生成・描画中…");
   }
 
   private scheduleRoomReconnect(code: string, sessionToken: number, reason: string) {
@@ -2229,7 +2230,7 @@ class Game {
     this.sendStackData();
     this.time = this.roomTime();
     history.replaceState(null, "", `#${code}`);
-    this.beginLoading("ワールドを生成中…");
+    this.beginLoading("周囲4チャンクを生成・描画中…");
   }
 
   roomTime(): number {
@@ -2238,8 +2239,12 @@ class Game {
   }
 
   setSpawn() {
-    const h = Math.max(heightAt(this.world.seed, 0, 0, this.world.worldgenVersion), SEA_LEVEL);
-    this.body = { x: 0.5, y: h + 2, z: 0.5, vx: 0, vy: 0, vz: 0, onGround: false };
+    // Find an actually exposed surface column instead of assuming Y=heightAt+2.
+    // Requiring open sky prevents a first spawn underneath an overhang or in a cave.
+    const safe = this.safeDimensionSpawn(0, 0, 32, true);
+    const surfaceY = Math.max(heightAt(this.world.seed, 0, 0, this.world.worldgenVersion), SEA_LEVEL);
+    const start = safe ?? { x: 0.5, y: surfaceY + 1, z: 0.5 };
+    this.body = { x: start.x, y: start.y, z: start.z, vx: 0, vy: 0, vz: 0, onGround: false };
     this.yaw = 0; this.pitch = 0;
     this.hotbar = this.survival ? new Array(9).fill(0) : [...DEFAULT_HOTBAR]; this.sel = 0;
     this.counts = new Array(BLOCKS.length).fill(0);
@@ -2248,7 +2253,7 @@ class Game {
     this.craftGrid = new Array(4).fill(0); this.craftGridAmounts = new Array(4).fill(0); this.workbenchGrid = Array(9).fill(0); this.workbenchGridAmounts = Array(9).fill(0); this.workbenchOpen = false; this.workbenchPos = null; this.pendingCraftGrid = null; this.pendingCraftWorkbench = false; this.cursorItem = 0; this.cursorCount = 0;
     this.health = MAX_HP;
     this.hunger = MAX_HUNGER; this.exhaustion = 0; this.starveT = 0;
-    this.spawn = [0.5, h + 2, 0.5];
+    this.spawn = [start.x, start.y, start.z];
   }
 
   applyPlayerSave(p: PlayerSave, preserveCounts = false, savedSpawn?: [number, number, number]) {
@@ -2301,7 +2306,7 @@ class Game {
 
   beginLoading(text: string) {
     if (this.mode !== "room") this.soloRedstone.clear();
-    this.showLoading(text);
+    this.showLoading(text, "world");
     this.ready = false;
     this.loadStart = performance.now();
     this.hotbarUI.refresh();
@@ -2309,7 +2314,6 @@ class Game {
     $("roombadge").hidden = this.mode !== "room";
     $("roomcode").textContent = this.roomCode;
     this.updateSurvivalHud();
-    this.loadingFor = "world";
   }
 
   finishLoading() {
@@ -3546,12 +3550,19 @@ class Game {
 
     if (this.mobileControls) this.mobileControls.hidden = this.state !== "playing";
     const loading = this.state === "loading";
-    this.view.update(this.body.x, this.body.z, this.settings.chunkGenBudget, this.settings.chunkMeshBudget);
+    const waitingForWorld = loading && !this.ready && this.loadingFor === "world";
+    // While waiting for network init/edit sync, do not accidentally finish loading the
+    // previous room's chunks. Once world loading begins, prioritize a 4-chunk radius.
+    if (!loading || waitingForWorld) {
+      this.view.update(
+        this.body.x, this.body.z,
+        this.settings.chunkGenBudget, this.settings.chunkMeshBudget,
+        waitingForWorld ? INITIAL_WORLD_LOAD_RADIUS : 0,
+      );
+    }
 
-    if (loading && !this.ready) {
-      // Do not enter the world while any chunk in the visible render ring is still absent.
-      // The old 5x5-only check plus a 10s timeout exposed the rest of the view as chunk-sized holes.
-      const r = this.view.readyRatio(this.body.x, this.body.z, this.view.renderDistance);
+    if (waitingForWorld) {
+      const r = this.view.readyRatio(this.body.x, this.body.z, INITIAL_WORLD_LOAD_RADIUS);
       $("loadbar").style.width = `${Math.round(5 + r * 95)}%`;
       if (r >= 1) this.finishLoading();
     }

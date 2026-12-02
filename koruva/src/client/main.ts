@@ -83,6 +83,8 @@ class StatusParticles {
   private geometry = new THREE.BoxGeometry(0.055, 0.055, 0.055);
   private particles: { mesh: THREE.Mesh<THREE.BoxGeometry, THREE.MeshBasicMaterial>; velocity: THREE.Vector3; age: number; life: number }[] = [];
   private accumulator = 0;
+  /** 寿命を終えた粒子のマテリアルを破棄せず再利用する(不透明度は粒子ごとに変わるので共有はできない)。 */
+  private materialPool: THREE.MeshBasicMaterial[] = [];
   update(dt: number, body: Body, effects: PlayerVitals["activeEffects"]) {
     const live = effects.filter(e => e.durationTicks > 0 && Object.prototype.hasOwnProperty.call(EFFECT_DEFS, e.effectId));
     if (live.length) {
@@ -91,7 +93,9 @@ class StatusParticles {
         this.accumulator -= 0.28;
         const effect = live[Math.floor(Math.random() * live.length)];
         const def = EFFECT_DEFS[effect.effectId];
-        const material = new THREE.MeshBasicMaterial({ color: def.color, transparent: true, opacity: 0.9, depthWrite: false });
+        const material = this.materialPool.pop() ?? new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false });
+        material.color.set(def.color);
+        material.opacity = 0.9;
         const mesh = new THREE.Mesh(this.geometry, material);
         mesh.position.set(body.x + (Math.random() - 0.5) * 0.8, body.y + 0.2 + Math.random() * 1.45, body.z + (Math.random() - 0.5) * 0.8);
         this.group.add(mesh);
@@ -102,7 +106,7 @@ class StatusParticles {
       const particle = this.particles[i]; particle.age += dt;
       particle.mesh.position.addScaledVector(particle.velocity, dt); particle.velocity.y += 0.05 * dt;
       particle.mesh.material.opacity = Math.max(0, 0.9 * (1 - particle.age / particle.life));
-      if (particle.age >= particle.life) { this.group.remove(particle.mesh); particle.mesh.material.dispose(); this.particles.splice(i, 1); }
+      if (particle.age >= particle.life) { this.group.remove(particle.mesh); this.materialPool.push(particle.mesh.material); this.particles.splice(i, 1); }
     }
   }
 }
@@ -124,7 +128,10 @@ class Game {
   sky = new Sky();
   remotes = new RemotePlayers();
   ownModel: PlayerModel | null = null;
-  ownSkinKey = "";
+  /** ownModel を作ったときのスキン内容のコピー。毎フレームの JSON.stringify を避けるため、フィールド比較に使う。 */
+  ownSkinSnap: Skin | null = null;
+  /** 毎フレーム new しないための使い回しオブジェクト */
+  private readonly clearColor = new THREE.Color();
   highlight: THREE.LineSegments;
   breakOverlay: THREE.Mesh<THREE.BoxGeometry, THREE.MeshBasicMaterial[]>;
   breakTextures: THREE.Texture[] = [];
@@ -285,7 +292,11 @@ class Game {
     this.chat.setNameProvider(() => [this.profile.name, ...this.remotes.names().map(p => p.name)]);
     this.net.onPing = () => { if (!$("playerlist").hidden) this.showPlayers(true); };
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
-    this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+    // pixelRatio は resize() で毎回設定する(DPR が変わる場合に追従するため)。
+    // WebGL コンテキストが失われたら preventDefault() でブラウザに復元を許可する(これがないと復元されない)。
+    // 復元時のリソース再作成は three.js が行うので、ここでは利用者への通知とサイズ/pixelRatio の再適用だけ行う。
+    this.canvas.addEventListener("webglcontextlost", (e) => { e.preventDefault(); toast("グラフィックスが一時停止しました。復旧を待っています…"); });
+    this.canvas.addEventListener("webglcontextrestored", () => { this.resize(); toast("グラフィックスが復旧しました"); });
     this.scene.add(this.view.group, this.sky.group, this.remotes.group, this.drops.group, this.mobModels.group, this.projectileEntities.group);
     this.scene.add(this.effectParticles.group);
     this.camera.rotation.order = "YXZ";
@@ -340,14 +351,23 @@ class Game {
     this.initAttackHud();
     addEventListener("resize", () => this.resize());
     this.resize();
+    this.watchPixelRatio();
     addEventListener("beforeunload", () => this.autosave(true));
     requestAnimationFrame((t) => this.frame(t));
   }
 
   resize() {
+    this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
     this.renderer.setSize(innerWidth, innerHeight, false);
     this.camera.aspect = innerWidth / innerHeight;
     this.camera.updateProjectionMatrix();
+  }
+
+  /** ブラウザのズームや別モニタへの移動で devicePixelRatio が変わったら resize() をやり直す。 */
+  private watchPixelRatio() {
+    if (typeof matchMedia !== "function") return;
+    const query = matchMedia(`(resolution: ${devicePixelRatio}dppx)`);
+    query.addEventListener("change", () => { this.resize(); this.watchPixelRatio(); }, { once: true });
   }
 
   /** サバイバルはルーム作成時にモードを選んだ場合のみ(ソロは常にクリエイティブ) */
@@ -3528,7 +3548,7 @@ class Game {
     this.lastT = now;
     sound.updateMusic(dt, this.musicScene());
     if (this.state === "title") {
-      this.renderer.setClearColor(new THREE.Color(0.06, 0.08, 0.13));
+      this.renderer.setClearColor(this.clearColor.setRGB(0.06, 0.08, 0.13));
       this.renderer.clear();
       return;
     }
@@ -3606,7 +3626,7 @@ class Game {
     const far = Math.max(64, (this.settings.rd + 3) * 16);
     let near = far * 0.55, farD = far;
     if (under) { fog = [0.12 * sky.light[0], 0.28 * sky.light[1], 0.55 * sky.light[2]]; near = 1; farD = 30; }
-    this.renderer.setClearColor(new THREE.Color(fog[0], fog[1], fog[2]));
+    this.renderer.setClearColor(this.clearColor.setRGB(fog[0], fog[1], fog[2]));
     this.view.uniforms.uFog.value.set(fog[0], fog[1], fog[2]);
     this.view.uniforms.uLight.value.set(sky.light[0], sky.light[1], sky.light[2]);
     this.view.setFog(near, farD);
@@ -3783,11 +3803,14 @@ class Game {
   }
 
   updateOwnModel(dt: number, daylight: number) {
-    const skinKey = JSON.stringify(this.profile.skin);
-    if (!this.ownModel || this.ownSkinKey !== skinKey) {
+    // スキンは model だけその場で書き換えられることがあるので、参照ではなく各フィールドを比較する。
+    const skin = this.profile.skin, snap = this.ownSkinSnap;
+    const skinChanged = !snap || snap.skin !== skin.skin || snap.hair !== skin.hair || snap.shirt !== skin.shirt
+      || snap.pants !== skin.pants || snap.image !== skin.image || snap.model !== skin.model;
+    if (!this.ownModel || skinChanged) {
       if (this.ownModel) { this.scene.remove(this.ownModel.root); this.ownModel.dispose(); }
-      this.ownModel = new PlayerModel(this.profile.skin, null);
-      this.ownSkinKey = skinKey;
+      this.ownModel = new PlayerModel(skin, null);
+      this.ownSkinSnap = { ...skin };
       this.scene.add(this.ownModel.root);
     }
     const m = this.ownModel;

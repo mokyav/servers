@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
 import { COMMANDS, suggestCommand } from "../shared/commands";
 
-const ctx = { players: ["Alex"], items: ["stone", "oak_planks"], foods: ["apple"], effects: ["speed", "night_vision"], mobs: ["zombie", "skeleton"] };
-assert.deepEqual([...COMMANDS], ["clear", "claer", "difficulty", "dimension", "effect", "gamemode", "give", "givefood", "kill", "summon", "tp"]);
+const ctx = { players: ["Alex"], items: ["stone", "oak_planks"], effects: ["speed", "night_vision"], mobs: ["zombie", "skeleton"] };
+assert.deepEqual([...COMMANDS], ["clear", "claer", "difficulty", "dimension", "effect", "gamemode", "give", "kill", "summon", "tp"]);
 const commandNames = suggestCommand("/", 1, ctx);
 assert.ok(commandNames?.options.includes("dimension"));
-assert.ok(commandNames?.options.includes("givefood"));
+assert.equal(commandNames?.options.includes("givefood"), false);
+assert.equal(suggestCommand("/givefood ", 10, ctx), null);
 assert.deepEqual(suggestCommand("/clear ", 7, ctx)?.options, ["@a", "@r", "@s", "@p", "Alex", ":Alex"]);
 assert.ok(suggestCommand("/clear :A", 9, ctx)?.options.includes(":Alex"));
 assert.ok(suggestCommand("/claer ", 7, ctx)?.options.includes("@p"));

@@ -7,7 +7,6 @@ export const COMMANDS = ["clear", "claer", "difficulty", "dimension", "effect", 
 export interface SuggestContext {
   players: string[];
   items: string[];
-  foods: string[];
   effects: string[];
   mobs: string[];
 }

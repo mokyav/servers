@@ -11,6 +11,7 @@ test("mob leg animation follows actual horizontal movement and eases to idle", (
   assert.match(mobs, /targetWalkAmount=Math\.max\(0,Math\.min\(1,movementSpeed\/1\.8\)\)/);
   assert.match(mobs, /walkPhase\+=movedDistance\*8\.5/);
   assert.match(mobs, /Math\.sin\(e\.walkPhase\+diagonal\)\*\.72\*e\.walkAmount/);
+  assert.match(mobs, /e\.warden\.legs\.forEach\(\(g,i\)=>\{g\.rotation\.x=Math\.sin\(e\.walkPhase\+\(i%2\)\*Math\.PI\)\*\.72\*e\.walkAmount/);
   assert.match(mobs, /legBaseRotations/);
 });
 

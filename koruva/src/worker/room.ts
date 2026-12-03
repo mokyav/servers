@@ -792,7 +792,7 @@ export class Room extends DurableObject<Env> {
               }
             }
           }
-          if (me.vitals.gameMode === "survival" || me.vitals.gameMode === "adventure") await this.spawnMobMaterialDrops(target, me.dimensionId);
+          if (me.vitals.gameMode === "survival" || me.vitals.gameMode === "adventure") await this.spawnMobMaterialDrops(target, me.dimensionId, getItemEnchantment(meleeEnchants, heldItemId, "looting"));
         } else {
           const hitProfile = MOB_PROFILES[target.type] as { kind: string; neutral?: boolean } | undefined;
           // Neutral mobs (wolf, iron golem, zombified piglin...) retaliate instead of fleeing.
@@ -1978,8 +1978,8 @@ export class Room extends DurableObject<Env> {
   }
 
   /** Projectile movement, collision, damage and loyalty returns are server-authoritative. */
-  private async spawnMobMaterialDrops(mob: MobInfo, dimensionId: string) {
-    const rewards = rollMobMaterialLoot(mob.type);
+  private async spawnMobMaterialDrops(mob: MobInfo, dimensionId: string, lootingLevel = 0) {
+    const rewards = rollMobMaterialLoot(mob.type, Math.random, lootingLevel);
     for (const [key, count] of Object.entries(rewards)) {
       const itemId = MINECRAFT_ITEM_TO_RUNTIME_ID[`minecraft:${key}`];
       if (!Number.isSafeInteger(itemId) || itemId <= 0 || itemId >= BLOCKS.length || !BLOCKS[itemId]) continue;

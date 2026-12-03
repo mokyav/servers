@@ -804,10 +804,12 @@ class Game {
     if (!foodId) return false;
     const food = FOOD_DEFS[foodId];
     if (!food) return false;
+    const slotKey = `hotbar:${this.sel}`;
+    // Food consumes the secondary-action hold even when it cannot be eaten,
+    // so it never falls through to the repeated block-placement loop.
+    this.foodUseSlotKey = slotKey;
     if (this.hunger >= 20 && !food.canEatWhenFull) { toast("満腹です"); return true; }
     if ((this.hotbarAmounts[this.sel] ?? 0) <= 0 || (this.counts[itemId] ?? 0) <= 0) { this.deny("食料を持っていません"); return true; }
-    const slotKey = `hotbar:${this.sel}`;
-    this.foodUseSlotKey = slotKey;
     if (this.mode === "room") {
       if (this.net.connected) this.net.send({ t: "eat", foodId, itemId, slotKey });
       else { this.foodUseSlotKey = null; this.deny("サーバーに接続されていません"); }
@@ -2938,7 +2940,7 @@ class Game {
     const previousMode = this.gameMode;
     const wasDead=previousVitals.dead; this.vitals=v; this.health=v.health; this.hunger=v.foodLevel;
     this.gameMode=v.gameMode;
-    if (previousVitals.eatingFoodId && !v.eatingFoodId && this.mouseR && this.foodUseSlotKey === `hotbar:${this.sel}`) {
+    if (previousVitals.eatingFoodId && !v.eatingFoodId && !v.dead && this.survival && this.mouseR && this.foodUseSlotKey === `hotbar:${this.sel}`) {
       const itemId = this.hotbar[this.sel] ?? 0;
       const foodId = foodIdForItemKey(BLOCKS[itemId]?.key ?? "");
       const food = foodId ? FOOD_DEFS[foodId] : undefined;

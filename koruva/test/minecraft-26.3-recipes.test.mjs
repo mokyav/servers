@@ -40,8 +40,10 @@ test("wooden tool recipes accept wood alternatives; other material pickaxes craf
   const alternatives=r.keyedChoices.X;assert.ok(alternatives.length>=10,id);
   for(const plankId of alternatives){
    const counts=Array(MINECRAFT_ITEM_RUNTIME_ID_END+1).fill(0);
+   const stickId = r.keyedChoices["#"][0];
+   assert.equal(MINECRAFT_ITEM_TO_RUNTIME_ID["minecraft:stick"], stickId, "recipe stick ingredient uses the registered stick runtime ID");
    counts[plankId]=r.pattern.join("").split("X").length-1;
-   counts[MINECRAFT_ITEM_TO_RUNTIME_ID["minecraft:stick"]]=r.pattern.join("").split("#").length-1;
+   counts[stickId]=r.pattern.join("").split("#").length-1;
    const grid=craftGridForRecipe(r,{counts});
    assert.equal(grid.length,9,id);
    const made=craftFromGrid(counts,r.id,grid,recipes);

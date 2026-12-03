@@ -95,14 +95,28 @@ export function createCraftRecipes(B) {
 
 
 
-function normalizedBlockKey(blockId, blocks, stateMeta = null) {
-  return blockMiningTokenForId(blockId, blocks, stateMeta);
+const LEGACY_BLOCK_TOKENS = Object.freeze([
+  ["GRASS", "grass_block"], ["DIRT", "dirt"], ["STONE", "stone"], ["SAND", "sand"],
+  ["LOG", "oak_log"], ["LEAVES", "oak_leaves"], ["PLANKS", "oak_planks"], ["GLASS", "glass"],
+  ["COBBLE", "cobblestone"], ["BRICK", "bricks"], ["SNOW", "snow_block"], ["WATER", "water"],
+  ["BEDROCK", "bedrock"], ["GRAVEL", "gravel"], ["ORE", "gold_ore"], ["LAMP", "glowstone"],
+  ["COAL_ORE", "coal_ore"], ["IRON_ORE", "iron_ore"], ["GOLD_ORE", "gold_ore"],
+  ["NETHERRACK", "netherrack"], ["SOUL_SAND", "soul_sand"], ["BASALT", "basalt"],
+  ["BLACKSTONE", "blackstone"], ["END_STONE", "end_stone"],
+]);
+function normalizedBlockKey(blockId, blocks, stateMeta = null, B = null) {
+  const token = normalizedBlockKey(blockId, blocks, stateMeta, B);
+  if (token) return token;
+  for (const [field, fallback] of LEGACY_BLOCK_TOKENS) {
+    if (Number.isInteger(B?.[field]) && B[field] === blockId) return fallback;
+  }
+  return "";
 }
 
 /** True when the held tool satisfies the Java 26.3 correct-tool and tier tags. */
 export function canHarvestBlock(blockId, heldItemId, B, blocks, stateMeta = null) {
   if (!Number.isInteger(blockId) || blockId <= 0) return false;
-  const token = normalizedBlockKey(blockId, blocks, stateMeta);
+  const token = normalizedBlockKey(blockId, blocks, stateMeta, B);
   if (!minecraftBlockRequiresCorrectTool(token)) return true;
   const kind = toolKindForItemId(heldItemId, blocks);
   const material = toolMaterialForItemId(heldItemId, blocks);
@@ -138,7 +152,7 @@ export function getBlockDrop(blockId, B, blockItemId, options = {}, legacyBlocks
   if (typeof options === "number") {
     const heldItemId = options;
     const blocks = Array.isArray(legacyBlocks) ? legacyBlocks : undefined;
-    const key = normalizedBlockKey(blockId, blocks);
+    const key = normalizedBlockKey(blockId, blocks, null, B);
     const item = (name, fallback) => MINECRAFT_ITEM_TO_RUNTIME_ID[`minecraft:${name}`] || fallback;
     if ([B.BEDROCK, B.WATER, B.LAVA, B.LEAVES].includes(blockId) || /^(?:bedrock|water|lava|leaves|nether_portal|end_portal|end_gateway|fire|soul_fire)$/.test(key)) return 0;
     if (blocks && !canHarvestBlock(blockId, heldItemId, B, blocks)) return 0;
@@ -160,6 +174,8 @@ export function getBlockDrop(blockId, B, blockItemId, options = {}, legacyBlocks
   const key = normalizedBlockKey(blockId, blocks);
   const silkTouch = getToolEnchantment(options.itemEnchantments, options.toolItemId, "silk_touch") > 0;
   if (blockId === B.BEDROCK || blockId === B.WATER || blockId === B.LAVA) return 0;
+  if (Array.isArray(options.blocks) && minecraftBlockRequiresCorrectTool(key) &&
+      !canHarvestBlock(blockId, Number.isInteger(options.toolItemId) ? options.toolItemId : 0, B, blocks, options.stateMeta)) return 0;
   if (blockId === B.LEAVES || key.endsWith("_leaves") || key === "leaves") return silkTouch ? blockItemId(blockId) : 0;
   if (silkTouch) return blockItemId(blockId);
   if (blockId === B.GRASS || key === "grass_block") return blockItemId(B.DIRT);
@@ -182,7 +198,7 @@ export function getBlockDrops(blockId, B, blockItemId, options = {}) {
   if (!Number.isInteger(blockId) || blockId <= 0) return [];
   const blocks = options.blocks || [];
   const stateMeta = options.stateMeta || null;
-  const key = String(stateMeta?.[blockId]?.token || blocks[blockId]?.key || "").replace(/^minecraft:/, "");
+  const key = normalizedBlockKey(blockId, blocks, stateMeta, B);
   const toolId = Number.isInteger(options.toolItemId) ? options.toolItemId : 0;
   const toolKey = String(blocks[toolId]?.key || "").replace(/^minecraft:/, "");
   const enchantments = options.enchantments || {};

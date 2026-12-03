@@ -1,5 +1,5 @@
 import { World } from "../src/client/world";
-import { collides, moveBody, raycast, type Body } from "../src/client/physics";
+import { applyVanillaHorizontalMovement, collides, moveBody, raycast, type Body } from "../src/client/physics";
 import { getModelCollisionMask, modelCollisionCellIsSolid } from "../src/client/model-collision";
 import { B, BLOCK_COUNT, BLOCKS, MINECRAFT_BLOCK_TO_ID, MINECRAFT_ITEM_TO_RUNTIME_ID, blockHasPartialModelShape, blockPlacementId } from "../shared/blocks";
 import { canPlaceBlockAt } from "../shared/block-behavior.js";
@@ -119,4 +119,23 @@ shaped.setBlock(0, 1, 0, B.STONE);
 const sneaking: Body = { x: 0.5, y: 2, z: 0.5, vx: 8, vy: -0.01, vz: 0, onGround: true };
 for (let i = 0; i < 12; i++) moveBody(shaped, sneaking, 0.025, true);
 ok(sneaking.x < 1.36, `スニーク中は足場の端で止まる x=${sneaking.x.toFixed(3)}`);
+
+{
+  const grounded: Body = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, onGround: true };
+  applyVanillaHorizontalMovement(grounded, 1, 0, 0.1, 0.6, false, 0.05);
+  ok(Math.abs(grounded.vx - 1.092) < 1e-9, `Java 26.3 ground acceleration with normal friction vx=${grounded.vx}`);
+  for (let tick = 0; tick < 99; tick++) applyVanillaHorizontalMovement(grounded, 1, 0, 0.1, 0.6, false, 0.05);
+  const terminalWalk = 0.1 * 20 * 0.546 / (1 - 0.546);
+  ok(Math.abs(grounded.vx - terminalWalk) < 1e-9, `Java 26.3 ground terminal speed vx=${grounded.vx}`);
+  const airborne: Body = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, onGround: false };
+  applyVanillaHorizontalMovement(airborne, 1, 0, 0.1, 0.6, false, 0.05);
+  ok(Math.abs(airborne.vx - 0.364) < 1e-9, `Java 26.3 air acceleration vx=${airborne.vx}`);
+  const airborneSprint: Body = { ...airborne, vx: 0, vz: 0 };
+  applyVanillaHorizontalMovement(airborneSprint, 1, 0, 0.1, 0.6, true, 0.05);
+  ok(Math.abs(airborneSprint.vx - 0.4732) < 1e-9, `Java 26.3 sprint air acceleration vx=${airborneSprint.vx}`);
+  const sixtyHz: Body = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, onGround: true };
+  for (let frame = 0; frame < 180; frame++) applyVanillaHorizontalMovement(sixtyHz, 1, 0, 0.1, 0.6, false, 1 / 60);
+  ok(Math.abs(sixtyHz.vx - terminalWalk) < 1e-8, `frame-rate-independent 20 TPS integration vx=${sixtyHz.vx}`);
+}
+
 console.log(fail ? "FAILED" : "ALL PASSED"); process.exit(fail ? 1 : 0);

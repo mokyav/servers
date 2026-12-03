@@ -64,7 +64,7 @@ const LEGACY_MINING_TOKEN = Object.freeze({
   cobble: "cobblestone", brick: "stone_bricks", lamp: "glowstone", ore: "gold_ore",
 });
 export function blockMiningTokenForId(blockId, blocks, stateMeta = null) {
-  const raw = stateMeta?.[blockId]?.token ?? MINECRAFT_BLOCK_STATE_BY_RUNTIME_ID[blockId]?.token ?? blocks?.[blockId]?.key ?? "";
+  const raw = stateMeta?.[blockId]?.token ?? blocks?.[blockId]?.key ?? MINECRAFT_BLOCK_STATE_BY_RUNTIME_ID[blockId]?.token ?? "";
   const token = String(raw).replace(/^minecraft:/, "");
   return LEGACY_MINING_TOKEN[token] ?? token;
 }

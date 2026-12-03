@@ -12,6 +12,7 @@ on:
     paths:
       - "koruva/**"
       - ".github/workflows/koruva-ci.yml"
+      - ".github/workflows/koruva-deploy.yml"
 
 permissions:
   contents: read

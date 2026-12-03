@@ -62,16 +62,16 @@ const MODELS:Partial<Record<CoreMobType,Part[]>>={
  zombie:[
   {size:[8,8,8],pos:[0,28,0],uv:[0,0]},
   {size:[8,12,4],pos:[0,18,0],uv:[16,16]},
-  {size:[4,12,4],pos:[-5,18,0],uv:[40,16],leg:true},
-  {size:[4,12,4],pos:[5,18,0],uv:[40,16],leg:true,mirrorX:true},
+  {size:[4,12,4],pos:[-5,18,0],uv:[40,16]},
+  {size:[4,12,4],pos:[5,18,0],uv:[40,16],mirrorX:true},
   {size:[4,12,4],pos:[-1.9,6,0],uv:[0,16],leg:true},
   {size:[4,12,4],pos:[1.9,6,0],uv:[0,16],leg:true,mirrorX:true},
  ],
  skeleton:[
   {size:[8,8,8],pos:[0,28,0],uv:[0,0]},
   {size:[8,12,4],pos:[0,18,0],uv:[16,16]},
-  {size:[2,12,2],pos:[-5,18,0],uv:[40,16],leg:true},
-  {size:[2,12,2],pos:[5,18,0],uv:[40,16],leg:true,mirrorX:true},
+  {size:[2,12,2],pos:[-5,18,0],uv:[40,16]},
+  {size:[2,12,2],pos:[5,18,0],uv:[40,16],mirrorX:true},
   {size:[2,12,2],pos:[-1.9,6,0],uv:[0,16],leg:true},
   {size:[2,12,2],pos:[1.9,6,0],uv:[0,16],leg:true,mirrorX:true},
  ],
@@ -97,8 +97,8 @@ const MODELS:Partial<Record<CoreMobType,Part[]>>={
   {size:[1,5,4],pos:[5,35.5,0],uv:[51,6],rotationZ:-Math.PI/6},
   {size:[1,5,4],pos:[-5,35.5,0],uv:[39,6],rotationZ:Math.PI/6},
   {size:[8,12,4],pos:[0,18,0],uv:[16,16]},
-  {size:[4,12,4],pos:[-5,18,0],uv:[40,16],leg:true},
-  {size:[4,12,4],pos:[5,18,0],uv:[40,16],leg:true,mirrorX:true},
+  {size:[4,12,4],pos:[-5,18,0],uv:[40,16]},
+  {size:[4,12,4],pos:[5,18,0],uv:[40,16],mirrorX:true},
   {size:[4,12,4],pos:[-1.9,6,0],uv:[0,16],leg:true},
   {size:[4,12,4],pos:[1.9,6,0],uv:[0,16],leg:true,mirrorX:true},
  ],
@@ -191,8 +191,8 @@ function applyPlaneAtlasUV(g:THREE.BufferGeometry,rect:[number,number,number,num
 
 interface DragonRig { head:THREE.Group; jaw:THREE.Group; wings:THREE.Group[]; wingTips:THREE.Group[]; neck:THREE.Group[]; tail:THREE.Group[]; legs:THREE.Group[]; legBaseX:number[] }
 interface WitherRig { heads:THREE.Group[]; ribcage:THREE.Group; tail:THREE.Group }
-interface WardenRig { head:THREE.Group; tendrils:THREE.Group[]; arms:THREE.Mesh[]; legs:THREE.Mesh[]; ribs:THREE.Group[] }
-interface MobEntry { root:THREE.Group; info:MobInfo; legs:THREE.Object3D[]; hurtMaterials:HurtMaterial[]; hurtFlashUntil:number; wings?:THREE.Group[]; crystal?:THREE.Mesh; beam?:THREE.Mesh; dragon?:DragonRig; wither?:WitherRig; warden?:WardenRig }
+interface WardenRig { head:THREE.Group; tendrils:THREE.Group[]; arms:THREE.Mesh[]; legs:THREE.Group[]; ribs:THREE.Group[] }
+interface MobEntry { root:THREE.Group; info:MobInfo; legs:THREE.Object3D[]; legBaseRotations:number[]; lastFramePosition:[number,number,number]; lastUpdateAt:number; walkPhase:number; walkAmount:number; hurtMaterials:HurtMaterial[]; hurtFlashUntil:number; wings?:THREE.Group[]; crystal?:THREE.Mesh; beam?:THREE.Mesh; dragon?:DragonRig; wither?:WitherRig; warden?:WardenRig }
 
 /** Dispose per-instance GPU resources while keeping cached materials shared by other mobs. */
 export function disposeMobResources(root: THREE.Object3D, sharedMaterials: ReadonlySet<THREE.Material>) {
@@ -341,9 +341,9 @@ export class MobModels {
   const leftTendril=part(head,[8,-12,0]);box(leftTendril,[16,16,1],[0,-13,0],[58,0]);
   const rightArm=part(body,[-13,-13,1]);const rightArmMesh=box(rightArm,[8,28,8],[-4,0,-4],[44,50]);
   const leftArm=part(body,[13,-13,1]);const leftArmMesh=box(leftArm,[8,28,8],[-4,0,-4],[0,58]);
-  const rightLeg=part(bone,[-5.9,-13,0]);const rightLegMesh=box(rightLeg,[6,13,6],[-3.1,0,-3],[76,48]);
-  const leftLeg=part(bone,[5.9,-13,0]);const leftLegMesh=box(leftLeg,[6,13,6],[-2.9,0,-3],[76,76]);
-  return {head,tendrils:[rightTendril,leftTendril],arms:[rightArmMesh,leftArmMesh],legs:[rightLegMesh,leftLegMesh],ribs:[rightRib,leftRib]};
+  const rightLeg=part(bone,[-5.9,-13,0]);box(rightLeg,[6,13,6],[-3.1,0,-3],[76,48]);
+  const leftLeg=part(bone,[5.9,-13,0]);box(leftLeg,[6,13,6],[-2.9,0,-3],[76,76]);
+  return {head,tendrils:[rightTendril,leftTendril],arms:[rightArmMesh,leftArmMesh],legs:[rightLeg,leftLeg],ribs:[rightRib,leftRib]};
  }
  private addDragonBox(parent:THREE.Object3D,size:[number,number,number],pos:[number,number,number],uv:[number,number],mirrorX=false) {
   const geo=new THREE.BoxGeometry(size[0]/16,size[1]/16,size[2]/16);applyBoxAtlasUV(geo,size,uv,[256,256],mirrorX);
@@ -365,7 +365,7 @@ export class MobModels {
     existing.hurtFlashUntil=performance.now()+MOB_HURT_FLASH_DURATION_MS;
    return;
   }
-  const key=info.type==="ender_dragon"||info.type==="end_crystal"?"cow":modelType(info.type),root=new THREE.Group(),legs:THREE.Object3D[]=[];
+  const key=info.type==="ender_dragon"||info.type==="end_crystal"?"cow":modelType(info.type),root=new THREE.Group(),legs:THREE.Object3D[]=[],legBaseRotations:number[]=[];
   let crystal:THREE.Mesh|undefined,beam:THREE.Mesh|undefined,dragon:DragonRig|undefined,wither:WitherRig|undefined,warden:WardenRig|undefined;
   if(info.type==="end_crystal"){
    const base=new THREE.Mesh(new THREE.BoxGeometry(1.4,.32,1.4),new THREE.MeshBasicMaterial({color:0x292530}));base.position.y=-.8;root.add(base);
@@ -464,7 +464,7 @@ export class MobModels {
     const m=new THREE.Mesh(g,partMat);
     if(p.pivot){const local=p.local??[0,0,0];m.position.set(local[0]/16,local[1]/16,local[2]/16);}
     else{m.position.set(p.pos[0]/16,p.pos[1]/16,p.pos[2]/16);m.rotation.set(p.rotationX??0,p.rotationY??0,p.rotationZ??0);}
-    parent.add(m);if(p.leg)legs.push(p.pivot?parent:m);
+    parent.add(m);if(p.leg){const limb=p.pivot?parent:m;legs.push(limb);legBaseRotations.push(limb.rotation.x);}
     for(const overlayMaterial of overlayMaterials){const overlay=new THREE.Mesh(g.clone(),overlayMaterial);overlay.position.copy(m.position);overlay.rotation.copy(m.rotation);overlay.scale.copy(m.scale);overlay.renderOrder=1;parent.add(overlay);}
    }
    if(VILLAGER_RIG_TYPES.includes(info.type as string)){
@@ -493,7 +493,7 @@ export class MobModels {
   const hurtAge=typeof info.lastHurtAt==="number"?Date.now()-info.lastHurtAt:Infinity;
   const initialHurtRemaining=hurtAge>=0&&hurtAge<MOB_HURT_FLASH_DURATION_MS?MOB_HURT_FLASH_DURATION_MS-hurtAge:0;
   const hurtFlashUntil=initialHurtRemaining>0?performance.now()+initialHurtRemaining:0;
-  root.userData.mobId=info.id;this.group.add(root);this.entries.set(info.id,{root,info:{...info},legs,hurtMaterials,hurtFlashUntil,crystal,beam,dragon,wither,warden,wings:dragon?.wings});
+  root.userData.mobId=info.id;this.group.add(root);this.entries.set(info.id,{root,info:{...info},legs,legBaseRotations,lastFramePosition:[root.position.x,root.position.y,root.position.z],lastUpdateAt:performance.now(),walkPhase:0,walkAmount:0,hurtMaterials,hurtFlashUntil,crystal,beam,dragon,wither,warden,wings:dragon?.wings});
  }
  remove(id:string){
   const e=this.entries.get(id);if(!e)return;
@@ -519,16 +519,22 @@ export class MobModels {
   for(const e of this.entries.values()){
    const hurt=now<e.hurtFlashUntil;
    for(const entry of e.hurtMaterials)applyMobHurtTint(entry.material,entry.baseColor,hurt);
+   const frameSeconds=Math.max(.001,Math.min(.1,(now-e.lastUpdateAt)/1000));e.lastUpdateAt=now;
    e.root.position.x+=(e.info.x-e.root.position.x)*.32;e.root.position.y+=(e.info.y+(Number(e.root.userData.yOffset)||0)-e.root.position.y)*.32;e.root.position.z+=(e.info.z-e.root.position.z)*.32;e.root.rotation.y=e.info.yaw;
+   const movedX=e.root.position.x-e.lastFramePosition[0],movedZ=e.root.position.z-e.lastFramePosition[2];
+   const movedDistance=Math.hypot(movedX,movedZ);e.lastFramePosition=[e.root.position.x,e.root.position.y,e.root.position.z];
+   const movementSpeed=movedDistance/frameSeconds,targetWalkAmount=Math.max(0,Math.min(1,movementSpeed/1.8));
+   e.walkAmount+=(targetWalkAmount-e.walkAmount)*Math.min(1,frameSeconds*12);
+   e.walkPhase+=movedDistance*8.5;
    if(e.info.type==="ghast"){
     const ageInTicks=t*20;
     e.legs.forEach((m,i)=>{m.rotation.x=.2*Math.sin(ageInTicks*.3+i)+.4;});
    }else{
-    e.legs.forEach((m,i)=>m.rotation.x=Math.sin(t*2.2+(i%2)*Math.PI)*.08);
+    e.legs.forEach((m,i)=>{const diagonal=(i%4===0||i%4===3)?0:Math.PI;m.rotation.x=(e.legBaseRotations[i]??0)+Math.sin(e.walkPhase+diagonal)*.72*e.walkAmount;});
    }
    if(e.dragon){e.dragon.wings.forEach((wing,i)=>{const flap=Math.sin(t*2.7+(i*Math.PI))*.48;wing.rotation.z=flap*(i===0?1:-1);wing.rotation.y=Math.sin(t*1.1)*.06*(i===0?1:-1);});e.dragon.wingTips.forEach((tip,i)=>{tip.rotation.z=Math.sin(t*2.7+i*Math.PI)*.32*(i===0?1:-1);});e.dragon.jaw.rotation.x=.04+Math.max(0,Math.sin(t*2.1))*.2;e.dragon.head.rotation.y=Math.sin(t*.7)*.12;e.dragon.neck.forEach((m,i)=>{m.rotation.x=Math.sin(t*.8-i*.18)*.035;});e.dragon.tail.forEach((m,i)=>{m.rotation.y=Math.sin(t*.9-i*.12)*.06;});e.dragon.legs.forEach((m,i)=>{m.rotation.x=e.dragon!.legBaseX[i]+Math.sin(t*1.8+(i%3)*Math.PI)*.035;});}
    if(e.wither){e.wither.heads[0].rotation.y=Math.sin(t*.55)*.06;e.wither.heads[1].rotation.y=Math.sin(t*.8+1.4)*.16;e.wither.heads[2].rotation.y=Math.sin(t*.8-1.4)*.16;e.wither.ribcage.rotation.z=Math.sin(t*.35)*.025;e.wither.tail.rotation.y=Math.sin(t*.45)*.04;}
-   if(e.warden){e.warden.head.rotation.y=Math.sin(t*.38)*.045;e.warden.tendrils.forEach((g,i)=>{g.rotation.z=Math.sin(t*.6+i*Math.PI)*.05;});e.warden.arms.forEach((m,i)=>{m.rotation.x=Math.sin(t*.75+i*Math.PI)*.035;});e.warden.ribs.forEach((g,i)=>{g.rotation.z=Math.sin(t*.5+i*Math.PI)*.025;});}
+   if(e.warden){e.warden.head.rotation.y=Math.sin(t*.38)*.045;e.warden.tendrils.forEach((g,i)=>{g.rotation.z=Math.sin(t*.6+i*Math.PI)*.05;});e.warden.arms.forEach((m,i)=>{m.rotation.x=Math.sin(t*.75+i*Math.PI)*.035;});e.warden.legs.forEach((g,i)=>{g.rotation.x=Math.sin(e.walkPhase+(i%2)*Math.PI)*.72*e.walkAmount;});e.warden.ribs.forEach((g,i)=>{g.rotation.z=Math.sin(t*.5+i*Math.PI)*.025;});}
    if(e.crystal){e.crystal.rotation.y=t*.9;e.crystal.rotation.z=Math.sin(t*1.5)*.08;e.crystal.position.y=.1+Math.sin(t*2)*.12;}
    if(e.beam){
     const target=e.info.beamTarget;

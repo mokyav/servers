@@ -197,7 +197,7 @@ export function renderHunger(value: number, hungerEffect = false) {
   const el=$("hunger"); el.textContent=""; const safe=Math.max(0,Math.min(20,value));
   for(let i=0;i<10;i++){
     const remaining=safe-i*2; const kind=remaining>=2?"full":remaining>=1?"half":"empty";
-    const img=document.createElement("img");img.className="food-icon"+(hungerEffect?" hunger-effect":"");
+    const img=document.createElement("img");img.className="food-icon"+(hungerEffect?" hunger-effect":"")+(safe===0?" shake":"");
     img.src=`/assets/minecraft/textures/gui/sprites/hud/food_${kind}${hungerEffect?"_hunger":""}.png`;
     img.alt=kind==="full"?"満腹":kind==="half"?"半分の満腹度":"空腹";img.draggable=false;el.appendChild(img);
   }

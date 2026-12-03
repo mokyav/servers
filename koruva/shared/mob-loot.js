@@ -14,6 +14,7 @@ const FOOD_TABLE = {
   zombie_villager: [{ foodId: "rotten_flesh", min: 0, max: 2 }],
   zombie_horse: [{ foodId: "rotten_flesh", min: 0, max: 2 }],
   zombie_nautilus: [{ foodId: "rotten_flesh", min: 0, max: 2 }],
+  camel_husk: [{ foodId: "rotten_flesh", min: 0, max: 2 }],
   husk: [{ foodId: "rotten_flesh", min: 0, max: 2 }],
   drowned: [{ foodId: "rotten_flesh", min: 0, max: 2 }],
   zombified_piglin: [{ foodId: "rotten_flesh", min: 0, max: 2 }],
@@ -34,6 +35,7 @@ const MATERIAL_NAMES = {
   totem_of_undying: "不死のトーテム", breeze_rod: "ブリーズロッド",
   phantom_membrane: "ファントムの皮膜", snowball: "雪玉", poppy: "ポピー",
   wet_sponge: "濡れたスポンジ", coal: "石炭", crossbow: "クロスボウ",
+  glass_bottle: "ガラス瓶", glowstone_dust: "グロウストーンダスト", redstone: "レッドストーン", sugar: "砂糖", stick: "棒",
   armadillo_scute: "アルマジロのウロコ",
 };
 export const MOB_MATERIAL_NAMES = Object.freeze(MATERIAL_NAMES);
@@ -104,7 +106,6 @@ const MATERIAL_TABLE = {
   breeze: [{ itemId: "breeze_rod", min: 1, max: 2 }],
   wither: [{ itemId: "nether_star", min: 1, max: 1 }],
   armadillo: [{ itemId: "armadillo_scute", min: 0, max: 1 }],
-  snow_golem: [{ itemId: "snowball", min: 0, max: 15 }],
 };
 export const MOB_MATERIAL_LOOT = Object.freeze(Object.fromEntries(
   MOB_TYPES.map(type => [type, Object.freeze(MATERIAL_TABLE[type] ?? [])]),

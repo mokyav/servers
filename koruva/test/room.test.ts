@@ -332,8 +332,14 @@ ok(h3b.inbox.some((m: any) => m.t === "init" && m.host === true), "BAN済みと�
   const id1 = p1.inbox.find((m: any) => m.t === "init").id, id2 = p2.inbox.find((m: any) => m.t === "init").id;
   const dropsOf = (sv: FakeSocket) => sv.inbox.filter((m: any) => m.t === "drop");
   await dr.applyEdit(4, 20, 3, B.COBBLE);
+  // Cobblestone requires a correct tool in Java 26.3; give P1 a wooden pickaxe.
+  const woodenPickaxeId = MINECRAFT_ITEM_TO_RUNTIME_ID["minecraft:wooden_pickaxe"];
+  dr.player(p1).counts[woodenPickaxeId] = 1;
 
-  await dr.webSocketMessage(p1, JSON.stringify({ t: "dig-start", x: 4, y: 20, z: 3 }));
+  await dr.webSocketMessage(p1, JSON.stringify({
+    t: "dig-start", x: 4, y: 20, z: 3,
+    toolItemId: woodenPickaxeId, slotKey: "hotbar:0",
+  }));
   dr.player(p1).digStartedAt = Date.now() - 10000; // 採掘時間経過をテスト内で進める
   await dr.webSocketMessage(p1, JSON.stringify({ t: "set", x: 4, y: 20, z: 3, b: 0, d: 9 }));
   ok(dropsOf(p1).length === 1 && dropsOf(p2).length === 1 && dropsOf(p3).length === 1, "サバイバルで壊すと全員にドロップが出る");

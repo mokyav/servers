@@ -802,14 +802,16 @@ class Game {
     const itemId = this.hotbar[this.sel] ?? 0;
     const foodId = foodIdForItemKey(BLOCKS[itemId]?.key ?? "");
     if (!foodId) return false;
+    const food = FOOD_DEFS[foodId];
+    if (!food) return false;
+    if (this.hunger >= 20 && !food.canEatWhenFull) { toast("満腹です"); return true; }
+    if ((this.hotbarAmounts[this.sel] ?? 0) <= 0 || (this.counts[itemId] ?? 0) <= 0) { this.deny("食料を持っていません"); return true; }
     const slotKey = `hotbar:${this.sel}`;
     this.foodUseSlotKey = slotKey;
-    if ((this.counts[itemId] ?? 0) <= 0) { this.deny("食料を持っていません"); return true; }
     if (this.mode === "room") {
       if (this.net.connected) this.net.send({ t: "eat", foodId, itemId, slotKey });
-      else this.deny("サーバーに接続されていません");
+      else { this.foodUseSlotKey = null; this.deny("サーバーに接続されていません"); }
     } else {
-      const food = FOOD_DEFS[foodId];
       this.localFoodUse = { foodId, itemId, slotKey, remainingTicks: food.eatTicks };
     }
     return true;
@@ -2931,10 +2933,19 @@ class Game {
 
   effectAmp(id: EffectId): number { return this.vitals.activeEffects.find(e => e.effectId === id)?.amplifier ?? -1; }
   applyVitals(v: PlayerVitals, event?: "death" | "respawn") {
-    this.vitalsSound(this.vitals, v, event);
+    const previousVitals = this.vitals;
+    this.vitalsSound(previousVitals, v, event);
     const previousMode = this.gameMode;
-    const wasDead=this.vitals.dead; this.vitals=v; this.health=v.health; this.hunger=v.foodLevel;
+    const wasDead=previousVitals.dead; this.vitals=v; this.health=v.health; this.hunger=v.foodLevel;
     this.gameMode=v.gameMode;
+    if (previousVitals.eatingFoodId && !v.eatingFoodId && this.mouseR && this.foodUseSlotKey === `hotbar:${this.sel}`) {
+      const itemId = this.hotbar[this.sel] ?? 0;
+      const foodId = foodIdForItemKey(BLOCKS[itemId]?.key ?? "");
+      const food = foodId ? FOOD_DEFS[foodId] : undefined;
+      if (food && (this.hotbarAmounts[this.sel] ?? 0) > 0 && (this.hunger < 20 || food.canEatWhenFull)) {
+        if (this.mode === "room" && this.net.connected) this.net.send({ t: "eat", foodId, itemId, slotKey: this.foodUseSlotKey });
+      } else this.foodUseSlotKey = null;
+    }
     if (this.gameMode !== previousMode) this.syncFlightForGameMode(this.gameMode, previousMode);
     this.updateSurvivalHudVisibility();
     renderHearts(v.health,v.maxHealth,v.activeEffects.map(e=>e.effectId),v.absorptionAmount);

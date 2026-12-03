@@ -26,10 +26,11 @@ const MODELS:Partial<Record<CoreMobType,Part[]>>={
   {size:[1,3,1],pos:[4.5,23.5,12.5],uv:[22,0],mirrorX:true},
   {size:[12,18,10],pos:[0,17,-1],uv:[18,4],rotationX:Math.PI/2},
   {size:[4,6,1],pos:[0,11.5,-7],uv:[52,0],rotationX:Math.PI/2},
-  {size:[4,12,4],pos:[-2,6,-4],uv:[0,16],leg:true,mirrorX:true},
-  {size:[4,12,4],pos:[2,6,-4],uv:[0,16],leg:true},
-  {size:[4,12,4],pos:[-2,6,4],uv:[0,16],leg:true,mirrorX:true},
-  {size:[4,12,4],pos:[2,6,4],uv:[0,16],leg:true},
+  // Keep the four 4px legs 4px apart on both horizontal axes.
+  {size:[4,12,4],pos:[-4,6,-4],uv:[0,16],leg:true,mirrorX:true},
+  {size:[4,12,4],pos:[4,6,-4],uv:[0,16],leg:true},
+  {size:[4,12,4],pos:[-4,6,4],uv:[0,16],leg:true,mirrorX:true},
+  {size:[4,12,4],pos:[4,6,4],uv:[0,16],leg:true},
  ],
  chicken:[
   {size:[4,6,3],pos:[0,12,4.5],uv:[0,0]},

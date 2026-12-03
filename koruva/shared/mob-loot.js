@@ -31,7 +31,7 @@ const FOOD_TABLE = {
   mooshroom: [{ foodId: "raw_beef", min: 1, max: 3 }],
   pig: [{ foodId: "raw_pork", min: 1, max: 3 }],
   hoglin: [{ foodId: "raw_pork", min: 2, max: 4 }],
-  zoglin: [{ foodId: "raw_pork", min: 1, max: 3 }],
+  zoglin: [{ foodId: "rotten_flesh", min: 0, max: 2 }],
   sheep: [{ foodId: "raw_mutton", min: 1, max: 2 }],
   rabbit: [{ foodId: "raw_rabbit", min: 0, max: 1 }],
   zombie: [{ foodId: "rotten_flesh", min: 0, max: 2 }],

@@ -33,7 +33,7 @@ test("critical hit requires falling and excludes listed states", () => {
 test("melee knockback includes the vanilla base impulse without an enchantment", () => {
   assert.equal(meleeKnockbackStrength(), 0.4);
   assert.equal(meleeKnockbackStrength(1), 0.78);
-  assert.equal(meleeKnockbackStrength(2), 1.16);
+  assert.ok(Math.abs(meleeKnockbackStrength(2) - 1.16) < 1e-9);
   assert.equal(meleeKnockbackStrength(-1), 0.4);
   assert.equal(meleeKnockbackStrength(Number.NaN), 0.4);
 });

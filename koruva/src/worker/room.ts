@@ -1781,7 +1781,7 @@ export class Room extends DurableObject<Env> {
       if (!mobIsPushable(mob.type)) continue;
       const dimensionId = mobDimensionId(mob);
       const awakeNearby = online.some(({ st }) => st.dimensionId === dimensionId
-        && !st.vitals.dead && st.vitals.gameMode !== "spectator"
+        && !st.vitals.dead && st.vitals.gameMode !== "creative" && st.vitals.gameMode !== "spectator"
         && (st.p[0] - mob.x) ** 2 + (st.p[2] - mob.z) ** 2 <= 96 ** 2);
       if (awakeNearby) collisionMobs.set(mob.id, mob);
     }

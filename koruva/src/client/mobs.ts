@@ -191,7 +191,7 @@ function applyPlaneAtlasUV(g:THREE.BufferGeometry,rect:[number,number,number,num
 
 interface DragonRig { head:THREE.Group; jaw:THREE.Group; wings:THREE.Group[]; wingTips:THREE.Group[]; neck:THREE.Group[]; tail:THREE.Group[]; legs:THREE.Group[]; legBaseX:number[] }
 interface WitherRig { heads:THREE.Group[]; ribcage:THREE.Group; tail:THREE.Group }
-interface WardenRig { head:THREE.Group; tendrils:THREE.Group[]; arms:THREE.Mesh[]; legs:THREE.Mesh[]; ribs:THREE.Group[] }
+interface WardenRig { head:THREE.Group; tendrils:THREE.Group[]; arms:THREE.Mesh[]; legs:THREE.Group[]; ribs:THREE.Group[] }
 interface MobEntry { root:THREE.Group; info:MobInfo; legs:THREE.Object3D[]; legBaseRotations:number[]; lastFramePosition:[number,number,number]; lastUpdateAt:number; walkPhase:number; walkAmount:number; hurtMaterials:HurtMaterial[]; hurtFlashUntil:number; wings?:THREE.Group[]; crystal?:THREE.Mesh; beam?:THREE.Mesh; dragon?:DragonRig; wither?:WitherRig; warden?:WardenRig }
 
 /** Dispose per-instance GPU resources while keeping cached materials shared by other mobs. */
@@ -343,7 +343,7 @@ export class MobModels {
   const leftArm=part(body,[13,-13,1]);const leftArmMesh=box(leftArm,[8,28,8],[-4,0,-4],[0,58]);
   const rightLeg=part(bone,[-5.9,-13,0]);const rightLegMesh=box(rightLeg,[6,13,6],[-3.1,0,-3],[76,48]);
   const leftLeg=part(bone,[5.9,-13,0]);const leftLegMesh=box(leftLeg,[6,13,6],[-2.9,0,-3],[76,76]);
-  return {head,tendrils:[rightTendril,leftTendril],arms:[rightArmMesh,leftArmMesh],legs:[rightLegMesh,leftLegMesh],ribs:[rightRib,leftRib]};
+  return {head,tendrils:[rightTendril,leftTendril],arms:[rightArmMesh,leftArmMesh],legs:[rightLeg,leftLeg],ribs:[rightRib,leftRib]};
  }
  private addDragonBox(parent:THREE.Object3D,size:[number,number,number],pos:[number,number,number],uv:[number,number],mirrorX=false) {
   const geo=new THREE.BoxGeometry(size[0]/16,size[1]/16,size[2]/16);applyBoxAtlasUV(geo,size,uv,[256,256],mirrorX);
@@ -530,11 +530,11 @@ export class MobModels {
     const ageInTicks=t*20;
     e.legs.forEach((m,i)=>{m.rotation.x=.2*Math.sin(ageInTicks*.3+i)+.4;});
    }else{
-    e.legs.forEach((m,i)=>{const diagonal=(i===0||i===3)?0:Math.PI;m.rotation.x=(e.legBaseRotations[i]??0)+Math.sin(e.walkPhase+diagonal)*.72*e.walkAmount;});
+    e.legs.forEach((m,i)=>{const diagonal=(i%4===0||i%4===3)?0:Math.PI;m.rotation.x=(e.legBaseRotations[i]??0)+Math.sin(e.walkPhase+diagonal)*.72*e.walkAmount;});
    }
    if(e.dragon){e.dragon.wings.forEach((wing,i)=>{const flap=Math.sin(t*2.7+(i*Math.PI))*.48;wing.rotation.z=flap*(i===0?1:-1);wing.rotation.y=Math.sin(t*1.1)*.06*(i===0?1:-1);});e.dragon.wingTips.forEach((tip,i)=>{tip.rotation.z=Math.sin(t*2.7+i*Math.PI)*.32*(i===0?1:-1);});e.dragon.jaw.rotation.x=.04+Math.max(0,Math.sin(t*2.1))*.2;e.dragon.head.rotation.y=Math.sin(t*.7)*.12;e.dragon.neck.forEach((m,i)=>{m.rotation.x=Math.sin(t*.8-i*.18)*.035;});e.dragon.tail.forEach((m,i)=>{m.rotation.y=Math.sin(t*.9-i*.12)*.06;});e.dragon.legs.forEach((m,i)=>{m.rotation.x=e.dragon!.legBaseX[i]+Math.sin(t*1.8+(i%3)*Math.PI)*.035;});}
    if(e.wither){e.wither.heads[0].rotation.y=Math.sin(t*.55)*.06;e.wither.heads[1].rotation.y=Math.sin(t*.8+1.4)*.16;e.wither.heads[2].rotation.y=Math.sin(t*.8-1.4)*.16;e.wither.ribcage.rotation.z=Math.sin(t*.35)*.025;e.wither.tail.rotation.y=Math.sin(t*.45)*.04;}
-   if(e.warden){e.warden.head.rotation.y=Math.sin(t*.38)*.045;e.warden.tendrils.forEach((g,i)=>{g.rotation.z=Math.sin(t*.6+i*Math.PI)*.05;});e.warden.arms.forEach((m,i)=>{m.rotation.x=Math.sin(t*.75+i*Math.PI)*.035;});e.warden.ribs.forEach((g,i)=>{g.rotation.z=Math.sin(t*.5+i*Math.PI)*.025;});}
+   if(e.warden){e.warden.head.rotation.y=Math.sin(t*.38)*.045;e.warden.tendrils.forEach((g,i)=>{g.rotation.z=Math.sin(t*.6+i*Math.PI)*.05;});e.warden.arms.forEach((m,i)=>{m.rotation.x=Math.sin(t*.75+i*Math.PI)*.035;});e.warden.legs.forEach((g,i)=>{g.rotation.x=Math.sin(e.walkPhase+(i%2)*Math.PI)*.72*e.walkAmount;});e.warden.ribs.forEach((g,i)=>{g.rotation.z=Math.sin(t*.5+i*Math.PI)*.025;});}
    if(e.crystal){e.crystal.rotation.y=t*.9;e.crystal.rotation.z=Math.sin(t*1.5)*.08;e.crystal.position.y=.1+Math.sin(t*2)*.12;}
    if(e.beam){
     const target=e.info.beamTarget;

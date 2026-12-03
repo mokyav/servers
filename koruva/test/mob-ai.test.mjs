@@ -97,7 +97,7 @@ test("living mobs can be pushed but end crystals cannot",()=>{
  assert.equal(mobIsPushable("end_crystal"),false);
 });
 test("stored push momentum moves a mob and decays with vanilla-like drag",()=>{
- const pig={...createMob("pig","push-pig",0,10,0),pushVx:1,pushVz:0};
+ const pig={...createMob("pig","push-pig",0,10,0),state:"idle",nextThinkAt:999999,pushVx:1,pushVz:0};
  const result=stepMobAI(pig,[],.05,1000,ground);
  assert.ok(result.mob.x>0&&result.mob.x<.06);
  assert.ok(result.mob.pushVx>0&&result.mob.pushVx<1);
@@ -105,7 +105,7 @@ test("stored push momentum moves a mob and decays with vanilla-like drag",()=>{
 });
 test("mob push momentum cannot move through a solid wall",()=>{
  const wall=(x,y,z)=>y<10||x>=1;
- const pig={...createMob("pig","push-wall",.98,10,0),pushVx:3,pushVz:0};
+ const pig={...createMob("pig","push-wall",.98,10,0),state:"idle",nextThinkAt:999999,pushVx:3,pushVz:0};
  const result=stepMobAI(pig,[],.05,1000,wall);
  assert.equal(result.mob.x,.98);
  assert.equal(result.mob.pushVx,0);

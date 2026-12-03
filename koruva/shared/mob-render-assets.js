@@ -260,6 +260,20 @@ export function atlasBoxFaceRects(size, offset, textureSize) {
   return rects;
 }
 
+/** Scales vanilla pixel-space UV rectangles to a texture atlas with a different resolution. */
+export function scaleAtlasFaceRects(size, offset, sourceSize, targetSize) {
+  const [sourceWidth, sourceHeight] = sourceSize;
+  const [targetWidth, targetHeight] = targetSize;
+  if (![sourceWidth, sourceHeight, targetWidth, targetHeight].every((v) => Number.isFinite(v) && v > 0)) {
+    throw new RangeError("Mob atlas dimensions must be finite positive numbers");
+  }
+  const scaleU = targetWidth / sourceWidth;
+  const scaleV = targetHeight / sourceHeight;
+  return atlasBoxFaceRects(size, offset, sourceSize).map(([x, y, width, height]) => [
+    x * scaleU, y * scaleV, width * scaleU, height * scaleV,
+  ]);
+}
+
 /** Maps Three.js face-local UVs into a top-origin Minecraft texture atlas. */
 export function mapAtlasFaceUV(localU, localV, rect, textureSize) {
   const [x, y, w, h] = rect;

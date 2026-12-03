@@ -19,6 +19,12 @@ const MOB_TYPES = [
 /** Food rewards are kept in the server-authoritative food inventory. */
 const FOOD_TABLE = {
   chicken: [{ foodId: "raw_chicken", min: 1, max: 2 }],
+  cod: [{ foodId: "raw_cod", min: 1, max: 1 }],
+  salmon: [{ foodId: "raw_salmon", min: 1, max: 1 }],
+  tropical_fish: [{ foodId: "raw_tropical_fish", min: 1, max: 1 }],
+  pufferfish: [{ foodId: "pufferfish", min: 1, max: 1 }],
+  dolphin: [{ foodId: "raw_cod", min: 0, max: 1 }],
+  polar_bear: [{ foodId: "raw_cod", min: 0, max: 1 }, { foodId: "raw_salmon", min: 0, max: 1 }],
   cow: [{ foodId: "raw_beef", min: 1, max: 3 }],
   mooshroom: [{ foodId: "raw_beef", min: 1, max: 3 }],
   pig: [{ foodId: "raw_pork", min: 1, max: 3 }],

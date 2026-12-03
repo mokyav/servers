@@ -142,12 +142,11 @@ function applyUV(g:THREE.BufferGeometry,t:CoreMobType,p:Part,type:MobType){
  const sourceSize=DIMS[t];
  const registeredSize=(MOB_RENDER_TEXTURE_SIZES as Record<string,number[]>)[type];
  const textureSize:[number,number]=registeredSize&&registeredSize.length===2?[registeredSize[0]!,registeredSize[1]!]:sourceSize;
- const sourceRects=atlasBoxFaceRects(p.size,p.uv,sourceSize),uv=g.getAttribute("uv") as THREE.BufferAttribute;
- const scaleU=textureSize[0]/sourceSize[0],scaleV=textureSize[1]/sourceSize[1];
- // The model UV layout is authored in its source atlas space; convert its pixel rectangles
+ const rects=scaleAtlasFaceRects(p.size,p.uv,sourceSize,textureSize),uv=g.getAttribute("uv") as THREE.BufferAttribute;
+ // The model UV layout is authored in its source atlas space; scale each pixel rectangle
  // to the exact dimensions of the mob's real Java 26.3 PNG before normalizing UVs.
  for(let face=0;face<6;face++){
-  const [x,y,w,h]=sourceRects[face],rect:[number,number,number,number]=[x*scaleU,y*scaleV,w*scaleU,h*scaleV];
+  const rect=rects[face] as [number,number,number,number];
   for(let vertex=face*4;vertex<face*4+4;vertex++){
    const baseU=uv.getX(vertex);
    const mapped=mapAtlasFaceUV(p.mirrorX?1-baseU:baseU,uv.getY(vertex),rect,textureSize);

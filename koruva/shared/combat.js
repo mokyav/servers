@@ -60,6 +60,13 @@ export function isCriticalHit(state) {
   return !!state.falling && !state.onGround && !state.climbing && !state.inWater && !state.blinded && !state.riding;
 }
 
+// Vanilla LivingEntity.hurtServer applies 0.4 base knockback on accepted melee hits.
+// Preserve Koruva's existing 0.38-per-level enchantment contribution on top.
+export function meleeKnockbackStrength(enchantmentLevel = 0) {
+  const level = Math.max(0, Math.floor(Number.isFinite(enchantmentLevel) ? enchantmentLevel : 0));
+  return 0.4 + level * 0.38;
+}
+
 export function meleeDamage(baseDamage, elapsedTicks, fullChargeTicks, critical = false) {
   const raw = Math.max(0, Number.isFinite(baseDamage) ? baseDamage : 0);
   return raw * damageMultiplier(elapsedTicks, fullChargeTicks) * (critical ? 1.5 : 1);

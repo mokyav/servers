@@ -9,6 +9,7 @@ export declare function damageMultiplier(elapsedTicks: number, fullChargeTicks: 
 export declare function actionCooldownTicks(action: string, blockBreakSeconds?: number): number;
 export declare function isCriticalHit(state: { falling: boolean; onGround: boolean; climbing?: boolean; inWater?: boolean; blinded?: boolean; riding?: boolean }): boolean;
 export declare function meleeDamage(baseDamage: number, elapsedTicks: number, fullChargeTicks: number, critical?: boolean): number;
+export declare function meleeKnockbackStrength(enchantmentLevel?: number): number;
 export declare function applyDamageWithInvulnerability(amount: number, nowMs: number, lastHurtAtMs?: number, lastDamage?: number, durationMs?: number): { applied: number; lastHurtAtMs: number; lastDamage: number };
 export declare const MOB_BASE_HEALTH: Readonly<Record<string, number>>;
 export declare function mobBaseHealth(type: string): number;

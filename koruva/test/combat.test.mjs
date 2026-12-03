@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { ATTACK_INTERVAL_SECONDS, ACTION_COOLDOWN_SECONDS, attackDelayTicks, attackChargeProgress, damageMultiplier, actionCooldownTicks, isCriticalHit, meleeDamage, applyDamageWithInvulnerability } from "../shared/combat.js";
+import { ATTACK_INTERVAL_SECONDS, ACTION_COOLDOWN_SECONDS, attackDelayTicks, attackChargeProgress, damageMultiplier, actionCooldownTicks, isCriticalHit, meleeDamage, meleeKnockbackStrength, applyDamageWithInvulnerability } from "../shared/combat.js";
 
 test("Java attack intervals are converted to 20 TPS tick durations", () => {
   assert.equal(attackDelayTicks("sword"), 12);
@@ -28,6 +28,14 @@ test("critical hit requires falling and excludes listed states", () => {
   for (const state of [{ onGround: true }, { climbing: true }, { inWater: true }, { blinded: true }, { riding: true }])
     assert.equal(isCriticalHit({ ...base, ...state }), false);
   assert.equal(meleeDamage(4, 12, 12, true), 6);
+});
+
+test("melee knockback includes the vanilla base impulse without an enchantment", () => {
+  assert.equal(meleeKnockbackStrength(), 0.4);
+  assert.equal(meleeKnockbackStrength(1), 0.78);
+  assert.ok(Math.abs(meleeKnockbackStrength(2) - 1.16) < 1e-9);
+  assert.equal(meleeKnockbackStrength(-1), 0.4);
+  assert.equal(meleeKnockbackStrength(Number.NaN), 0.4);
 });
 
 test("hurt resistance applies only the increase during 500ms and resets after", () => {

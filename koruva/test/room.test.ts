@@ -420,7 +420,12 @@ ok(h3b.inbox.some((m: any) => m.t === "init" && m.host === true), "BAN済みと�
 
   // クリエイティブに切り替えるとドロップは消える
   await gr.applyEdit(2, 30, -1, B.COBBLE);
-  await gr.webSocketMessage(h, JSON.stringify({ t: "dig-start", x: 2, y: 30, z: -1 }));
+  const woodenPickaxeId = MINECRAFT_ITEM_TO_RUNTIME_ID["minecraft:wooden_pickaxe"];
+  gr.player(h).counts[woodenPickaxeId] = 1;
+  await gr.webSocketMessage(h, JSON.stringify({
+    t: "dig-start", x: 2, y: 30, z: -1,
+    toolItemId: woodenPickaxeId, slotKey: "hotbar:0",
+  }));
   gr.player(h).digStartedAt = Date.now() - 10000;
   await gr.webSocketMessage(h, JSON.stringify({ t: "set", x: 2, y: 30, z: -1, b: 0, d: 9 }));
   ok(h.inbox.some((m: any) => m.t === "drop"), "(サバイバルに戻してドロップを出す)");

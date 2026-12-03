@@ -2988,7 +2988,7 @@ export class Room extends DurableObject<Env> {
         return key === normalizedItemKey || key === itemKey || key === customItemKey || (key.endsWith("_north") && key.slice(0, -6) === itemKey);
       });
       if (!itemId) { this.sys(ws, `アイテムが見つかりません: ${rawItem ?? ""}`); return; }
-      for (const t of targets) { t.st.counts[itemId] = Math.min(MAX_STACK, (t.st.counts[itemId] ?? 0) + count); await this.persistInventory(t.ws, t.st); this.sendInventory(t.ws, t.st); }
+      for (const t of targets) { const maximum = food ? maxInventoryCountForItemKey(BLOCKS[itemId]?.key ?? "") : MAX_STACK; t.st.counts[itemId] = Math.min(maximum, (t.st.counts[itemId] ?? 0) + count); await this.persistInventory(t.ws, t.st); this.sendInventory(t.ws, t.st); }
       this.sys(ws, `${food?.name ?? BLOCKS[itemId].name} を ${targets.length} 人に付与しました`); return;
     }
     if (cmd === "tp") {

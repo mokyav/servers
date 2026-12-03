@@ -29,7 +29,7 @@ npm run deploy       # 型チェック → vite build → wrangler deploy
 ```
 初回デプロイ時に Durable Object のマイグレーション(`new_sqlite_classes`)が自動適用されます。**無料プランでも動作します**(SQLite バックエンドの Durable Object)。
 
-### C. GitHub の main へ統合したら本番へ自動デプロイ
+### B. GitHub の main へ統合したら本番へ自動デプロイ
 
 公開サーバーとして運用する場合は、Cloudflare Workers の公開 URL を使います。LAN 用の `npm run dev:lan` は本番公開には使いません。
 
@@ -46,7 +46,7 @@ Worker 名は `servers` なので、公開 URL は `https://servers.<Cloudflare 
 
 **Secrets が未登録の場合:** デプロイ workflow は資格情報チェックで安全にスキップし、必要な secret 名を警告に出します。ローカル/LAN の開発動作には影響しません。
 
-### B. Cloudflare ダッシュボード(Git 連携 / Workers Builds)
+### C. Cloudflare ダッシュボード(Git 連携 / Workers Builds)
 Workers & Pages → Create → Import a repository で GitHub リポジトリを選択し:
 
 | 項目 | 値 |

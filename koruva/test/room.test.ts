@@ -197,7 +197,6 @@ hroom.lastTickAt = Date.now() - 1600;
 await hroom.alarm();
 ok(foodState.vitals.foodLevel === 14 && foodState.counts[appleId] === 2, "1.6秒の長押し完了で満腹度を回復し食料1個を消費する");
 ok(foodState.stackData["hotbar:0"]?.count === 2, "食べたスロットのスタック数だけが減る");
-const migratedFood = { ...foodState.vitals.foodCounts };
 foodState.vitals.foodCounts.apple = 2;
 const beforeMigratedApples = foodState.counts[appleId];
 ok(hroom.migrateLegacyFoodInventory(foodState) && foodState.counts[appleId] === beforeMigratedApples + 2

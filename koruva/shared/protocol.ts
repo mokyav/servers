@@ -68,7 +68,8 @@ export type ClientMsg =
   | { t: "drop-item"; slotKey: string; itemId: number; count: number }
   | { t: "jump" }
   | { t: "hurt"; cause: DamageCause; amount: number }
-  | { t: "eat"; foodId: string }
+  | { t: "eat"; foodId: string; itemId: number; slotKey: string }
+  | { t: "eat-stop" }
   | { t: "chat"; text: string } // "/" で始まる場合はコマンドとしてサーバーが処理
   | { t: "portal"; inside?: boolean } // サーバーが実際のポータルブロック接触を検証して移動
   // ---- ホスト専用(サーバー側で権限を検証) ----

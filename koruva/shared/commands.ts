@@ -2,7 +2,7 @@
 export const SELECTORS = ["@a", "@r", "@s", "@p"] as const;
 export const GAMERULES = ["keepInventory", "pvp"] as const;
 export type GameRuleName = (typeof GAMERULES)[number];
-export const COMMANDS = ["clear", "claer", "difficulty", "dimension", "effect", "gamemode", "give", "givefood", "kill", "summon", "tp"] as const;
+export const COMMANDS = ["clear", "claer", "difficulty", "dimension", "effect", "gamemode", "give", "kill", "summon", "tp"] as const;
 
 export interface SuggestContext {
   players: string[];
@@ -44,7 +44,6 @@ function argKind(cmd: string, index: number, prev: string[]): { kind: ArgKind; m
       if (index === 0) return { kind: "target", more: true };
       if (index === 1) return { kind: "item", more: true };
       return { kind: null, more: false };
-    case "givefood":
       if (index === 0) return { kind: "target", more: true };
       if (index === 1) return { kind: "food", more: true };
       return { kind: null, more: false };

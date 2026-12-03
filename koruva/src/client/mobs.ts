@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { MOB_PROFILES } from "../../shared/mob-ai.js";
-import { MOB_RENDER_TEXTURES, MOB_RENDER_TEXTURE_SIZES, MOB_RENDER_HEIGHTS, MOB_RENDER_OVERLAYS, SKELETON_RIG_TYPES, HUMANOID_RIG_TYPES, VILLAGER_RIG_TYPES, PIGLIN_RIG_TYPES, MOB_MODEL_BASE_HEIGHTS, MOB_RIG_KEYS, MOB_RIG_SCALE, atlasBoxFaceRects, mapAtlasFaceUV, mapAtlasPlaneUV } from "../../shared/mob-render-assets.js";
+import { MOB_RENDER_TEXTURES, MOB_RENDER_TEXTURE_SIZES, MOB_RENDER_HEIGHTS, MOB_RENDER_OVERLAYS, SKELETON_RIG_TYPES, HUMANOID_RIG_TYPES, VILLAGER_RIG_TYPES, PIGLIN_RIG_TYPES, MOB_MODEL_BASE_HEIGHTS, MOB_RIG_KEYS, MOB_RIG_SCALE, atlasBoxFaceRects, scaleAtlasFaceRects, mapAtlasFaceUV, mapAtlasPlaneUV } from "../../shared/mob-render-assets.js";
 import { MOB_RIG_PARTS, EXTRA_RIG_TEXTURE_SIZES, EXTRA_RIG_BASE_HEIGHTS } from "../../shared/mob-rigs.js";
 import type { MobInfo, MobType } from "../../shared/entities";
 interface Part{layer?:string;size:[number,number,number];pos:[number,number,number];uv:[number,number];leg?:boolean;rotationX?:number;rotationY?:number;rotationZ?:number;mirrorX?:boolean;inflate?:number;pivot?:[number,number,number];local?:[number,number,number]}
@@ -402,7 +402,7 @@ export class MobModels {
    for(const p of (extraParts??MODELS[key]??SPECIAL_MODELS[key]??[])){
     const inflate=p.inflate??0;
     const g=new THREE.BoxGeometry((p.size[0]+inflate*2)/16,(p.size[1]+inflate*2)/16,(p.size[2]+inflate*2)/16);
-    if(extraSize)applyBoxAtlasUV(g,p.size,p.uv,extraSize,!!p.mirrorX);else applyUV(g,key,p);
+    if(extraSize)applyBoxAtlasUV(g,p.size,p.uv,extraSize,!!p.mirrorX);else applyUV(g,key,p,info.type);
     const partMat=p.layer?this.materialForResource(p.layer):mat;
     const parent:THREE.Object3D=p.pivot?new THREE.Group():root;
     if(p.pivot){

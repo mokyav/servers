@@ -34,7 +34,7 @@ test("survival inventory no longer renders the old food panel or its headings", 
 });
 
 test("player preview is fitted and centered inside the vanilla player area", () => {
-  assert.match(css, /#inventory-player-preview \{ position: absolute; left: 68px; top: 30px; width: 64px; height: 112px;/);
+  assert.match(css, /#inventory-player-preview \{ position: absolute; left: 104px; top: 25px; width: 64px; height: 112px;/);
 });
 
 test("right-click food use is held, interruptible and does not invoke placement", () => {
@@ -45,7 +45,7 @@ test("right-click food use is held, interruptible and does not invoke placement"
 });
 
 test("worker migrates legacy food counts, validates held slots and removes givefood", () => {
-  assert.match(worker, /migrateLegacyFoodInventory\(me\)/);
+  assert.match(worker, /migrateLegacyFoodInventory\(ws, me\)/);
   assert.match(worker, /case "eat-stop"/);
   assert.match(worker, /consumeInventoryFoodItem\(ws, st, slotKey, itemId\)/);
   assert.match(worker, /applyFood\(st\.vitals, foodId, Math\.random, false\)/);

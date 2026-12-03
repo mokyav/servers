@@ -23,10 +23,10 @@ import {
 import { BLOCK_COUNT, B, BLOCKS, INVENTORY_ITEMS, PLACEABLE, blockItemId, blockOccupiesSubcell, blockStateVariantId, resolveBlockStateChanges, MINECRAFT_BLOCK_TO_ID, MINECRAFT_ITEM_TO_RUNTIME_ID } from "../../shared/blocks";
 import { craftFromGrid, craftGridForRecipe, craftRecipeFitsGrid, createCraftRecipes, getBlockDrop, getBlockDropCount, getBlockDrops, miningTimeSeconds, resolveInitialInventory } from "../../shared/gameplay.js";
 import { addEffect, addExhaustion, applyDamage, applyFood, canAdventureEdit, clearEffect, createVitals, EFFECT_DEFS, normalizeVitals, tickVitals, type DamageCause, type Difficulty, type PlayerVitals } from "../../shared/vitals";
-import { FOOD_DEFS } from "../../shared/food";
+import { FOOD_DEFS, FOOD_ITEM_KEYS, foodIdForItemKey } from "../../shared/food";
 import { MOB_TYPES, type MobInfo, type MobType, type ProjectileInfo } from "../../shared/entities";
 import { createMob, hasClearLine, MOB_PROFILES, stepMobAI, MOB_TICK_INTERVAL_MS, MOB_TICK_SECONDS, mobIsPushable, mobCollisionOverlaps, entityPushImpulse } from "../../shared/mob-ai.js";
-import { applyMobFoodLoot, rollMobFoodLoot, rollMobMaterialLoot } from "../../shared/mob-loot.js";
+import { rollMobFoodLoot, rollMobMaterialLoot } from "../../shared/mob-loot.js";
 import { addExperience, rollMobExperience, getExperienceProgress, experienceThreshold, experienceDropOnDeath, takeExperienceFromDrop } from "../../shared/experience.js";
 import { NATURAL_MOB_DIMENSIONS, NATURAL_MOB_MAX_PER_DIMENSION, chooseNaturalMobType, daylightAtTime, findNaturalSpawnSpot, findNaturalSpawnGroup, naturalMobSpawnGroupSize, isNaturalMobSpawnDue, shouldDespawnNaturalMob } from "../../shared/natural-spawning.js";
 import { mobDimensionId, mobsForDimension, normalizeSavedMobs, withMobDimension } from "../../shared/mob-dimensions.js";
@@ -118,6 +118,7 @@ interface PlayerState {
   useStartedAt?: number;
   useStartedWeaponId?: number;
   useStartedSlotKey?: string;
+  eatingSlotKey?: string;
   lastShootAt?: number;
   elytraDamage: number;
   fallFlying: boolean;
@@ -490,11 +491,17 @@ export class Room extends DurableObject<Env> {
       const storedEnchants = me.cid ? await this.ctx.storage.get<unknown>("enchantments:" + me.cid) : undefined;
       const storedStackData = me.cid ? await this.ctx.storage.get<unknown>("stack-data:" + me.cid) : undefined;
       me.stackData = validateStackComponents(storedStackData ?? msg.stackData, BLOCKS, me.counts);
+      const migratedFoodInventory = this.migrateLegacyFoodInventory(me);
       if (storedStackData === undefined && me.cid) await this.ctx.storage.put("stack-data:" + me.cid, me.stackData);
       me.itemEnchantments = normalizeItemEnchantments(storedEnchants ?? me.itemEnchantments, BLOCKS);
       const storedElytraDamage = me.cid ? await this.ctx.storage.get<unknown>("elytra:" + me.cid) : undefined;
       me.elytraDamage = Number.isFinite(storedElytraDamage) ? Math.max(0, Math.min(432, Math.floor(Number(storedElytraDamage)))) : me.elytraDamage;
       me.fallFlying = false;
+      if (migratedFoodInventory) {
+        await this.persistInventory(ws, me);
+        await this.persistStackData(ws, me);
+        await this.persistVitals(me);
+      }
       if (savedPlayer && savedPlayer.source !== "snapshot") {
         await this.persistVersionedPlayerSave(me);
       } else if (storedCounts === undefined) {
@@ -757,11 +764,7 @@ export class Room extends DurableObject<Env> {
             await this.explodeEndCrystal(target);
           }
           this.broadcastDimension({ t: "mobgone", id: mobId }, mobDimensionId(target));
-          // Award supported food loot only after death persistence to avoid duplicate rewards on retry.
           if (me.vitals.gameMode === "survival" || me.vitals.gameMode === "adventure") {
-            const loot = rollMobFoodLoot(target.type, Math.random, getItemEnchantment(meleeEnchants, heldItemId, "looting"), (target.burningUntil ?? 0) > Date.now());
-            const foodReward = applyMobFoodLoot(me.vitals.foodCounts, loot);
-            const previousFoodCounts = me.vitals.foodCounts;
             const previousExperience = me.vitals.experience;
             const experienceReward = rollMobExperience(target.type);
             let grantedExperience = experienceReward;
@@ -778,20 +781,22 @@ export class Room extends DurableObject<Env> {
               }
             }
             const nextExperience = addExperience(previousExperience ?? 0, grantedExperience);
-            if (foodReward.changed || nextExperience !== (previousExperience ?? 0)) {
-              if (foodReward.changed) me.vitals.foodCounts = foodReward.foodCounts;
+            if (nextExperience !== (previousExperience ?? 0)) {
               me.vitals.experience = nextExperience;
               try {
                 await this.persistVitals(me);
                 this.sendStats(me);
               } catch (error) {
-                me.vitals.foodCounts = previousFoodCounts;
                 me.vitals.experience = previousExperience;
                 throw error;
               }
             }
           }
-          if (me.vitals.gameMode === "survival" || me.vitals.gameMode === "adventure") await this.spawnMobMaterialDrops(target, me.dimensionId, getItemEnchantment(meleeEnchants, heldItemId, "looting"));
+          if (me.vitals.gameMode === "survival" || me.vitals.gameMode === "adventure") {
+            const lootingLevel = getItemEnchantment(meleeEnchants, heldItemId, "looting");
+            await this.spawnMobFoodDrops(target, me.dimensionId, lootingLevel);
+            await this.spawnMobMaterialDrops(target, me.dimensionId, lootingLevel);
+          }
         } else {
           const hitProfile = MOB_PROFILES[target.type] as { kind: string; neutral?: boolean } | undefined;
           // Neutral mobs (wolf, iron golem, zombified piglin...) retaliate instead of fleeing.
@@ -1380,9 +1385,30 @@ export class Room extends DurableObject<Env> {
         }
         await this.persistVitals(me); this.sendStats(me, !wasDead && me.vitals.dead ? "death" : undefined); return;
       }
-      case "eat": {const foodId=typeof msg.foodId==="string"?msg.foodId:"";const food=FOOD_DEFS[foodId];
-        if(!food||me.vitals.eatingFoodId||(me.vitals.foodCounts[foodId]??0)<=0||(!food.canEatWhenFull&&me.vitals.foodLevel>=20)){this.send(ws,{t:"error",message:"その食料は食べられません"});return;}
-        me.vitals.eatingFoodId=foodId;me.vitals.eatingTicksRemaining=food.eatTicks;await this.persistVitals(me);this.sendStats(me);return;
+      case "eat": {
+        const foodId = typeof msg.foodId === "string" ? msg.foodId : "";
+        const itemId = Number.isSafeInteger(msg.itemId) ? msg.itemId : 0;
+        const slotKey = typeof msg.slotKey === "string" ? msg.slotKey : "";
+        const food = FOOD_DEFS[foodId];
+        const heldFoodId = itemId > 0 && itemId < BLOCKS.length ? foodIdForItemKey(BLOCKS[itemId]?.key ?? "") : undefined;
+        const stack = /^hotbar:[0-8]$/.test(slotKey) ? me.stackData[slotKey] : null;
+        if (!food || heldFoodId !== foodId || me.vitals.dead
+          || (me.vitals.gameMode !== "survival" && me.vitals.gameMode !== "adventure")
+          || me.vitals.eatingFoodId || !stack || stack.itemId !== itemId || !Number.isSafeInteger(stack.count) || stack.count <= 0
+          || (me.counts[itemId] ?? 0) <= 0 || (!food.canEatWhenFull && me.vitals.foodLevel >= 20)) {
+          this.send(ws, { t: "error", message: "手に持っている食料は食べられません" }); return;
+        }
+        me.vitals.eatingFoodId = foodId;
+        me.vitals.eatingTicksRemaining = food.eatTicks;
+        me.eatingSlotKey = slotKey;
+        await this.persistVitals(me); this.sendStats(me); return;
+      }
+      case "eat-stop": {
+        if (!me.vitals.eatingFoodId && !me.eatingSlotKey) return;
+        me.vitals.eatingFoodId = undefined;
+        me.vitals.eatingTicksRemaining = 0;
+        me.eatingSlotKey = undefined;
+        await this.persistVitals(me); this.sendStats(me); return;
       }
       case "drop-item": {
         if (!this.take(me.setB, 30, 20)) return;
@@ -1662,9 +1688,42 @@ export class Room extends DurableObject<Env> {
     const online=this.ctx.getWebSockets().map(ws=>({ws,st:this.player(ws)})).filter(x=>x.st.joined&&!this.left.has(x.ws));
     await this.tickFurnaces(ticks, online);
     await this.tickFishing(now, online);
-    for(const {ws,st} of online){const prior=st.vitals.foodTickTimer;let event:"death"|"respawn"|undefined;let ate=false;
-      for(let i=0;i<ticks;i++){const result=tickVitals(st.vitals,this.difficulty);if(result.event)event=result.event;if(st.vitals.eatingFoodId){st.vitals.eatingTicksRemaining=Math.max(0,st.vitals.eatingTicksRemaining-1);if(st.vitals.eatingTicksRemaining===0){const id=st.vitals.eatingFoodId;st.vitals.eatingFoodId=undefined;ate=applyFood(st.vitals,id)||ate;}}}
-      const sync=!!event||ate||Math.floor(st.vitals.foodTickTimer/20)>Math.floor(prior/20);if(event==="death"){await this.applyVanishingCurseOnDeath(ws,st);await this.handleDeathDrops(ws,st);}else if(event==="respawn"){st.deathDropsHandled=false;}if(ticks>0){this.serializePlayer(ws,st);if(sync){await this.persistVitals(st);this.sendStats(st,event);}}
+    for (const { ws, st } of online) {
+      const prior = st.vitals.foodTickTimer;
+      let event: "death" | "respawn" | undefined;
+      let ate = false;
+      for (let i = 0; i < ticks; i++) {
+        const result = tickVitals(st.vitals, this.difficulty);
+        if (result.event) event = result.event;
+        if (st.vitals.eatingFoodId) {
+          st.vitals.eatingTicksRemaining = Math.max(0, st.vitals.eatingTicksRemaining - 1);
+          if (st.vitals.eatingTicksRemaining === 0) {
+            const foodId = st.vitals.eatingFoodId;
+            const slotKey = st.eatingSlotKey;
+            const itemKey = FOOD_ITEM_KEYS[foodId];
+            const itemId = itemKey ? MINECRAFT_ITEM_TO_RUNTIME_ID[`minecraft:${itemKey}`] : 0;
+            const stack = slotKey ? st.stackData[slotKey] : null;
+            st.vitals.eatingFoodId = undefined;
+            st.vitals.eatingTicksRemaining = 0;
+            st.eatingSlotKey = undefined;
+            if (itemId > 0 && slotKey && stack?.itemId === itemId && Number.isSafeInteger(stack.count) && stack.count > 0
+              && (st.counts[itemId] ?? 0) > 0 && applyFood(st.vitals, foodId, Math.random, false)) {
+              await this.consumeInventoryFoodItem(ws, st, slotKey, itemId);
+              ate = true;
+            }
+          }
+        }
+      }
+      if (event === "death") st.eatingSlotKey = undefined;
+      const sync = !!event || ate || Math.floor(st.vitals.foodTickTimer / 20) > Math.floor(prior / 20);
+      if (event === "death") {
+        await this.applyVanishingCurseOnDeath(ws, st);
+        await this.handleDeathDrops(ws, st);
+      } else if (event === "respawn") st.deathDropsHandled = false;
+      if (ticks > 0) {
+        this.serializePlayer(ws, st);
+        if (sync) { await this.persistVitals(st); this.sendStats(st, event); }
+      }
     }
     if (online.length && ticks > 0) {
       // Fixed 50ms mob steps (20 TPS). Keep catch-up bounded after a delayed DO alarm.
@@ -2055,6 +2114,16 @@ export class Room extends DurableObject<Env> {
     if(changed) await this.ctx.storage.put("frosted-blocks",[...this.frostedBlocks.values()]);
   }
 
+  private async spawnMobFoodDrops(mob: MobInfo, dimensionId: string, lootingLevel = 0) {
+    const rewards = rollMobFoodLoot(mob.type, Math.random, lootingLevel, (mob.burningUntil ?? 0) > Date.now());
+    for (const [foodId, count] of Object.entries(rewards)) {
+      const itemKey = FOOD_ITEM_KEYS[foodId];
+      const itemId = itemKey ? MINECRAFT_ITEM_TO_RUNTIME_ID[`minecraft:${itemKey}`] : 0;
+      if (!Number.isSafeInteger(itemId) || itemId <= 0 || itemId >= BLOCKS.length || !BLOCKS[itemId]) continue;
+      await this.spawnDrop(mob.x, mob.y, mob.z, itemId, dimensionId, count);
+    }
+  }
+
   /** Projectile movement, collision, damage and loyalty returns are server-authoritative. */
   private async spawnMobMaterialDrops(mob: MobInfo, dimensionId: string, lootingLevel = 0) {
     const rewards = rollMobMaterialLoot(mob.type, Math.random, lootingLevel);
@@ -2159,6 +2228,7 @@ export class Room extends DurableObject<Env> {
               if(mob.type==="ender_dragon" && ownerPlayer) await this.completeEnderDragonFight(mob,ownerPlayer.ws,ownerPlayer.st);
               if(mob.type==="end_crystal") await this.explodeEndCrystal(mob);
               if(ownerPlayer && (ownerPlayer.st.vitals.gameMode === "survival" || ownerPlayer.st.vitals.gameMode === "adventure")) {
+                await this.spawnMobFoodDrops(mob, projectile.dimensionId);
                 await this.spawnMobMaterialDrops(mob, projectile.dimensionId);
                 const xp = rollMobExperience(mob.type);
                 let remaining = await this.repairMendingFromExperience(ownerPlayer.ws, ownerPlayer.st, xp);
@@ -2303,6 +2373,72 @@ export class Room extends DurableObject<Env> {
       }
     }
     return spawned;
+  }
+
+  private async consumeInventoryFoodItem(ws: WebSocket, st: PlayerState, slotKey: string, itemId: number) {
+    if (!/^hotbar:[0-8]$/.test(slotKey) || !Number.isSafeInteger(itemId) || itemId <= 0 || itemId >= BLOCKS.length) return false;
+    const stack = st.stackData[slotKey];
+    if (!stack || stack.itemId !== itemId || !Number.isSafeInteger(stack.count) || stack.count <= 0 || (st.counts[itemId] ?? 0) <= 0) return false;
+    const nextStackData = { ...st.stackData };
+    if (stack.count > 1) nextStackData[slotKey] = { ...stack, count: stack.count - 1 };
+    else delete nextStackData[slotKey];
+    st.stackData = nextStackData;
+    st.counts[itemId] = Math.max(0, st.counts[itemId] - 1);
+    await this.persistInventory(ws, st);
+    this.sendInventory(ws, st);
+    await this.persistStackData(ws, st);
+    return true;
+  }
+
+  private migrateLegacyFoodInventory(st: PlayerState) {
+    let changed = false;
+    const legacy = st.vitals.foodCounts && typeof st.vitals.foodCounts === "object" ? st.vitals.foodCounts : {};
+    const slotKeys = [
+      ...Array.from({ length: 9 }, (_, index) => `hotbar:${index}`),
+      ...Array.from({ length: 27 }, (_, index) => `main:${index}`),
+    ];
+    const nextStackData = { ...st.stackData };
+    for (const [foodId, rawCount] of Object.entries(legacy)) {
+      const itemKey = FOOD_ITEM_KEYS[foodId];
+      const itemId = itemKey ? MINECRAFT_ITEM_TO_RUNTIME_ID[`minecraft:${itemKey}`] : 0;
+      let remaining = Number.isSafeInteger(rawCount) ? Math.max(0, Number(rawCount)) : 0;
+      if (!itemId || !INVENTORY_ITEMS.includes(itemId) || remaining <= 0) continue;
+
+      // Merge into existing food stacks first, then use empty hotbar and main slots.
+      for (const slotKey of slotKeys) {
+        const stack = nextStackData[slotKey];
+        if (stack?.itemId !== itemId || !Number.isSafeInteger(stack.count) || stack.count >= MAX_STACK) continue;
+        const moved = Math.min(remaining, MAX_STACK - stack.count);
+        nextStackData[slotKey] = { ...stack, count: stack.count + moved };
+        remaining -= moved;
+        if (remaining <= 0) break;
+      }
+      for (const slotKey of slotKeys) {
+        if (remaining <= 0) break;
+        if (nextStackData[slotKey]) continue;
+        const moved = Math.min(remaining, MAX_STACK);
+        nextStackData[slotKey] = { itemId, count: moved };
+        remaining -= moved;
+      }
+
+      const transferred = Math.max(0, Number(rawCount) - remaining);
+      if (transferred > 0) {
+        st.counts[itemId] = Math.min(MAX_STACK * slotKeys.length, (st.counts[itemId] ?? 0) + transferred);
+        changed = true;
+      }
+      if (remaining !== Number(rawCount)) {
+        st.vitals.foodCounts[foodId] = remaining;
+        changed = true;
+      }
+    }
+    if (changed) st.stackData = validateStackComponents(nextStackData, BLOCKS, st.counts);
+    if (st.vitals.eatingFoodId) {
+      st.vitals.eatingFoodId = undefined;
+      st.vitals.eatingTicksRemaining = 0;
+      st.eatingSlotKey = undefined;
+      changed = true;
+    }
+    return changed;
   }
 
   private async persistStackData(ws: WebSocket, st: PlayerState) {
@@ -2940,8 +3076,8 @@ export class Room extends DurableObject<Env> {
       if (!who || !Number.isInteger(count) || count < 1 || count > 64) { this.sys(ws, "使い方: /give <player|@a|@s> <itemId|foodId> <1..64>"); return; }
       const targets = this.commandTargets(who, ws, me); if (!targets.length) { this.sys(ws, "対象プレイヤーが見つかりません"); return; }
       const food = FOOD_DEFS[itemKey];
-      if (food) { for (const t of targets) { t.st.vitals.foodCounts[itemKey] = Math.min(999, (t.st.vitals.foodCounts[itemKey] ?? 0) + count); await this.persistVitals(t.st); this.sendStats(t.st); } this.sys(ws, `${food.name} を ${targets.length} 人に付与しました`); return; }
-      const normalizedItemKey = itemKey.startsWith("minecraft:") ? itemKey : `minecraft:${itemKey}`;
+      const resolvedItemKey = food ? FOOD_ITEM_KEYS[food.id] : itemKey;
+      const normalizedItemKey = resolvedItemKey.startsWith("minecraft:") ? resolvedItemKey : `minecraft:${resolvedItemKey}`;
       const registeredItemId = MINECRAFT_ITEM_TO_RUNTIME_ID[normalizedItemKey];
       const customItemKey = itemKey.startsWith("koruva:") ? itemKey : `koruva:${itemKey}`;
       const itemId = registeredItemId !== undefined && INVENTORY_ITEMS.includes(registeredItemId) ? registeredItemId : INVENTORY_ITEMS.find(id => {
@@ -2950,7 +3086,7 @@ export class Room extends DurableObject<Env> {
       });
       if (!itemId) { this.sys(ws, `アイテムが見つかりません: ${rawItem ?? ""}`); return; }
       for (const t of targets) { t.st.counts[itemId] = Math.min(MAX_STACK, (t.st.counts[itemId] ?? 0) + count); await this.persistInventory(t.ws, t.st); this.sendInventory(t.ws, t.st); }
-      this.sys(ws, `${BLOCKS[itemId].name} を ${targets.length} 人に付与しました`); return;
+      this.sys(ws, `${food?.name ?? BLOCKS[itemId].name} を ${targets.length} 人に付与しました`); return;
     }
     if (cmd === "tp") {
       const self: { ws: WebSocket; st: PlayerState }[] = [{ ws, st: me }];
@@ -3034,13 +3170,6 @@ export class Room extends DurableObject<Env> {
       if (!removed.length) { this.sys(ws, "使い方: /kill <mobId|@e>"); return; }
       for (const mobId of removed) { this.mobs.delete(mobId); this.broadcastDimension({t:"mobgone",id:mobId}, me.dimensionId); }
       await this.persistMobs(); this.sys(ws, `${removed.length}体を削除しました`); return;
-    }
-    if(cmd === "givefood") {
-      const [who,foodId,countRaw]=args; const food=FOOD_DEFS[foodId]; const count=Number(countRaw);
-      if(!food||!Number.isInteger(count)||count<1||count>64){this.sys(ws,"使い方: /givefood <player|@a|@s> <foodId> <1..64>");return;}
-      const targets=this.commandTargets(who,ws,me); if(!targets.length){this.sys(ws,"対象プレイヤーが見つかりません");return;}
-      for(const t of targets){t.st.vitals.foodCounts[foodId]=Math.min(999,(t.st.vitals.foodCounts[foodId]??0)+count);await this.persistVitals(t.st);this.sendStats(t.st);}
-      this.sys(ws,`${food.name} を ${targets.length} 人に付与しました`);return;
     }
     this.sys(ws,`不明なコマンドです: /${raw}`);
   }

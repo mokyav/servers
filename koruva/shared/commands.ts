@@ -2,7 +2,7 @@
 export const SELECTORS = ["@a", "@r", "@s", "@p"] as const;
 export const GAMERULES = ["keepInventory", "pvp"] as const;
 export type GameRuleName = (typeof GAMERULES)[number];
-export const COMMANDS = ["clear", "claer", "difficulty", "dimension", "effect", "gamemode", "give", "givefood", "kill", "summon", "tp"] as const;
+export const COMMANDS = ["clear", "claer", "difficulty", "dimension", "effect", "gamemode", "give", "kill", "summon", "tp"] as const;
 
 export interface SuggestContext {
   players: string[];
@@ -23,7 +23,7 @@ export interface Suggestion {
 const MODES = ["survival", "creative", "adventure", "spectator"];
 const DIFFICULTIES = ["easy", "normal", "hard"];
 
-type ArgKind = "target" | "targetClear" | "targetOrCoord" | "targetOrMob" | "item" | "food" | "effect" | "mob" | "coord" | string[] | null;
+type ArgKind = "target" | "targetClear" | "targetOrCoord" | "targetOrMob" | "item" | "food" | "itemOrFood" | "effect" | "mob" | "coord" | string[] | null;
 
 /** index = コマンド名の次を 0 とした引数の位置。prev = それより前の引数 */
 function argKind(cmd: string, index: number, prev: string[]): { kind: ArgKind; more: boolean } {
@@ -42,11 +42,7 @@ function argKind(cmd: string, index: number, prev: string[]): { kind: ArgKind; m
       return { kind: index === 0 ? "targetClear" : null, more: false };
     case "give":
       if (index === 0) return { kind: "target", more: true };
-      if (index === 1) return { kind: "item", more: true };
-      return { kind: null, more: false };
-    case "givefood":
-      if (index === 0) return { kind: "target", more: true };
-      if (index === 1) return { kind: "food", more: true };
+      if (index === 1) return { kind: "itemOrFood", more: true };
       return { kind: null, more: false };
     case "effect":
       if (index === 0) return { kind: ["give", "clear"], more: true };
@@ -72,6 +68,7 @@ function pool(kind: ArgKind, ctx: SuggestContext, index: number): string[] {
     case "targetOrMob": return [...SELECTORS, ...ctx.players, "@e"];
     case "item": return ctx.items;
     case "food": return ctx.foods;
+    case "itemOrFood": return [...new Set([...ctx.items, ...ctx.foods])];
     case "effect": return ctx.effects;
     case "mob": return ctx.mobs;
     case "coord": return ["~"];

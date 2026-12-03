@@ -167,9 +167,6 @@ label .hint { font-size: 11px; color: var(--muted); }
 .effect-empty{color:#aaa;font-size:13px}
 #inv-status{margin-top:12px;padding:10px;border:1px solid #555;background:#1119;max-height:32vh;overflow:auto}
 #inv-status h3{margin:5px 0 8px;font-size:14px}
-#food-items{display:flex;flex-wrap:wrap;gap:6px}
-.food-button{padding:5px 8px;color:#eee;background:#363636;border:1px solid #777;cursor:pointer}
-.food-button:disabled{opacity:.45;cursor:not-allowed}
 #visionfx{position:fixed;inset:0;pointer-events:none;z-index:3;transition:opacity .2s}
 #visionfx.blindness{background:radial-gradient(ellipse,transparent 8%,rgba(0,0,0,.96) 65%)}
 #visionfx.darkness{background:radial-gradient(ellipse,transparent 20%,rgba(0,0,0,.82) 78%)}
@@ -208,7 +205,6 @@ label .hint { font-size: 11px; color: var(--muted); }
   -webkit-overflow-scrolling: touch; background: rgba(0,0,0,.58); backdrop-filter: blur(2px);
 }
 #inventory-mobile-toolbar { display: flex; align-items: center; justify-content: flex-end; gap: 12px; width: min(100%, 1000px); min-height: 44px; }
-#inventory-mobile-toolbar strong { margin-right: auto; color: #fff; font-size: 14px; text-shadow: 0 1px 3px #000; }
 #inventory-close { min-width: 96px; min-height: 44px; padding: 8px 14px; border: 1px solid rgba(255,255,255,.42); border-radius: 10px; color: #fff; background: rgba(24,32,46,.94); touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
 #inventory-layout { display: flex; align-items: flex-start; justify-content: center; gap: 14px; max-width: 100%; }
 #survival-inventory { display: flex; flex-direction: column; align-items: center; gap: 6px; }
@@ -218,8 +214,7 @@ label .hint { font-size: 11px; color: var(--muted); }
   image-rendering: pixelated; color: #404040; font-family: Arial, sans-serif; text-shadow: 1px 1px #fff;
   transform-origin: center center;
 }
-#mc-inventory-title { position: absolute; left: 16px; top: 7px; font: 12px/14px Arial,sans-serif; color: #404040; }
-#inventory-player-preview { position: absolute; left: 100px; top: 19px; width: 96px; height: 168px; object-fit: contain; image-rendering: pixelated; }
+#inventory-player-preview { position: absolute; left: 68px; top: 30px; width: 64px; height: 112px; object-fit: contain; image-rendering: pixelated; }
 #player-armor-slots { position: absolute; left: 12px; top: 12px; display: flex; flex-direction: column; }
 #player-offhand-slot { position: absolute; left: 152px; top: 122px; }
 #player-main-inventory { position: absolute; left: 16px; top: 168px; display: grid; grid-template-columns: repeat(9,36px); grid-template-rows: repeat(3,36px); }
@@ -252,7 +247,6 @@ label .hint { font-size: 11px; color: var(--muted); }
 #inv-status h3 { margin: 0 0 6px; color: #fff; font-size: 13px; }
 #inventory-effects { display: flex; flex-direction: column; gap: 5px; margin-bottom: 12px; }
 #inventory-effects .effect-item { color: #fff; }
-#food-items { display: flex; flex-wrap: wrap; gap: 5px; }
 .inventory-controls { margin: 14px 0 0; color: #aeb7c6; font-size: 11px; line-height: 1.7; }
 #creative-inventory { width: min(720px,94vw); max-height: min(74vh,680px); overflow: hidden; display: flex; flex-direction: column; padding: 14px;
   color: #404040; background: #c6c6c6; border: 2px solid #373737; box-shadow: inset 2px 2px #fff,inset -2px -2px #555,0 18px 60px #0009; }

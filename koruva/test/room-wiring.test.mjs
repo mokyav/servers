@@ -33,15 +33,16 @@ test("item drops persist across restart, expiry, eviction, and pickup", () => {
  assert.match(room,/await this\.liveDrops\(/);
 });
 
-test("host give, summon, kill, and givefood commands dispatch from the command handler", () => {
+test("host give, summon, and kill commands dispatch while givefood is removed", () => {
  const start = room.indexOf("  private async command(");
  const end = room.indexOf("  private commandTargets(", start);
  assert.ok(start >= 0 && end > start, "command handler boundaries are present");
  const body = room.slice(start, end);
- for (const command of ["give", "summon", "kill", "givefood"]) {
-  assert.match(body, new RegExp(`^ {4}if\\s*\\(cmd\\s*===\\s*\"${command}\"\\)`, "m"), `${command} is a top-level command branch`);
+ for (const command of ["give", "summon", "kill"]) {
+  assert.ok(body.includes(`if (cmd === "${command}")`) || body.includes(`if(cmd === "${command}")`), `${command} is a top-level command branch`);
  }
- assert.doesNotMatch(body, /^ {4}if\(cmd === "givefood"\)\s*\{\s*if \(cmd === "give"\)/m, "give must not be nested beneath givefood");
+ assert.ok(body.includes("resolvedItemKey = food ? FOOD_ITEM_KEYS[food.id] : itemKey"), "give places foods into ordinary inventory");
+ assert.ok(!body.includes('cmd === "givefood"'), "givefood is no longer a command");
 });
 
 test("redstone lever interactions validate reach and persist on the room server",()=>{

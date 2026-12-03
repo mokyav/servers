@@ -160,10 +160,10 @@ export function applyDamage(v: PlayerVitals, raw: number, cause: DamageCause): n
   const old=v.health; v.health=Math.max(0,v.health-damage); if(v.health<=0){v.dead=true;v.respawnTicks=60;v.eatingFoodId=undefined;v.eatingTicksRemaining=0;clearEffect(v);v.absorptionAmount=0;}
   return old-v.health;
 }
-export function applyFood(v: PlayerVitals, foodId: string, random = Math.random): boolean {
-  const food=FOOD_DEFS[foodId]; if(!food||!isSurvival(v)||(v.foodCounts[foodId]??0)<=0) return false;
+export function applyFood(v: PlayerVitals, foodId: string, random = Math.random, consumeLegacyInventory = true): boolean {
+  const food=FOOD_DEFS[foodId]; if(!food||!isSurvival(v)||(consumeLegacyInventory&&(v.foodCounts[foodId]??0)<=0)) return false;
   if(v.foodLevel>=20&&!food.canEatWhenFull) return false;
-  v.foodCounts[foodId]--; v.foodLevel=Math.min(20,v.foodLevel+food.foodLevel);
+  if(consumeLegacyInventory) v.foodCounts[foodId]--; v.foodLevel=Math.min(20,v.foodLevel+food.foodLevel);
   v.foodSaturationLevel=Math.min(v.foodLevel,v.foodSaturationLevel+food.saturation);
   for(const e of food.effects??[]) if(random()<e.chance) addEffect(v,e.effectId,e.durationTicks,e.amplifier);
   return true;

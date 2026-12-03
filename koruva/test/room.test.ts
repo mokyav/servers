@@ -176,6 +176,34 @@ await hroom.webSocketMessage(host, JSON.stringify({ t: "chat", text: "/give @s d
 const swordId = MINECRAFT_ITEM_TO_RUNTIME_ID["minecraft:diamond_sword"];
 const swordInventory = host.inbox.filter((m: any) => m.t === "inventory").pop();
 ok(swordId > 0 && swordInventory?.counts?.[swordId] === 3, "非ブロックアイテムを /give で所持できる");
+
+// 食料は別枠カウンターではなく通常のアイテム所持数へ入り、右クリック長押しで消費する。
+const appleId = MINECRAFT_ITEM_TO_RUNTIME_ID["minecraft:apple"];
+await hroom.webSocketMessage(host, JSON.stringify({ t: "chat", text: "/give @s apple 3" }));
+const appleInventory = host.inbox.filter((m: any) => m.t === "inventory").pop();
+ok(appleId > 0 && appleInventory?.counts?.[appleId] === 3, "/give で食料を通常インベントリに付与できる");
+await hroom.webSocketMessage(host, JSON.stringify({
+  t: "stack-data", stackData: { "hotbar:0": { itemId: appleId, count: 3 } },
+}));
+const foodState = hroom.player(host);
+foodState.vitals.foodLevel = 10;
+foodState.vitals.foodSaturationLevel = 0;
+await hroom.webSocketMessage(host, JSON.stringify({ t: "eat", foodId: "apple", itemId: appleId, slotKey: "hotbar:0" }));
+ok(foodState.vitals.eatingFoodId === "apple" && foodState.vitals.eatingTicksRemaining === 32, "食料の長押し開始で32 tickの食事状態になる");
+await hroom.webSocketMessage(host, JSON.stringify({ t: "eat-stop" }));
+ok(foodState.vitals.eatingFoodId === undefined && foodState.counts[appleId] === 3, "右クリックを離すと消費前に食事をキャンセルする");
+await hroom.webSocketMessage(host, JSON.stringify({ t: "eat", foodId: "apple", itemId: appleId, slotKey: "hotbar:0" }));
+hroom.lastTickAt = Date.now() - 1600;
+await hroom.alarm();
+ok(foodState.vitals.foodLevel === 14 && foodState.counts[appleId] === 2, "1.6秒の長押し完了で満腹度を回復し食料1個を消費する");
+ok(foodState.stackData["hotbar:0"]?.count === 2, "食べたスロットのスタック数だけが減る");
+const migratedFood = { ...foodState.vitals.foodCounts };
+foodState.vitals.foodCounts.apple = 2;
+const beforeMigratedApples = foodState.counts[appleId];
+ok(hroom.migrateLegacyFoodInventory(foodState) && foodState.counts[appleId] === beforeMigratedApples + 2
+  && foodState.vitals.foodCounts.apple === 0, "旧食料インベントリの所持数を通常アイテムへ移行する");
+await hroom.webSocketMessage(host, JSON.stringify({ t: "chat", text: "/givefood @s apple 1" }));
+ok(host.inbox.some((m: any) => m.t === "chat" && m.text.includes("不明なコマンドです: /givefood")), "/givefood コマンドは廃止されている");
 await hroom.webSocketMessage(host, JSON.stringify({ t: "chat", text: "/give @s potion_swiftness 1" }));
 const swiftnessPotionId = POTION_VARIANT_ITEM_IDS.potion_swiftness;
 await hroom.webSocketMessage(host, JSON.stringify({ t: "use-item", itemId: swiftnessPotionId }));

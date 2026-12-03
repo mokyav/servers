@@ -1,4 +1,4 @@
-import { applyDamageWithInvulnerability, attackDelayTicks, isCriticalHit, meleeDamage, mobBaseHealth } from "../../shared/combat.js";
+import { applyDamageWithInvulnerability, attackDelayTicks, isCriticalHit, meleeDamage, meleeKnockbackStrength, mobBaseHealth } from "../../shared/combat.js";
 import { applyArmorReduction, normalizeArmorSlots, weaponStatsForItemId, weaponReachForItemId } from "../../shared/item-mechanics.js";
 import { normalizeStackComponents, validateStackComponents, setStackEnchantment, stackDataForSlot, withStackEnchantments, combineAnvilStacks, grindstoneStack } from "../../shared/stack-components.js";
 import { countEnchantingBookshelves, thornsRetaliation, windBurstImpulse, frostWalkerRadius, sweepingDamage, breachArmorMultiplier, bowShotProfile, crossbowShotProfile, tridentShotProfile } from "../../shared/enchantment-runtime.js";
@@ -802,15 +802,20 @@ export class Room extends DurableObject<Env> {
               ? { fleeYaw: Math.atan2(target.x - me.p[0], target.z - me.p[2]), fleeUntil: now + 4000 }
               : {};
           const knockback = getItemEnchantment(meleeEnchants, heldItemId, "knockback");
-          const distance = Math.hypot(dx, dz) || 1;
-          const push = knockback * 0.38;
-          const pushedX = target.x + (dx / distance) * push;
-          const pushedZ = target.z + (dz / distance) * push;
-          const canPush = !BLOCKS[this.blockAt(Math.floor(pushedX), Math.floor(target.y + 0.2), Math.floor(pushedZ), me.dimensionId)]?.solid;
+          // LivingEntity.hurtServer applies 0.4 base knockback even without the Knockback enchantment.
+          // Keep End Crystals and the Ender Dragon anchored; ordinary mobs receive base + enchantment push.
+          const push = target.type === "end_crystal" || target.type === "ender_dragon"
+            ? 0 : meleeKnockbackStrength(knockback);
+          const horizontalDistance = Math.hypot(dx, dz);
+          const directionX = horizontalDistance > 1e-6 ? dx / horizontalDistance : -Math.sin(me.r[0]);
+          const directionZ = horizontalDistance > 1e-6 ? dz / horizontalDistance : -Math.cos(me.r[0]);
+          const pushedX = target.x + directionX * push;
+          const pushedZ = target.z + directionZ * push;
+          const canPush = push > 0 && !BLOCKS[this.blockAt(Math.floor(pushedX), Math.floor(target.y + 0.2), Math.floor(pushedZ), me.dimensionId)]?.solid;
           const fireAspect = getItemEnchantment(meleeEnchants, heldItemId, "fire_aspect");
           const fireImmune = ["blaze", "ghast", "magma_cube", "strider", "wither", "ender_dragon", "zombified_piglin"].includes(target.type);
           const updated = { ...target, maxHealth, health, lastHurtAt: hurt.lastHurtAtMs, lastDamage: hurt.lastDamage,
-            ...(canPush && knockback > 0 ? { x: pushedX, z: pushedZ } : {}),
+            ...(canPush ? { x: pushedX, z: pushedZ } : {}),
             ...(fireAspect > 0 && !fireImmune ? { burningUntil: Math.max(target.burningUntil ?? 0, now + fireAspect * 4000) } : {}),
             ...fleeState };
           this.mobs.set(mobId, updated);

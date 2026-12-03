@@ -3,6 +3,15 @@ import { MOB_PROFILES } from "../../shared/mob-ai.js";
 import { MOB_RENDER_TEXTURES, MOB_RENDER_OVERLAYS, SKELETON_RIG_TYPES, HUMANOID_RIG_TYPES, VILLAGER_RIG_TYPES, PIGLIN_RIG_TYPES, MOB_MODEL_BASE_HEIGHTS, MOB_RIG_KEYS, MOB_RIG_SCALE, atlasBoxFaceRects, mapAtlasFaceUV, mapAtlasPlaneUV } from "../../shared/mob-render-assets.js";
 import { MOB_RIG_PARTS, EXTRA_RIG_TEXTURE_SIZES, EXTRA_RIG_BASE_HEIGHTS } from "../../shared/mob-rigs.js";
 import type { MobInfo, MobType } from "../../shared/entities";
+export const MOB_HURT_FLASH_DURATION_MS = 500;
+const MOB_HURT_FLASH_TINT = new THREE.Color(0xff5555);
+
+export function applyMobHurtTint(material: THREE.MeshBasicMaterial, baseColor: THREE.Color, hurt: boolean) {
+ material.color.copy(baseColor);
+ if (hurt) material.color.lerp(MOB_HURT_FLASH_TINT, 0.68);
+}
+
+type HurtMaterial = { material: THREE.MeshBasicMaterial; baseColor: THREE.Color };
 interface Part{layer?:string;size:[number,number,number];pos:[number,number,number];uv:[number,number];leg?:boolean;rotationX?:number;rotationY?:number;rotationZ?:number;mirrorX?:boolean;inflate?:number}
 type CoreMobType = "pig" | "cow" | "chicken" | "creeper" | "zombie" | "skeleton" | "villager" | "piglin";
 const DIMS:Record<CoreMobType,[number,number]>={pig:[64,64],cow:[64,64],chicken:[64,32],creeper:[64,32],zombie:[64,64],skeleton:[64,32],villager:[64,64],piglin:[64,64]};
@@ -131,7 +140,7 @@ function applyPlaneAtlasUV(g:THREE.BufferGeometry,rect:[number,number,number,num
 interface DragonRig { head:THREE.Group; jaw:THREE.Group; wings:THREE.Group[]; wingTips:THREE.Group[]; neck:THREE.Group[]; tail:THREE.Group[]; legs:THREE.Group[]; legBaseX:number[] }
 interface WitherRig { heads:THREE.Group[]; ribcage:THREE.Group; tail:THREE.Group }
 interface WardenRig { head:THREE.Group; tendrils:THREE.Group[]; arms:THREE.Mesh[]; legs:THREE.Mesh[]; ribs:THREE.Group[] }
-interface MobEntry { root:THREE.Group; info:MobInfo; legs:THREE.Mesh[]; wings?:THREE.Group[]; crystal?:THREE.Mesh; beam?:THREE.Mesh; dragon?:DragonRig; wither?:WitherRig; warden?:WardenRig }
+interface MobEntry { root:THREE.Group; info:MobInfo; legs:THREE.Mesh[]; hurtMaterials:HurtMaterial[]; hurtFlashUntil:number; wings?:THREE.Group[]; crystal?:THREE.Mesh; beam?:THREE.Mesh; dragon?:DragonRig; wither?:WitherRig; warden?:WardenRig }
 
 /** Dispose per-instance GPU resources while keeping cached materials shared by other mobs. */
 export function disposeMobResources(root: THREE.Object3D, sharedMaterials: ReadonlySet<THREE.Material>) {
@@ -183,7 +192,38 @@ export class MobModels {
   this.wardenMaterial=new THREE.MeshBasicMaterial({map:loadTexture("/assets/minecraft/textures/entity/warden/warden.png"),transparent:true,alphaTest:.04,side:THREE.DoubleSide});
   this.wardenGlowMaterial=new THREE.MeshBasicMaterial({map:loadTexture("/assets/minecraft/textures/entity/warden/warden_bioluminescent_layer.png"),transparent:true,alphaTest:.02,side:THREE.DoubleSide,depthWrite:false});
  }
- private materialFor(type:MobType,key:CoreMobType):THREE.MeshBasicMaterial {
+ private makeHurtMaterialsLocal(root:THREE.Object3D):HurtMaterial[] {
+   // Material color is mutable, so clone cached materials per entity rather than tinting all mobs of a type.
+   const sharedMaterials=new Set<THREE.Material>([
+    ...this.entityMaterials.values(),
+    this.dragonMat,this.dragonEyesMat,this.crystalMat,this.beamMat,
+    this.witherMaterial,this.wardenMaterial,this.wardenGlowMaterial,
+   ]);
+   const clones=new Map<THREE.Material,THREE.Material>();
+   const seen=new Set<THREE.MeshBasicMaterial>();
+   const hurtMaterials:HurtMaterial[]=[];
+   const localize=(source:THREE.Material):THREE.Material=>{
+    let material=source;
+    if(sharedMaterials.has(source)){
+     let clone=clones.get(source);
+     if(!clone){clone=source.clone();clones.set(source,clone);}
+     material=clone;
+    }
+    if(material instanceof THREE.MeshBasicMaterial&&!seen.has(material)){
+     seen.add(material);
+     hurtMaterials.push({material,baseColor:material.color.clone()});
+    }
+    return material;
+   };
+   root.traverse(object=>{
+    const mesh=object as THREE.Mesh;
+    if(!mesh.isMesh)return;
+    if(Array.isArray(mesh.material))mesh.material=mesh.material.map(localize);
+    else mesh.material=localize(mesh.material);
+   });
+   return hurtMaterials;
+  }
+  private materialFor(type:MobType,key:CoreMobType):THREE.MeshBasicMaterial {
   const resource=(MOB_RENDER_TEXTURES as Record<string,string>)[type];
   const path=resource?`/assets/minecraft/textures/entity/${resource}.png`:`/assets/mobs/${key}.png`;
   let material=this.entityMaterials.get(path);
@@ -264,7 +304,14 @@ export class MobModels {
   const mesh=new THREE.Mesh(geo,this.dragonMat);mesh.material.side=THREE.DoubleSide;parent.add(mesh);return mesh;
  }
  add(info:MobInfo){
-  const existing=this.entries.get(info.id);if(existing){existing.info={...info};return;}
+  const existing=this.entries.get(info.id);
+  if(existing){
+   const previousHurtAt=existing.info.lastHurtAt;
+   existing.info={...info};
+   if(typeof info.lastHurtAt==="number"&&Number.isFinite(info.lastHurtAt)&&info.lastHurtAt!==previousHurtAt)
+    existing.hurtFlashUntil=performance.now()+MOB_HURT_FLASH_DURATION_MS;
+   return;
+  }
   const key=info.type==="ender_dragon"||info.type==="end_crystal"?"cow":modelType(info.type),root=new THREE.Group(),legs:THREE.Mesh[]=[];
   let crystal:THREE.Mesh|undefined,beam:THREE.Mesh|undefined,dragon:DragonRig|undefined,wither:WitherRig|undefined,warden:WardenRig|undefined;
   if(info.type==="end_crystal"){
@@ -375,7 +422,11 @@ export class MobModels {
    else if(info.type==="warden")root.userData.yOffset=0;
   }
   root.position.x=info.x;root.position.z=info.z;root.position.y=info.y+(Number(root.userData.yOffset)||0);
-  root.userData.mobId=info.id;this.group.add(root);this.entries.set(info.id,{root,info:{...info},legs,crystal,beam,dragon,wither,warden,wings:dragon?.wings});
+  const hurtMaterials=this.makeHurtMaterialsLocal(root);
+  const hurtAge=typeof info.lastHurtAt==="number"?Date.now()-info.lastHurtAt:Infinity;
+  const initialHurtRemaining=hurtAge>=0&&hurtAge<MOB_HURT_FLASH_DURATION_MS?MOB_HURT_FLASH_DURATION_MS-hurtAge:0;
+  const hurtFlashUntil=initialHurtRemaining>0?performance.now()+initialHurtRemaining:0;
+  root.userData.mobId=info.id;this.group.add(root);this.entries.set(info.id,{root,info:{...info},legs,hurtMaterials,hurtFlashUntil,crystal,beam,dragon,wither,warden,wings:dragon?.wings});
  }
  remove(id:string){
   const e=this.entries.get(id);if(!e)return;
@@ -397,7 +448,10 @@ export class MobModels {
   }
  }
  update(t:number){
-  for(const e of this.entries.values()){
+   const now=performance.now();
+     for(const e of this.entries.values()){
+    const hurt=now<e.hurtFlashUntil;
+    for(const entry of e.hurtMaterials)applyMobHurtTint(entry.material,entry.baseColor,hurt);
    e.root.position.x+=(e.info.x-e.root.position.x)*.32;e.root.position.y+=(e.info.y+(Number(e.root.userData.yOffset)||0)-e.root.position.y)*.32;e.root.position.z+=(e.info.z-e.root.position.z)*.32;e.root.rotation.y=e.info.yaw;
    e.legs.forEach((m,i)=>m.rotation.x=Math.sin(t*2.2+(i%2)*Math.PI)*.08);
    if(e.dragon){e.dragon.wings.forEach((wing,i)=>{const flap=Math.sin(t*2.7+(i*Math.PI))*.48;wing.rotation.z=flap*(i===0?1:-1);wing.rotation.y=Math.sin(t*1.1)*.06*(i===0?1:-1);});e.dragon.wingTips.forEach((tip,i)=>{tip.rotation.z=Math.sin(t*2.7+i*Math.PI)*.32*(i===0?1:-1);});e.dragon.jaw.rotation.x=.04+Math.max(0,Math.sin(t*2.1))*.2;e.dragon.head.rotation.y=Math.sin(t*.7)*.12;e.dragon.neck.forEach((m,i)=>{m.rotation.x=Math.sin(t*.8-i*.18)*.035;});e.dragon.tail.forEach((m,i)=>{m.rotation.y=Math.sin(t*.9-i*.12)*.06;});e.dragon.legs.forEach((m,i)=>{m.rotation.x=e.dragon!.legBaseX[i]+Math.sin(t*1.8+(i%3)*Math.PI)*.035;});}

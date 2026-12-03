@@ -385,7 +385,7 @@ export class Room extends DurableObject<Env> {
       for (let i = 0; i + 1 < attachment.counts.length; i += 2) {
         const id = attachment.counts[i], count = attachment.counts[i + 1];
         if (typeof id !== "number" || !Number.isSafeInteger(id) || id <= 0 || id >= BLOCKS.length) continue;
-        if (typeof count !== "number" || !Number.isSafeInteger(count) || count <= 0 || count > MAX_STACK) continue;
+        if (typeof count !== "number" || !Number.isSafeInteger(count) || count <= 0 || count > maxInventoryCountForItemKey(BLOCKS[id]?.key ?? "")) continue;
         counts[id] = count;
       }
     }
@@ -2327,8 +2327,10 @@ export class Room extends DurableObject<Env> {
           st.counts[itemId] = Math.min(maxInventoryCountForItemKey(BLOCKS[itemId]?.key ?? ""), current + moved);
           changed = true;
         }
-        st.vitals.foodCounts[foodId] = count - moved;
-        if (count !== moved) changed = true;
+        if (moved > 0) {
+          st.vitals.foodCounts[foodId] = count - moved;
+          changed = true;
+        }
       } else if (count > 0) {
         st.vitals.foodCounts[foodId] = count;
       }

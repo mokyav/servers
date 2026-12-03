@@ -25,7 +25,7 @@ import { craftFromGrid, craftGridForRecipe, craftRecipeFitsGrid, createCraftReci
 import { addEffect, addExhaustion, applyDamage, applyFood, canAdventureEdit, clearEffect, createVitals, EFFECT_DEFS, normalizeVitals, tickVitals, type DamageCause, type Difficulty, type PlayerVitals } from "../../shared/vitals";
 import { FOOD_DEFS } from "../../shared/food";
 import { MOB_TYPES, type MobInfo, type MobType, type ProjectileInfo } from "../../shared/entities";
-import { createMob, hasClearLine, MOB_PROFILES, stepMobAI } from "../../shared/mob-ai.js";
+import { createMob, hasClearLine, MOB_PROFILES, stepMobAI, MOB_TICK_INTERVAL_MS, MOB_TICK_SECONDS, mobIsPushable, mobCollisionOverlaps, entityPushImpulse } from "../../shared/mob-ai.js";
 import { applyMobFoodLoot, rollMobFoodLoot, rollMobMaterialLoot } from "../../shared/mob-loot.js";
 import { addExperience, rollMobExperience, getExperienceProgress, experienceThreshold, experienceDropOnDeath, takeExperienceFromDrop } from "../../shared/experience.js";
 import { NATURAL_MOB_DIMENSIONS, NATURAL_MOB_MAX_PER_DIMENSION, chooseNaturalMobType, daylightAtTime, findNaturalSpawnSpot, findNaturalSpawnGroup, naturalMobSpawnGroupSize, isNaturalMobSpawnDue, shouldDespawnNaturalMob } from "../../shared/natural-spawning.js";
@@ -215,7 +215,6 @@ export class Room extends DurableObject<Env> {
   private lastProjectilePersistAt = Date.now();
   private lastTickAt = Date.now();
   private repeaterDelays = new Map<string, ReturnType<typeof createRepeaterDelayController>>();
-  private mobTickAccumulator = 0;
   private lastNaturalMobSpawnAt = Date.now();
   private lastMobPersistAt = Date.now();
   /** Procedurally generated base chunks shared by block lookups and mob collision. */
@@ -1635,16 +1634,18 @@ export class Room extends DurableObject<Env> {
   private async armGameClock() {
     const storage = this.ctx.storage as any;
     if (!storage || typeof storage.setAlarm !== "function") return;
-    // Logical game time still advances in 50ms ticks; alarm callbacks process elapsed ticks in batches.
-    // A 100ms alarm cadence halves DO wakeups without skipping redstone, vitals, or mob ticks.
-    try { await storage.setAlarm(Date.now() + 100); } catch { /* unsupported in test stubs */ }
+    // Target the same 50ms clock as Java's 20 TPS, keeping absolute tick boundaries to limit drift.
+    const now = Date.now();
+    if (now - this.lastTickAt > 250) this.lastTickAt = now;
+    const nextTickAt = this.lastTickAt + MOB_TICK_INTERVAL_MS;
+    try { await storage.setAlarm(Math.max(now + 1, nextTickAt)); } catch { /* unsupported in test stubs */ }
   }
 
   async alarm() {
     const alarmStartedAt = Date.now();
     const now = alarmStartedAt;
-    const ticks = Math.max(1, Math.min(1200, Math.floor(Math.max(50, now - this.lastTickAt) / 50)));
-    this.lastTickAt = now;
+    const ticks = Math.min(1200, Math.floor(Math.max(0, now - this.lastTickAt) / MOB_TICK_INTERVAL_MS));
+    if (ticks > 0) this.lastTickAt += ticks * MOB_TICK_INTERVAL_MS;
     for (let i = 0; i < ticks && this.hasPendingRepeaterTicks(); i++) {
       for (const [dimensionId, delay] of this.repeaterDelays) {
         if (delay.size === 0) continue;
@@ -1665,9 +1666,13 @@ export class Room extends DurableObject<Env> {
       for(let i=0;i<ticks;i++){const result=tickVitals(st.vitals,this.difficulty);if(result.event)event=result.event;if(st.vitals.eatingFoodId){st.vitals.eatingTicksRemaining=Math.max(0,st.vitals.eatingTicksRemaining-1);if(st.vitals.eatingTicksRemaining===0){const id=st.vitals.eatingFoodId;st.vitals.eatingFoodId=undefined;ate=applyFood(st.vitals,id)||ate;}}}
       const sync=!!event||ate||Math.floor(st.vitals.foodTickTimer/20)>Math.floor(prior/20);if(event==="death"){await this.applyVanishingCurseOnDeath(ws,st);await this.handleDeathDrops(ws,st);}else if(event==="respawn"){st.deathDropsHandled=false;}if(ticks>0){this.serializePlayer(ws,st);if(sync){await this.persistVitals(st);this.sendStats(st,event);}}
     }
-    if (online.length) {
-      this.mobTickAccumulator = Math.min(4, this.mobTickAccumulator + ticks);
-      if (this.mobTickAccumulator >= 4) { this.mobTickAccumulator = 0; await this.tickMobs(0.2, now, online); }
+    if (online.length && ticks > 0) {
+      // Fixed 50ms mob steps (20 TPS). Keep catch-up bounded after a delayed DO alarm.
+      const mobTicks = Math.min(ticks, 4);
+      const firstMobTickAt = this.lastTickAt - mobTicks * MOB_TICK_INTERVAL_MS;
+      for (let i = 0; i < mobTicks; i++) {
+        await this.tickMobs(MOB_TICK_SECONDS, firstMobTickAt + (i + 1) * MOB_TICK_INTERVAL_MS, online);
+      }
     }
     if (online.length || this.hasPendingRepeaterTicks() || this.frostedBlocks.size) await this.armGameClock();
     const elapsedMs = Date.now() - alarmStartedAt;
@@ -1766,7 +1771,80 @@ export class Room extends DurableObject<Env> {
         this.broadcastDimension({ t: "projectile", projectile }, dimensionId);
       }
     }
-    for (const [dimensionId, mobs] of updates) this.broadcastDimension({ t: "mobbatch", mobs }, dimensionId);
+    // Java 26.3 LivingEntity.pushEntities() uses Entity.push(Entity) for intersecting
+    // pushable bounding boxes. Apply the same symmetric horizontal impulse here.
+    const mobUpdatesById = new Map<string, MobInfo>();
+    for (const group of updates.values()) for (const mob of group) mobUpdatesById.set(mob.id, mob);
+
+    const collisionMobs = new Map<string, MobInfo>();
+    for (const mob of this.mobs.values()) {
+      if (!mobIsPushable(mob.type)) continue;
+      const dimensionId = mobDimensionId(mob);
+      const awakeNearby = online.some(({ st }) => st.dimensionId === dimensionId
+        && !st.vitals.dead && st.vitals.gameMode !== "creative" && st.vitals.gameMode !== "spectator"
+        && (st.p[0] - mob.x) ** 2 + (st.p[2] - mob.z) ** 2 <= 96 ** 2);
+      if (awakeNearby) collisionMobs.set(mob.id, mob);
+    }
+
+    const pushMob = (mob: MobInfo, impulse: { x:number; z:number }) => {
+      if (Math.abs(impulse.x) < 1e-9 && Math.abs(impulse.z) < 1e-9) return;
+      // Java's impulse is in blocks/tick; store it as blocks/second until the next mob step.
+      const pushVx = Math.max(-3, Math.min(3, (mob.pushVx ?? 0) + impulse.x * 20));
+      const pushVz = Math.max(-3, Math.min(3, (mob.pushVz ?? 0) + impulse.z * 20));
+      if (pushVx === (mob.pushVx ?? 0) && pushVz === (mob.pushVz ?? 0)) return;
+      const updated = { ...mob, pushVx, pushVz };
+      this.mobs.set(mob.id, updated);
+      collisionMobs.set(mob.id, updated);
+      mobUpdatesById.set(mob.id, updated);
+    };
+
+    // Visit each mob pair once, and give both entities opposite impulses.
+    const collisionIds = [...collisionMobs.keys()];
+    for (let i = 0; i < collisionIds.length; i++) {
+      let a = collisionMobs.get(collisionIds[i]);
+      if (!a) continue;
+      for (let j = i + 1; j < collisionIds.length; j++) {
+        const b = collisionMobs.get(collisionIds[j]);
+        if (!b || mobDimensionId(a) !== mobDimensionId(b) || !mobCollisionOverlaps(a, b)) continue;
+        const impulse = entityPushImpulse(a, b);
+        pushMob(a, impulse);
+        pushMob(b, { x: -impulse.x, z: -impulse.z });
+        a = collisionMobs.get(a.id) ?? a;
+      }
+    }
+
+    // Mobs also push players. Aggregate all contact impulses into one packet per player.
+    for (const { ws, st } of online) {
+      if (st.vitals.dead || st.vitals.gameMode === "spectator") continue;
+      const playerBox = { type: "player" as const, x: st.p[0], y: st.p[1], z: st.p[2] };
+      let pushX = 0, pushZ = 0;
+      for (const id of collisionIds) {
+        const mob = collisionMobs.get(id);
+        if (!mob || mobDimensionId(mob) !== st.dimensionId || !mobCollisionOverlaps(mob, playerBox)) continue;
+        const mobImpulse = entityPushImpulse(mob, playerBox);
+        pushMob(mob, mobImpulse);
+        const playerImpulse = entityPushImpulse(playerBox, mob);
+        pushX += playerImpulse.x * 20;
+        pushZ += playerImpulse.z * 20;
+      }
+      if (Math.abs(pushX) > 1e-6 || Math.abs(pushZ) > 1e-6) {
+        this.send(ws, {
+          t: "impulse",
+          vx: Math.max(-3, Math.min(3, pushX)),
+          vy: 0,
+          vz: Math.max(-3, Math.min(3, pushZ)),
+        });
+      }
+    }
+
+    const finalUpdates = new Map<string, MobInfo[]>();
+    for (const mob of mobUpdatesById.values()) {
+      const dimensionId = mobDimensionId(mob);
+      const group = finalUpdates.get(dimensionId) ?? [];
+      group.push(mob);
+      finalUpdates.set(dimensionId, group);
+    }
+    for (const [dimensionId, mobs] of finalUpdates) this.broadcastDimension({ t: "mobbatch", mobs }, dimensionId);
     for (const attack of attacks) {
       const target = online.find((x) => x.st.id === attack.targetId && x.st.dimensionId === attack.dimensionId);
       if (!target || target.st.vitals.dead || now - target.st.lastDamageAt < 500) continue;

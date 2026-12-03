@@ -65,7 +65,7 @@ test("surface spot selection enforces distance, valid player, floor, and headroo
 
 test("worker runs Mob ticks in empty rooms and persists/broadcasts natural spawns", async () => {
   const room = await readFile(new URL("../src/worker/room.ts", import.meta.url), "utf8");
-  assert.match(room, /if \(online\.length\) \{/);
+  assert.match(room, /if \(online\.length && ticks > 0\) \{/);
   assert.match(room, /trySpawnNaturalMob\(now, online\)/);
   assert.match(room, /for \(const dimensionId of NATURAL_MOB_DIMENSIONS\)/);
   assert.match(room, /dimensionBiomeAt\(seed, Math.floor\(spot.x\), Math.floor\(spot.z\), dimensionId\)/);

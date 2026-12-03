@@ -4,7 +4,21 @@ import { MOB_RENDER_TEXTURES, MOB_RENDER_TEXTURE_SIZES, MOB_RENDER_HEIGHTS, MOB_
 import { MOB_RIG_PARTS, EXTRA_RIG_TEXTURE_SIZES, EXTRA_RIG_BASE_HEIGHTS } from "../../shared/mob-rigs.js";
 import type { MobInfo, MobType } from "../../shared/entities";
 export const MOB_HURT_FLASH_DURATION_MS = 500;
+export const MOB_INTERPOLATION_DELAY_MS = 50;
 const MOB_HURT_FLASH_TINT = new THREE.Color(0xff5555);
+
+export type MobPose = { x:number; y:number; z:number; yaw:number; at:number };
+export function interpolateMobPose(from:MobPose,to:MobPose,renderAt:number):Omit<MobPose,"at"> {
+ const span=to.at-from.at;
+ const alpha=span>0?Math.max(0,Math.min(1,(renderAt-from.at)/span)):1;
+ const yawDelta=Math.atan2(Math.sin(to.yaw-from.yaw),Math.cos(to.yaw-from.yaw));
+ return{
+  x:from.x+(to.x-from.x)*alpha,
+  y:from.y+(to.y-from.y)*alpha,
+  z:from.z+(to.z-from.z)*alpha,
+  yaw:Math.atan2(Math.sin(from.yaw+yawDelta*alpha),Math.cos(from.yaw+yawDelta*alpha)),
+ };
+}
 
 export function applyMobHurtTint(material: THREE.MeshBasicMaterial, baseColor: THREE.Color, hurt: boolean) {
  material.color.copy(baseColor);
@@ -192,7 +206,7 @@ function applyPlaneAtlasUV(g:THREE.BufferGeometry,rect:[number,number,number,num
 interface DragonRig { head:THREE.Group; jaw:THREE.Group; wings:THREE.Group[]; wingTips:THREE.Group[]; neck:THREE.Group[]; tail:THREE.Group[]; legs:THREE.Group[]; legBaseX:number[] }
 interface WitherRig { heads:THREE.Group[]; ribcage:THREE.Group; tail:THREE.Group }
 interface WardenRig { head:THREE.Group; tendrils:THREE.Group[]; arms:THREE.Mesh[]; legs:THREE.Group[]; ribs:THREE.Group[] }
-interface MobEntry { root:THREE.Group; info:MobInfo; legs:THREE.Object3D[]; legBaseRotations:number[]; lastFramePosition:[number,number,number]; lastUpdateAt:number; walkPhase:number; walkAmount:number; hurtMaterials:HurtMaterial[]; hurtFlashUntil:number; wings?:THREE.Group[]; crystal?:THREE.Mesh; beam?:THREE.Mesh; dragon?:DragonRig; wither?:WitherRig; warden?:WardenRig }
+interface MobEntry { root:THREE.Group; info:MobInfo; previousPose:MobPose; currentPose:MobPose; legs:THREE.Object3D[]; legBaseRotations:number[]; lastFramePosition:[number,number,number]; lastUpdateAt:number; walkPhase:number; walkAmount:number; hurtMaterials:HurtMaterial[]; hurtFlashUntil:number; wings?:THREE.Group[]; crystal?:THREE.Mesh; beam?:THREE.Mesh; dragon?:DragonRig; wither?:WitherRig; warden?:WardenRig }
 
 /** Dispose per-instance GPU resources while keeping cached materials shared by other mobs. */
 export function disposeMobResources(root: THREE.Object3D, sharedMaterials: ReadonlySet<THREE.Material>) {
@@ -360,6 +374,13 @@ export class MobModels {
   const existing=this.entries.get(info.id);
   if(existing){
    const previousHurtAt=existing.info.lastHurtAt;
+   const receivedAt=performance.now();
+   const nextPose:MobPose={x:info.x,y:info.y,z:info.z,yaw:info.yaw,at:receivedAt};
+   const distance=Math.hypot(nextPose.x-existing.currentPose.x,nextPose.y-existing.currentPose.y,nextPose.z-existing.currentPose.z);
+   // Keep two consecutive snapshots; reset after a teleport or long network gap.
+   existing.previousPose=receivedAt-existing.currentPose.at>1000||distance>16
+    ?nextPose:existing.currentPose;
+   existing.currentPose=nextPose;
    existing.info={...info};
    if(typeof info.lastHurtAt==="number"&&Number.isFinite(info.lastHurtAt)&&info.lastHurtAt!==previousHurtAt)
     existing.hurtFlashUntil=performance.now()+MOB_HURT_FLASH_DURATION_MS;
@@ -493,7 +514,8 @@ export class MobModels {
   const hurtAge=typeof info.lastHurtAt==="number"?Date.now()-info.lastHurtAt:Infinity;
   const initialHurtRemaining=hurtAge>=0&&hurtAge<MOB_HURT_FLASH_DURATION_MS?MOB_HURT_FLASH_DURATION_MS-hurtAge:0;
   const hurtFlashUntil=initialHurtRemaining>0?performance.now()+initialHurtRemaining:0;
-  root.userData.mobId=info.id;this.group.add(root);this.entries.set(info.id,{root,info:{...info},legs,legBaseRotations,lastFramePosition:[root.position.x,root.position.y,root.position.z],lastUpdateAt:performance.now(),walkPhase:0,walkAmount:0,hurtMaterials,hurtFlashUntil,crystal,beam,dragon,wither,warden,wings:dragon?.wings});
+  const initialPose:MobPose={x:info.x,y:info.y,z:info.z,yaw:info.yaw,at:performance.now()};
+  root.userData.mobId=info.id;this.group.add(root);this.entries.set(info.id,{root,info:{...info},previousPose:initialPose,currentPose:initialPose,legs,legBaseRotations,lastFramePosition:[root.position.x,root.position.y,root.position.z],lastUpdateAt:performance.now(),walkPhase:0,walkAmount:0,hurtMaterials,hurtFlashUntil,crystal,beam,dragon,wither,warden,wings:dragon?.wings});
  }
  remove(id:string){
   const e=this.entries.get(id);if(!e)return;
@@ -520,7 +542,9 @@ export class MobModels {
    const hurt=now<e.hurtFlashUntil;
    for(const entry of e.hurtMaterials)applyMobHurtTint(entry.material,entry.baseColor,hurt);
    const frameSeconds=Math.max(.001,Math.min(.1,(now-e.lastUpdateAt)/1000));e.lastUpdateAt=now;
-   e.root.position.x+=(e.info.x-e.root.position.x)*.32;e.root.position.y+=(e.info.y+(Number(e.root.userData.yOffset)||0)-e.root.position.y)*.32;e.root.position.z+=(e.info.z-e.root.position.z)*.32;e.root.rotation.y=e.info.yaw;
+   const pose=interpolateMobPose(e.previousPose,e.currentPose,now-MOB_INTERPOLATION_DELAY_MS);
+   e.root.position.set(pose.x,pose.y+(Number(e.root.userData.yOffset)||0),pose.z);
+   e.root.rotation.y=pose.yaw;
    const movedX=e.root.position.x-e.lastFramePosition[0],movedZ=e.root.position.z-e.lastFramePosition[2];
    const movedDistance=Math.hypot(movedX,movedZ);e.lastFramePosition=[e.root.position.x,e.root.position.y,e.root.position.z];
    const movementSpeed=movedDistance/frameSeconds,targetWalkAmount=Math.max(0,Math.min(1,movementSpeed/1.8));

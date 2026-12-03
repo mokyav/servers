@@ -9,7 +9,7 @@ import { resolveBlockTextureResource } from "../shared/legacy-texture-aliases.js
 import { canToggleFlight, isSpectatorFlightLocked } from "../shared/flight-mode.js";
 import { itemDropTexturePath } from "../shared/drop-item-texture.js";
 import { blockMaterial, blockSoundFallback } from "../src/client/sound";
-import { applyMobHurtTint, MOB_HURT_FLASH_DURATION_MS, disposeMobResources } from "../src/client/mobs";
+import { applyMobHurtTint, MOB_HURT_FLASH_DURATION_MS, MOB_INTERPOLATION_DELAY_MS, interpolateMobPose, disposeMobResources } from "../src/client/mobs";
 import * as THREE from "three";
 import { CHUNK_SIZE, CHUNK_VOLUME, WORLD_HEIGHT } from "../shared/constants";
 import { buildChunkMesh } from "../src/client/mesher";
@@ -27,6 +27,17 @@ test("mob hurt feedback applies a red tint and restores the original material co
   applyMobHurtTint(material, baseColor, false);
   assert.ok(material.color.equals(baseColor), "material tint must reset after the flash");
   material.dispose();
+});
+
+test("mob snapshots interpolate between 20 TPS updates with shortest-path yaw", () => {
+  assert.equal(MOB_INTERPOLATION_DELAY_MS, 50);
+  const from = { x: 0, y: 10, z: 0, yaw: Math.PI - 0.1, at: 100 };
+  const to = { x: 2, y: 12, z: 4, yaw: -Math.PI + 0.1, at: 200 };
+  const middle = interpolateMobPose(from, to, 150);
+  assert.deepEqual([middle.x, middle.y, middle.z], [1, 11, 2]);
+  assert.ok(Math.abs(Math.abs(middle.yaw) - Math.PI) < 1e-9);
+  assert.deepEqual(interpolateMobPose(from, to, 50), { x: 0, y: 10, z: 0, yaw: from.yaw });
+  assert.deepEqual(interpolateMobPose(from, to, 250), { x: 2, y: 12, z: 4, yaw: to.yaw });
 });
 
 test("creative catalogue and player inventory never overlap", () => {

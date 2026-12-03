@@ -41,9 +41,10 @@ test("room synchronization timeout measures inactivity rather than total world t
   assert.ok(main.includes("syncWait.reject?.(new Error(reason));"));
 });
 
-test("durable-object game ticks are batched and expose slow alarm diagnostics", () => {
-  assert.ok(room.includes("await storage.setAlarm(Date.now() + 100)"));
-  assert.ok(room.includes("const ticks = Math.max(1, Math.min(1200"));
+test("durable-object game clock targets 20 TPS and bounds delayed mob catch-up", () => {
+  assert.ok(room.includes("storage.setAlarm(Math.max(now + 1, nextTickAt))"));
+  assert.ok(room.includes("MOB_TICK_INTERVAL_MS"));
+  assert.ok(room.includes("const mobTicks = Math.min(ticks, 4)"));
   assert.ok(room.includes('console.warn("[Koruva DO] slow room alarm"'));
   assert.ok(room.includes("elapsedMs,"));
   assert.ok(room.includes("cachedMobChunks: this.mobChunkCache.size"));

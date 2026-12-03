@@ -1,4 +1,4 @@
-import test from "node:test";import assert from "node:assert/strict";import{createMob,MOB_PROFILES,stepMobAI}from"../shared/mob-ai.js";
+import test from "node:test";import assert from "node:assert/strict";import{createMob,MOB_PROFILES,stepMobAI,mobIsPushable,mobCollisionOverlaps,entityPushImpulse,MOB_TICK_INTERVAL_MS,MOB_TICK_SECONDS}from"../shared/mob-ai.js";
 const ground=(x,y,z)=>y<10;const player=(id,x,y=10,z=0,gameMode="survival")=>({id,p:[x,y,z],gameMode});
 test("data-driven defaults and unknown type rejection",()=>{assert.equal(createMob("pig","p",1,10,2).health,MOB_PROFILES.pig.maxHealth);assert.throws(()=>createMob("dragon","x",0,1,0),/unknown mob/);});
 test("zombie targets nearest survival player, moves, then attacks with cooldown",()=>{const m=createMob("zombie","z",0,10,0),ps=[player("far",9),player("near",4)];const chase=stepMobAI(m,ps,.2,1000,ground);assert.equal(chase.mob.targetId,"near");assert.equal(chase.mob.state,"chase");assert.ok(chase.mob.x>0);const hit=stepMobAI({...chase.mob,x:0,z:0},[player("near",1)],.2,2000,ground);assert.equal(hit.attacks[0]?.targetId,"near");assert.equal(stepMobAI(hit.mob,[player("near",1)],.2,2500,ground).attacks.length,0);});
@@ -73,4 +73,40 @@ test("wandering mobs turn away from a wall instead of pushing into it", () => {
   const r = stepMobAI(pig, [], .2, 1000, wall);
   assert.notEqual(r.mob.wanderYaw, pig.wanderYaw);
   assert.ok(r.mob.nextThinkAt <= 1400);
+});
+
+test("mob AI runs at 20 ticks per second",()=>{
+ assert.equal(MOB_TICK_INTERVAL_MS,50);
+ assert.equal(MOB_TICK_SECONDS,.05);
+});
+test("mob and player AABBs only collide when horizontal and vertical bounds overlap",()=>{
+ const pig=createMob("pig","pig-collision",0,10,0);
+ assert.equal(mobCollisionOverlaps(pig,{type:"player",x:.7,y:10,z:0}),true);
+ assert.equal(mobCollisionOverlaps(pig,{type:"player",x:1.1,y:10,z:0}),false);
+ assert.equal(mobCollisionOverlaps(pig,{type:"player",x:0,y:12,z:0}),false);
+});
+test("Java Entity.push impulse sends an entity away from the other entity",()=>{
+ const impulse=entityPushImpulse({x:0,z:0},{x:1,z:0});
+ assert.ok(impulse.x<0&&Math.abs(impulse.z)<1e-9);
+ assert.ok(Math.abs(impulse.x+.05)<1e-9);
+ assert.deepEqual(entityPushImpulse({x:0,z:0},{x:0,z:0}),{x:0,z:0});
+});
+test("living mobs can be pushed but end crystals cannot",()=>{
+ assert.equal(mobIsPushable("zombie"),true);
+ assert.equal(mobIsPushable("ender_dragon"),true);
+ assert.equal(mobIsPushable("end_crystal"),false);
+});
+test("stored push momentum moves a mob and decays with vanilla-like drag",()=>{
+ const pig={...createMob("pig","push-pig",0,10,0),state:"idle",nextThinkAt:999999,pushVx:1,pushVz:0};
+ const result=stepMobAI(pig,[],.05,1000,ground);
+ assert.ok(result.mob.x>0&&result.mob.x<.06);
+ assert.ok(result.mob.pushVx>0&&result.mob.pushVx<1);
+ assert.equal(result.changed,true);
+});
+test("mob push momentum cannot move through a solid wall",()=>{
+ const wall=(x,y,z)=>y<10||x>=1;
+ const pig={...createMob("pig","push-wall",.98,10,0),state:"idle",nextThinkAt:999999,pushVx:3,pushVz:0};
+ const result=stepMobAI(pig,[],.05,1000,wall);
+ assert.equal(result.mob.x,.98);
+ assert.equal(result.mob.pushVx,0);
 });

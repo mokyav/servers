@@ -91,11 +91,52 @@ const MOB_PROFILE_TABLE={
 const END_CRYSTAL_PROFILE=Object.freeze({maxHealth:5,speed:0,kind:"passive",height:2.2,visual:"cow"});
 Object.defineProperty(MOB_PROFILE_TABLE,"end_crystal",{value:END_CRYSTAL_PROFILE,enumerable:false});
 export const MOB_PROFILES=Object.freeze(MOB_PROFILE_TABLE);
+export const MOB_TICK_INTERVAL_MS=50;
+export const MOB_TICK_SECONDS=MOB_TICK_INTERVAL_MS/1000;
+
+// Collision widths match the Java 26.3 dimensions for common mobs.
+const MOB_COLLISION_WIDTHS=Object.freeze({
+ allay:.35,armadillo:.7,axolotl:.75,bat:.5,bee:.7,camel:1.7,camel_husk:1.7,cat:.6,
+ cave_spider:.7,chicken:.4,cow:.9,creeper:.6,dolphin:.9,donkey:1.4,drowned:.6,
+ ender_dragon:16,enderman:.6,endermite:.4,evoker:.6,fox:.6,frog:.5,ghast:4,glow_squid:.8,
+ goat:.9,guardian:.85,happy_ghast:4,hoglin:1.4,horse:1.396,husk:.6,iron_golem:1.4,
+ llama:.9,magma_cube:.52,mooshroom:.9,mule:1.4,nautilus:1.2,ocelot:.6,panda:1.3,
+ parrot:.5,phantom:.9,pig:.9,piglin:.6,piglin_brute:.6,pillager:.6,polar_bear:1.3,
+ pufferfish:.7,rabbit:.4,ravager:1.95,sheep:.9,shulker:1,silverfish:.4,skeleton:.6,
+ skeleton_horse:1.396,slime:.52,sniffer:1.9,snow_golem:.7,spider:1.4,squid:.8,
+ stray:.6,strider:.9,sulfur_cube:.52,tadpole:.4,trader_llama:.9,tropical_fish:.5,
+ turtle:1.2,vex:.4,villager:.6,vindicator:.6,wandering_trader:.6,warden:.9,witch:.6,
+ wither:.9,wither_skeleton:.7,wolf:.6,zoglin:1.396,zombie:.6,zombie_horse:1.396,
+ zombie_nautilus:1.2,zombie_villager:.6,zombified_piglin:.6,
+});
+function collisionDimensions(entity){
+ if(entity?.type==="player")return{width:.6,height:1.8};
+ const profile=entity?.type==="end_crystal"?END_CRYSTAL_PROFILE:MOB_PROFILES[entity?.type];
+ return{width:MOB_COLLISION_WIDTHS[entity?.type]??.6,height:profile?.height??1.8};
+}
+export function mobIsPushable(type){return type!=="end_crystal"&&!!MOB_PROFILES[type];}
+export function mobCollisionOverlaps(a,b){
+ if(!a||!b||![a.x,a.y,a.z,b.x,b.y,b.z].every(Number.isFinite))return false;
+ const da=collisionDimensions(a),db=collisionDimensions(b),halfWidth=(da.width+db.width)/2;
+ return Math.abs(a.x-b.x)<halfWidth&&Math.abs(a.z-b.z)<halfWidth
+  &&a.y<b.y+db.height&&b.y<a.y+da.height;
+}
+/** Horizontal impulse from Java 26.3 Entity.push(Entity), in blocks per tick. */
+export function entityPushImpulse(entity,other){
+ if(!entity||!other||![entity.x,entity.z,other.x,other.z].every(Number.isFinite))return{x:0,z:0};
+ let dx=other.x-entity.x,dz=other.z-entity.z;
+ const maxAbs=Math.max(Math.abs(dx),Math.abs(dz));
+ if(maxAbs<.01)return{x:0,z:0};
+ const root=Math.sqrt(maxAbs);
+ dx/=root;dz/=root;
+ const scale=Math.min(1,1/root)*.05;
+ return{x:-dx*scale,z:-dz*scale};
+}
 const CHASE_SPEED=2.4;
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),finite=(v,d=0)=>Number.isFinite(v)?v:d;
 function hash(s){let h=2166136261;for(let i=0;i<s.length;i++){h^=s.charCodeAt(i);h=Math.imul(h,16777619);}return h>>>0;}
 function dist2(m,p){const x=p.p[0]-m.x,z=p.p[2]-m.z;return x*x+z*z;}
-export function createMob(type,id,x,y,z,yaw=0){const d=type==="end_crystal"?END_CRYSTAL_PROFILE:MOB_PROFILES[type];if(!d)throw new TypeError("unknown mob type");return{id:String(id).slice(0,64),type,x:finite(x),y:finite(y,1),z:finite(z),yaw:finite(yaw),health:d.maxHealth,maxHealth:d.maxHealth,state:"idle",attackAt:0,wanderYaw:finite(yaw),nextThinkAt:0,fuse:0};}
+export function createMob(type,id,x,y,z,yaw=0){const d=type==="end_crystal"?END_CRYSTAL_PROFILE:MOB_PROFILES[type];if(!d)throw new TypeError("unknown mob type");return{id:String(id).slice(0,64),type,x:finite(x),y:finite(y,1),z:finite(z),yaw:finite(yaw),health:d.maxHealth,maxHealth:d.maxHealth,state:"idle",attackAt:0,wanderYaw:finite(yaw),nextThinkAt:0,fuse:0,pushVx:0,pushVz:0};}
 function validPlayers(ps){return ps.filter(p=>p&&typeof p.id==="string"&&Array.isArray(p.p)&&p.p.length>=3&&p.p.every(Number.isFinite)&&!p.dead&&p.gameMode!=="creative"&&p.gameMode!=="spectator");}
 const solid=(fn,x,y,z)=>typeof fn==="function"&&!!fn(Math.floor(x),Math.floor(y),Math.floor(z));
 function canOccupy(fn,x,y,z,h){return!solid(fn,x,y+.05,z)&&!solid(fn,x,y+Math.max(.2,h-.15),z);}
@@ -123,8 +164,8 @@ function hasLineOfSight(m, target, mobHeight, solidAt) {
 }
 /** Server-authoritative coarse AI; caller applies emitted damage and persists state. */
 export function stepMobAI(input,players,dtSeconds,nowMs,solidAt=()=>false){const d=input?.type==="end_crystal"?END_CRYSTAL_PROFILE:MOB_PROFILES[input?.type];if(!d)return{mob:input,attacks:[],projectiles:[],remove:false,changed:false};
- const m={...input,x:finite(input.x),y:finite(input.y,1),z:finite(input.z),yaw:finite(input.yaw),health:clamp(finite(input.health,d.maxHealth),0,d.maxHealth),maxHealth:d.maxHealth,state:input.state||"idle",attackAt:finite(input.attackAt),wanderYaw:finite(input.wanderYaw,input.yaw||0),nextThinkAt:finite(input.nextThinkAt),fuse:clamp(finite(input.fuse),0,1.5)};
- const before=[m.angryUntil,m.x,m.y,m.z,m.yaw,m.state,m.attackAt,m.wanderYaw,m.nextThinkAt,m.fuse,m.targetId,m.dragonPhase,m.dragonOrbit],dt=clamp(finite(dtSeconds),0,.25),now=finite(nowMs),actors=validPlayers(Array.isArray(players)?players:[]),attacks=[],projectiles=[];let remove=false;
+ const m={...input,x:finite(input.x),y:finite(input.y,1),z:finite(input.z),yaw:finite(input.yaw),health:clamp(finite(input.health,d.maxHealth),0,d.maxHealth),maxHealth:d.maxHealth,state:input.state||"idle",attackAt:finite(input.attackAt),wanderYaw:finite(input.wanderYaw,input.yaw||0),nextThinkAt:finite(input.nextThinkAt),fuse:clamp(finite(input.fuse),0,1.5),pushVx:clamp(finite(input.pushVx),-3,3),pushVz:clamp(finite(input.pushVz),-3,3)};
+ const before=[m.angryUntil,m.x,m.y,m.z,m.yaw,m.state,m.attackAt,m.wanderYaw,m.nextThinkAt,m.fuse,m.targetId,m.dragonPhase,m.dragonOrbit,m.pushVx,m.pushVz],dt=clamp(finite(dtSeconds),0,.25),now=finite(nowMs),actors=validPlayers(Array.isArray(players)?players:[]),attacks=[],projectiles=[];let remove=false;
  let target=null;
  if(d.neutral){if(finite(m.angryUntil)>now){const t=actors.find(p=>p.id===m.angryTargetId);if(t&&dist2(m,t)<=32*32)target=t;}if(!target&&m.angryUntil){m.angryUntil=0;delete m.angryTargetId;}}
  else if(d.kind!=="passive")target=nearest(m,actors,m.type==="ender_dragon"?128:24);
@@ -180,4 +221,21 @@ export function stepMobAI(input,players,dtSeconds,nowMs,solidAt=()=>false){const
   }}}
   else if(dist<=d.attackRange&&visible){m.state="fuse";if(m.fuse<=0)m.fuse=1.5;else m.fuse=Math.max(0,m.fuse-dt);if(m.fuse===0){for(const p of actors){const r=Math.hypot(p.p[0]-m.x,p.p[2]-m.z);if(r<4.5&&hasLineOfSight(m,p,d.height,solidAt))attacks.push({targetId:p.id,damage:Math.max(0,Math.ceil(d.damage*(1-r/4.5))),kind:"explosion"});}remove=true;}}
   else{m.state="chase";m.fuse=0;move(m,yaw,d.speed*CHASE_SPEED*dt,d.height,solidAt);}}
- if(m.type!=="ender_dragon") settle(m,dt,solidAt);const after=[m.angryUntil,m.x,m.y,m.z,m.yaw,m.state,m.attackAt,m.wanderYaw,m.nextThinkAt,m.fuse,m.targetId,m.dragonPhase,m.dragonOrbit];return{mob:m,attacks,projectiles,remove,changed:before.some((v,i)=>v!==after[i])};}
+ // Apply collision momentum separately from steering; block collisions still constrain it.
+ // Entity.push stores a per-tick impulse, converted here to blocks/second.
+ const pushDx=m.pushVx*dt,pushDz=m.pushVz*dt;
+ if(Math.abs(pushDx)>1e-7){
+  if(canOccupy(solidAt,m.x+pushDx,m.y,m.z,d.height))m.x+=pushDx;
+  else m.pushVx=0;
+ }
+ if(Math.abs(pushDz)>1e-7){
+  if(canOccupy(solidAt,m.x,m.y,m.z+pushDz,d.height))m.z+=pushDz;
+  else m.pushVz=0;
+ }
+ const drag=Math.pow(.91,dt*20);
+ m.pushVx*=drag;m.pushVz*=drag;
+ if(Math.abs(m.pushVx)<.02)m.pushVx=0;
+ if(Math.abs(m.pushVz)<.02)m.pushVz=0;
+ if(m.type!=="ender_dragon") settle(m,dt,solidAt);
+ const after=[m.angryUntil,m.x,m.y,m.z,m.yaw,m.state,m.attackAt,m.wanderYaw,m.nextThinkAt,m.fuse,m.targetId,m.dragonPhase,m.dragonOrbit,m.pushVx,m.pushVz];
+ return{mob:m,attacks,projectiles,remove,changed:before.some((v,i)=>v!==after[i])};}

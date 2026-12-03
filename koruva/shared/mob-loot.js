@@ -16,7 +16,7 @@ const MOB_TYPES = [
   "zombie_horse", "zombie_nautilus", "zombie_villager", "zombified_piglin",
 ];
 
-/** Food rewards are kept in the server-authoritative food inventory. */
+/** Food rewards use the same item entities and inventory slots as all other drops. */
 const FOOD_TABLE = {
   chicken: [{ foodId: "raw_chicken", cookedFoodId: "cooked_chicken", min: 1, max: 2 }],
   cod: [{ foodId: "raw_cod", cookedFoodId: "cooked_cod", min: 1, max: 1 }],
@@ -178,23 +178,6 @@ export function rollMobFoodLoot(type, random = Math.random, lootingLevel = 0, bu
     if (count > 0) { const foodId = burning && entry.cookedFoodId ? entry.cookedFoodId : entry.foodId; result[foodId] = (result[foodId] ?? 0) + count; }
   }
   return result;
-}
-
-/** Merge food rewards into the existing food inventory without accepting arbitrary keys. */
-const LOOT_FOOD_IDS = new Set(Object.values(MOB_FOOD_LOOT).flat().flatMap(entry => [entry.foodId, entry.cookedFoodId].filter(Boolean)));
-export function applyMobFoodLoot(foodCounts, loot, maxCount = 999) {
-  const source = foodCounts && typeof foodCounts === "object" && !Array.isArray(foodCounts) ? foodCounts : {};
-  const next = { ...source };
-  const cap = Number.isSafeInteger(maxCount) ? Math.max(0, maxCount) : 999;
-  let changed = false;
-  if (!loot || typeof loot !== "object" || Array.isArray(loot)) return { foodCounts: next, changed };
-  for (const [foodId, rawCount] of Object.entries(loot)) {
-    if (!LOOT_FOOD_IDS.has(foodId) || !Number.isSafeInteger(rawCount) || rawCount <= 0) continue;
-    const before = Number.isSafeInteger(next[foodId]) && next[foodId] >= 0 ? next[foodId] : 0;
-    const after = Math.min(cap, before + rawCount);
-    if (after !== before) { next[foodId] = after; changed = true; }
-  }
-  return { foodCounts: next, changed };
 }
 
 /** Roll real item-entity rewards. Chance is applied before the count roll. */

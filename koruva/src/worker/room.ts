@@ -1314,7 +1314,11 @@ export class Room extends DurableObject<Env> {
           const toolEnchantments = withStackEnchantments(me.itemEnchantments, me.stackData, brokenToolSlotKey, brokenToolItemId);
           const armorEnchantments = { ...toolEnchantments };
           for (let slot = 0; slot < me.armorSlots.length; slot++) Object.assign(armorEnchantments, withStackEnchantments(me.itemEnchantments, me.stackData, `armor:${slot}`, me.armorSlots[slot]));
-          const requiredMs = miningTimeSeconds(brokenBlockId, B, me.vitals.activeEffects, brokenToolItemId, BLOCKS, armorEnchantments, me.armorSlots, me.swimming) * 1000;
+          const eyeBlock = this.blockAt(Math.floor(me.p[0]), Math.floor(me.p[1] + 1.62), Math.floor(me.p[2]), me.dimensionId);
+          const eyeInWater = String(BLOCKS[eyeBlock]?.key ?? "").endsWith("water");
+          const supportBlock = this.blockAt(Math.floor(me.p[0]), Math.floor(me.p[1] - 0.05), Math.floor(me.p[2]), me.dimensionId);
+          const onGround = supportBlock > 0 && !!BLOCKS[supportBlock]?.solid;
+          const requiredMs = miningTimeSeconds(brokenBlockId, B, me.vitals.activeEffects, brokenToolItemId, BLOCKS, armorEnchantments, me.armorSlots, eyeInWater, onGround) * 1000;
           if (me.digTarget !== target || me.digStartedAt === undefined || !Number.isFinite(requiredMs) || Date.now() - me.digStartedAt < requiredMs) { this.send(ws, { t: "reject", x, y, z }); return; }
           me.digTarget = undefined; me.digToolItemId = undefined; me.digToolSlotKey = undefined; me.digStartedAt = undefined;
           if (gm === "survival") {

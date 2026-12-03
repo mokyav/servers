@@ -20,3 +20,26 @@ test("wool stair crafting consumes six wool blocks and grants four stairs",()=>{
  const made=craftFromGrid(counts,r.id,craftGridForRecipe(r),recipes);assert.equal(made.ok,true);assert.equal(made.counts[input],0);assert.equal(made.counts[output],4);
 });
 test("poplar slab and straw bed recipes are included from the attached data",()=>{assert.ok(byId.has("minecraft:poplar_slab"));assert.ok(byId.has("minecraft:straw_bed"));});
+
+test("26.3 stick recipe crafts four sticks and consumes two planks",()=>{
+ const r=byId.get("minecraft:stick");assert.ok(r);
+ const plank=MINECRAFT_ITEM_TO_RUNTIME_ID["minecraft:oak_planks"],stick=MINECRAFT_ITEM_TO_RUNTIME_ID["minecraft:stick"];
+ const counts=Array(MINECRAFT_ITEM_RUNTIME_ID_END+1).fill(0);counts[plank]=2;
+ const grid=craftGridForRecipe(r,{counts});
+ const made=craftFromGrid(counts,r.id,grid,recipes);
+ assert.equal(made.ok,true);assert.equal(made.counts[plank],0);assert.equal(made.counts[stick],4);
+});
+test("all wooden, stone, copper, iron, golden and diamond tool recipes are registered",()=>{
+ for(const material of ["wooden","stone","copper","iron","golden","diamond"])
+  for(const kind of ["pickaxe","axe","shovel","hoe"])
+   assert.ok(byId.has("minecraft:"+material+"_"+kind),material+" "+kind);
+});
+test("a copper pickaxe recipe consumes the correct ingredients and produces one tool",()=>{
+ const r=byId.get("minecraft:copper_pickaxe");assert.ok(r);
+ const head=r.keyedChoices.X[0],sticks=r.keyedChoices["#"][0];
+ const counts=Array(MINECRAFT_ITEM_RUNTIME_ID_END+1).fill(0);
+ counts[head]=3;counts[sticks]=2;
+ const grid=craftGridForRecipe(r,{counts});
+ const made=craftFromGrid(counts,r.id,grid,recipes);
+ assert.equal(made.ok,true);assert.equal(made.counts[head],0);assert.equal(made.counts[sticks],0);assert.equal(made.counts[r.output.itemId],1);
+});

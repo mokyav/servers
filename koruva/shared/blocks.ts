@@ -1,4 +1,5 @@
 import { MINECRAFT_BLOCK_IDS } from "./minecraft-block-catalog.js";
+import { minecraft26BlockHarvestMetadata } from "./minecraft-26.3-block-harvest.js";
 import { MINECRAFT_BLOCK_TEXTURE_MAP } from "./minecraft-block-texture-map.js";
 import { MINECRAFT_BLOCK_RUNTIME_ID_END, MINECRAFT_BLOCK_STATE_RUNTIME_ID_END, MINECRAFT_BLOCK_RUNTIME_ID_START, MINECRAFT_BLOCK_TO_RUNTIME_ID, MINECRAFT_BLOCK_STATE_BY_RUNTIME_ID, minecraftBlockVariantId } from "./minecraft-block-runtime.js";
 import { MINECRAFT_ITEM_IDS } from "./minecraft-item-catalog.js";
@@ -27,6 +28,12 @@ export interface BlockDef {
   placeable: boolean;
   /** ブロックではなく、インベントリ専用のアイテム定義 */
   itemOnly?: boolean;
+  /** Minecraft Java 26.3 採掘物性・適正ツールタグ */
+  hardness: number;
+  requiresCorrectToolForDrops: boolean;
+  mineableBy: ("axe" | "pickaxe" | "shovel" | "hoe" | "shears" | "sword")[];
+  minimumToolTier: number;
+  shearsSpeed: number;
   /** アイテム専用の公式アイコンテクスチャ */
   iconTexture?: string;
   /** stairs: north/east/south/west = 0/1/2/3 */
@@ -60,8 +67,10 @@ function def(
   top: string, side = top, bottom = top,
   o: Partial<Pick<BlockDef, "solid" | "render" | "cullSame" | "emissive" | "shape" | "itemId" | "facing" | "placeable" | "itemOnly" | "iconTexture" | "state">> = {},
 ): BlockDef {
+  const harvest = o.itemOnly ? { hardness: 0, requiresCorrectToolForDrops: false, mineableBy: [], minimumToolTier: 0, shearsSpeed: 1 } : minecraft26BlockHarvestMetadata(key);
   return {
     id, key, name,
+    ...harvest,
     solid: o.solid ?? true,
     render: o.render ?? "opaque",
     cullSame: o.cullSame ?? true,

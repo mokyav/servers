@@ -58,32 +58,53 @@ export function applyArmorReduction(damage, armorSlots, blocks, itemEnchantments
 }
 
 export function toolKindForItemId(itemId, blocks) {
-  const id = String(blocks[itemId]?.key || "").replace(/^minecraft:/, "");
-  if (/(?:^|_)(?:wooden|stone|iron|golden|diamond|netherite)_pickaxe$/.test(id)) return "pickaxe";
-  if (/(?:^|_)(?:wooden|stone|iron|golden|diamond|netherite)_axe$/.test(id)) return "axe";
-  if (/(?:^|_)(?:wooden|stone|iron|golden|diamond|netherite)_shovel$/.test(id)) return "shovel";
-  if (/(?:^|_)(?:wooden|stone|iron|golden|diamond|netherite)_hoe$/.test(id)) return "hoe";
+  const id = String(blocks?.[itemId]?.key || "").replace(/^minecraft:/, "").replace(/_(north|east|south|west|upper|lower|top|bottom|left|right|open|closed|straight|inner_left|inner_right|outer_left|outer_right|connections_[0-9]+)$/, "");
+  if (/(?:^|_)(?:wooden|stone|copper|iron|golden|diamond|netherite)_pickaxe$/.test(id)) return "pickaxe";
+  if (/(?:^|_)(?:wooden|stone|copper|iron|golden|diamond|netherite)_axe$/.test(id)) return "axe";
+  if (/(?:^|_)(?:wooden|stone|copper|iron|golden|diamond|netherite)_shovel$/.test(id)) return "shovel";
+  if (/(?:^|_)(?:wooden|stone|copper|iron|golden|diamond|netherite)_hoe$/.test(id)) return "hoe";
+  if (id === "shears") return "shears";
+  if (id.endsWith("_sword")) return "sword";
   return "hand";
 }
 
 function toolTier(itemId, blocks) {
-  const id = String(blocks[itemId]?.key || "").replace(/^minecraft:/, "");
-  return id.startsWith("netherite_") ? 9 : id.startsWith("diamond_") ? 8 : id.startsWith("iron_") ? 6 : id.startsWith("golden_") ? 12 : id.startsWith("stone_") ? 4 : id.startsWith("wooden_") ? 2 : 1;
+  const id = String(blocks?.[itemId]?.key || "").replace(/^minecraft:/, "");
+  if (id.startsWith("netherite_")) return 9;
+  if (id.startsWith("diamond_")) return 8;
+  if (id.startsWith("iron_")) return 6;
+  if (id.startsWith("golden_")) return 12;
+  if (id.startsWith("copper_")) return 6;
+  if (id.startsWith("stone_")) return 4;
+  if (id.startsWith("wooden_")) return 2;
+  return 1;
 }
 
+/** Java 26.3 Tool component: mineable tag + material speed + efficiency bonus. */
 export function miningSpeedMultiplier(blockId, toolItemId, blocks, itemEnchantments = {}) {
-  const block = String(blocks[blockId]?.key || "").replace(/^minecraft:/, "");
+  const block = blocks?.[blockId];
   const kind = toolKindForItemId(toolItemId, blocks);
   if (kind === "hand") return 1;
-  const matches = kind === "pickaxe"
-    ? /(?:stone|ore|metal|copper|anvil|obsidian|deepslate|netherrack|blackstone|end_stone|bricks|terracotta|concrete)/.test(block)
-    : kind === "axe" ? /(?:log|wood|planks|stem|hyphae|chest|barrel|pumpkin|melon|bookshelf)/.test(block)
-      : kind === "shovel" ? /(?:dirt|grass_block|sand|gravel|snow|clay|mud|soul_sand|soul_soil|powder_snow)/.test(block)
-        : /(?:leaves|hay|target|wet_sponge)/.test(block);
-  if (!matches) return 1;
-  const tier = toolTier(toolItemId, blocks);
+  let baseSpeed = 1;
+  if (Array.isArray(block?.mineableBy)) {
+    if (!block.mineableBy.includes(kind)) return 1;
+    if (kind === "shears") baseSpeed = Number(block.shearsSpeed) > 1 ? Number(block.shearsSpeed) : 1;
+    else if (kind === "sword") baseSpeed = 1.5;
+    else baseSpeed = toolTier(toolItemId, blocks);
+  } else {
+    const key = String(block?.key || "").replace(/^minecraft:/, "");
+    const matches = kind === "pickaxe"
+      ? /(?:stone|ore|metal|copper|anvil|obsidian|deepslate|netherrack|blackstone|end_stone|bricks|terracotta|concrete)/.test(key)
+      : kind === "axe" ? /(?:log|wood|planks|stem|hyphae|chest|barrel|pumpkin|melon|bookshelf)/.test(key)
+        : kind === "shovel" ? /(?:dirt|grass_block|sand|gravel|snow|clay|mud|soul_sand|soul_soil|powder_snow)/.test(key)
+          : kind === "hoe" ? /(?:leaves|hay|target|wet_sponge)/.test(key)
+            : kind === "shears" ? /(?:leaves|wool|cobweb|vine|grass)/.test(key)
+              : kind === "sword" ? key === "cobweb" : false;
+    if (!matches) return 1;
+    baseSpeed = toolTier(toolItemId, blocks);
+  }
   const efficiency = getItemEnchantment(itemEnchantments, toolItemId, "efficiency");
-  return tier + (efficiency > 0 ? efficiency * efficiency + 1 : 0);
+  return baseSpeed > 1 && efficiency > 0 ? baseSpeed + efficiency * efficiency + 1 : baseSpeed;
 }
 
 export function weaponReachForItemId(itemId, blocks) {

@@ -9,11 +9,25 @@ import { resolveBlockTextureResource } from "../shared/legacy-texture-aliases.js
 import { canToggleFlight, isSpectatorFlightLocked } from "../shared/flight-mode.js";
 import { itemDropTexturePath } from "../shared/drop-item-texture.js";
 import { blockMaterial, blockSoundFallback } from "../src/client/sound";
-import { disposeMobResources } from "../src/client/mobs";
+import { applyMobHurtTint, MOB_HURT_FLASH_DURATION_MS, disposeMobResources } from "../src/client/mobs";
 import * as THREE from "three";
 import { CHUNK_SIZE, CHUNK_VOLUME, WORLD_HEIGHT } from "../shared/constants";
 import { buildChunkMesh } from "../src/client/mesher";
 import type { Chunk } from "../src/client/world";
+
+test("mob hurt feedback applies a red tint and restores the original material color", () => {
+  assert.equal(MOB_HURT_FLASH_DURATION_MS, 500);
+  const material = new THREE.MeshBasicMaterial({ color: 0xffffff });
+  const baseColor = material.color.clone();
+
+  applyMobHurtTint(material, baseColor, true);
+  assert.ok(material.color.r > material.color.g, "hurt material must be visibly red-tinted");
+  assert.ok(material.color.r > material.color.b, "hurt material must be visibly red-tinted");
+
+  applyMobHurtTint(material, baseColor, false);
+  assert.ok(material.color.equals(baseColor), "material tint must reset after the flash");
+  material.dispose();
+});
 
 test("creative catalogue and player inventory never overlap", () => {
   assert.deepEqual(inventoryPanelVisibility("creative"), {

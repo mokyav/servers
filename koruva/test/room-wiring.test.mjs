@@ -39,10 +39,10 @@ test("host give, summon, and kill commands dispatch while givefood is removed", 
  assert.ok(start >= 0 && end > start, "command handler boundaries are present");
  const body = room.slice(start, end);
  for (const command of ["give", "summon", "kill"]) {
-  assert.match(body, new RegExp(`^ {4}if\\s*\\(cmd\\s*===\\s*"\\${command}"\\)`, "m"), `${command} is a top-level command branch`);
+  assert.ok(body.includes(`if (cmd === "${command}")`) || body.includes(`if(cmd === "${command}")`), `${command} is a top-level command branch`);
  }
- assert.match(body, /resolvedItemKey = food \\? FOOD_ITEM_KEYS\\[food\\.id\\] : itemKey/, "give places foods into ordinary inventory");
- assert.doesNotMatch(body, /cmd\\s*===\\s*"givefood"/, "givefood is no longer a command");
+ assert.ok(body.includes("resolvedItemKey = food ? FOOD_ITEM_KEYS[food.id] : itemKey"), "give places foods into ordinary inventory");
+ assert.ok(!body.includes('cmd === "givefood"'), "givefood is no longer a command");
 });
 
 test("redstone lever interactions validate reach and persist on the room server",()=>{

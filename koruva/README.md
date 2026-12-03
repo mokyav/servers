@@ -160,3 +160,7 @@ The project includes an asset bundle derived from the provided `client.zip` and 
 ## Minecraft Java 26.3 world expansion
 
 The 26.3 data import and scope/compatibility notes are documented in [`KORUVA_26.3_EXPANSION_NOTES.md`](./KORUVA_26.3_EXPANSION_NOTES.md).  updated
+
+## Minecraft 26.3 mining / crafting preview
+
+The 26.3 mining reference data is generated from the supplied client ZIP's block hardness and block tag data. The preview checks the correct tool class and tier, mining speed, underwater/airborne penalties, and the stick/tool crafting alternatives. Use the survival room mode to exercise block breaking and resource drops.

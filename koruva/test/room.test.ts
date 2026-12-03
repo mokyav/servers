@@ -81,8 +81,10 @@ ok(
   a.attachmentError === null && a.maxAttachmentBytes < 16_384 &&
   a.att?.countsEncoding === "sparse-v1" &&
   appleIndex >= 0 && sparseFoodCounts[appleIndex + 1] === 3 &&
-  breadIndex >= 0 && sparseFoodCounts[breadIndex + 1] === 2,
-  "WebSocket attachment は初期食料を通常アイテムの疎配列として16KiB未満に保存",
+  breadIndex >= 0 && sparseFoodCounts[breadIndex + 1] === 2 &&
+  a.att?.stackData?.["hotbar:0"]?.itemId === appleItemId && a.att?.stackData?.["hotbar:0"]?.count === 3 &&
+  a.att?.stackData?.["hotbar:1"]?.itemId === breadItemId && a.att?.stackData?.["hotbar:1"]?.count === 2,
+  "WebSocket attachment は初期食料をホットバーの通常スタックとして16KiB未満に保存",
 );
 const aliceBeforeRestore = room.player(a);
 aliceBeforeRestore.counts[B.STONE] = 2;

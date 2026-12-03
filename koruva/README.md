@@ -177,3 +177,5 @@ The 26.3 mining reference data is generated from the supplied client ZIP's block
 - Recipe numeric IDs from the original 26.3 export are remapped to the current runtime item-ID range at load time; stick and wooden-tool recipes should be tested using the current inventory IDs.
 
 - The survival room drop smoke test now supplies a valid wooden pickaxe, matching the Java 26.3 correct-tool requirement for cobblestone.
+
+- The second survival break in the late-join/drop-sync test also supplies the same valid wooden pickaxe.

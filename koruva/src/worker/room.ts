@@ -760,7 +760,7 @@ export class Room extends DurableObject<Env> {
           this.broadcastDimension({ t: "mobgone", id: mobId }, mobDimensionId(target));
           // Award supported food loot only after death persistence to avoid duplicate rewards on retry.
           if (me.vitals.gameMode === "survival" || me.vitals.gameMode === "adventure") {
-            const loot = rollMobFoodLoot(target.type, Math.random, getItemEnchantment(meleeEnchants, heldItemId, "looting"));
+            const loot = rollMobFoodLoot(target.type, Math.random, getItemEnchantment(meleeEnchants, heldItemId, "looting"), (target.burningUntil ?? 0) > Date.now());
             const foodReward = applyMobFoodLoot(me.vitals.foodCounts, loot);
             const previousFoodCounts = me.vitals.foodCounts;
             const previousExperience = me.vitals.experience;

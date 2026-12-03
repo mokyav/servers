@@ -172,3 +172,6 @@ The 26.3 mining reference data is generated from the supplied client ZIP's block
 3. 木製・石・銅・鉄・金・ダイヤのツルハシで石や各鉱石を掘り、採掘時間とドロップ条件を比較する
 4. 水中・空中で採掘時間が変わること、離れた位置のブロック音が左右・距離で変わることを確認する
 5. 同じルームの複数プレイヤー間で採掘・ドロップ・移動が同期することを確認する
+
+
+- Recipe numeric IDs from the original 26.3 export are remapped to the current runtime item-ID range at load time; stick and wooden-tool recipes should be tested using the current inventory IDs.

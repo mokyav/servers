@@ -366,7 +366,10 @@ ok(h3b.inbox.some((m: any) => m.t === "init" && m.host === true), "BAN済みと�
 
   // 途中参加者にも既存のドロップが見える
   await dr.applyEdit(4, 20, 4, B.COBBLE);
-  await dr.webSocketMessage(p1, JSON.stringify({ t: "dig-start", x: 4, y: 20, z: 4 }));
+  await dr.webSocketMessage(p1, JSON.stringify({
+    t: "dig-start", x: 4, y: 20, z: 4,
+    toolItemId: woodenPickaxeId, slotKey: "hotbar:0",
+  }));
   dr.player(p1).digStartedAt = Date.now() - 10000;
   await dr.webSocketMessage(p1, JSON.stringify({ t: "set", x: 4, y: 20, z: 4, b: 0, d: 3 }));
   const late = await j("Late", { p: [4.5, 21, 3.5], cid: "cid-late-0004" });

@@ -23,7 +23,7 @@ export interface Suggestion {
 const MODES = ["survival", "creative", "adventure", "spectator"];
 const DIFFICULTIES = ["easy", "normal", "hard"];
 
-type ArgKind = "target" | "targetClear" | "targetOrCoord" | "targetOrMob" | "item" | "food" | "effect" | "mob" | "coord" | string[] | null;
+type ArgKind = "target" | "targetClear" | "targetOrCoord" | "targetOrMob" | "item" | "effect" | "mob" | "coord" | string[] | null;
 
 /** index = コマンド名の次を 0 とした引数の位置。prev = それより前の引数 */
 function argKind(cmd: string, index: number, prev: string[]): { kind: ArgKind; more: boolean } {
@@ -43,9 +43,6 @@ function argKind(cmd: string, index: number, prev: string[]): { kind: ArgKind; m
     case "give":
       if (index === 0) return { kind: "target", more: true };
       if (index === 1) return { kind: "item", more: true };
-      return { kind: null, more: false };
-      if (index === 0) return { kind: "target", more: true };
-      if (index === 1) return { kind: "food", more: true };
       return { kind: null, more: false };
     case "effect":
       if (index === 0) return { kind: ["give", "clear"], more: true };
@@ -70,7 +67,6 @@ function pool(kind: ArgKind, ctx: SuggestContext, index: number): string[] {
     case "targetOrCoord": return [...SELECTORS, ...ctx.players, "~"];
     case "targetOrMob": return [...SELECTORS, ...ctx.players, "@e"];
     case "item": return ctx.items;
-    case "food": return ctx.foods;
     case "effect": return ctx.effects;
     case "mob": return ctx.mobs;
     case "coord": return ["~"];

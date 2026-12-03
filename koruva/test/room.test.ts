@@ -199,7 +199,8 @@ ok(foodState.vitals.foodLevel === 14 && foodState.counts[appleId] === 2, "1.6秒
 ok(foodState.stackData["hotbar:0"]?.count === 2, "食べたスロットのスタック数だけが減る");
 foodState.vitals.foodCounts.apple = 2;
 const beforeMigratedApples = foodState.counts[appleId];
-ok(hroom.migrateLegacyFoodInventory(foodState) && foodState.counts[appleId] === beforeMigratedApples + 2
+const migrationChanged = await hroom.migrateLegacyFoodInventory(host, foodState);
+ok(migrationChanged && foodState.counts[appleId] === beforeMigratedApples + 2
   && foodState.vitals.foodCounts.apple === 0, "旧食料インベントリの所持数を通常アイテムへ移行する");
 await hroom.webSocketMessage(host, JSON.stringify({ t: "chat", text: "/givefood @s apple 1" }));
 ok(host.inbox.some((m: any) => m.t === "chat" && m.text.includes("不明なコマンドです: /givefood")), "/givefood コマンドは廃止されている");

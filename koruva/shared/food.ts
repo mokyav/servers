@@ -10,6 +10,9 @@ export interface FoodDef {
 
 export const FOOD_DEFS: Record<string, FoodDef> = {
   apple: { id: "apple", name: "りんご", foodLevel: 4, saturation: 2.4, eatTicks: 32, canEatWhenFull: false },
+  raw_cod: { id: "raw_cod", name: "生のタラ", foodLevel: 2, saturation: 0.4, eatTicks: 32, canEatWhenFull: false },
+  raw_salmon: { id: "raw_salmon", name: "生鮭", foodLevel: 2, saturation: 0.2, eatTicks: 32, canEatWhenFull: false },
+  raw_tropical_fish: { id: "raw_tropical_fish", name: "生の熱帯魚", foodLevel: 1, saturation: 0.2, eatTicks: 32, canEatWhenFull: false },
   bread: { id: "bread", name: "パン", foodLevel: 5, saturation: 6, eatTicks: 32, canEatWhenFull: false },
   cooked_beef: { id: "cooked_beef", name: "焼き牛肉", foodLevel: 8, saturation: 12.8, eatTicks: 32, canEatWhenFull: false },
   pufferfish: { id: "pufferfish", name: "フグ", foodLevel: 1, saturation: 0.2, eatTicks: 32, canEatWhenFull: true,

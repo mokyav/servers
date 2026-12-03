@@ -381,6 +381,17 @@ class SoundEngine {
     });
   }
 
+  playPool(directory: string, expression: RegExp, options: PlayOpts = {}) {
+    const list = this.pool(directory, expression);
+    if (!list.length) return;
+    const key = directory + "|" + expression.source;
+    let selected = list[Math.floor(Math.random() * list.length)];
+    const previous = this.lastPick.get(key);
+    if (list.length > 1 && selected === previous) selected = list[(list.indexOf(selected) + 1) % list.length];
+    this.lastPick.set(key, selected);
+    this.play(selected, { ...options, key: options.key ?? key });
+  }
+
   fx(path: string, options: PlayOpts = {}) {
     const index = path.lastIndexOf("/");
     if (index < 1 || index === path.length - 1) return;

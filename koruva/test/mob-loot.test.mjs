@@ -1,9 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { applyMobFoodLoot, rollMobFoodLoot } from "../shared/mob-loot.js";
+import { applyMobFoodLoot, rollMobFoodLoot, rollMobMaterialLoot, MOB_FOOD_LOOT, MOB_MATERIAL_LOOT, MOB_MATERIAL_ITEM_IDS } from "../shared/mob-loot.js";
 
 test("mob food loot maps supported animals and undead to existing food inventory ids", () => {
   assert.deepEqual(rollMobFoodLoot("chicken", () => 0), { raw_chicken: 1 });
+  assert.deepEqual(rollMobFoodLoot("pig", () => 0), { raw_pork: 1 });
   assert.deepEqual(rollMobFoodLoot("cow", () => 0.999), { raw_beef: 3 });
   assert.deepEqual(rollMobFoodLoot("sheep", () => 0.999), { raw_mutton: 2 });
   assert.deepEqual(rollMobFoodLoot("zombie", () => 0.999), { rotten_flesh: 2 });
@@ -27,10 +28,10 @@ test("loot merge is copy-on-write, capped, and ignores invalid keys/counts", () 
 });
 
 test("prototype material loot produces real material entries for common hostile mobs", async () => {
-  const { rollMobMaterialLoot } = await import("../shared/mob-loot.js");
   assert.deepEqual(rollMobMaterialLoot("skeleton", () => 0.999), { bone: 2, arrow: 2 });
   assert.deepEqual(rollMobMaterialLoot("creeper", () => 0.999), { gunpowder: 2 });
-  assert.deepEqual(rollMobMaterialLoot("spider", () => 0.999), { string: 2, spider_eye: 1 });
+  const spiderRolls = [0.999, 0, 0.999];
+  assert.deepEqual(rollMobMaterialLoot("spider", () => spiderRolls.shift() ?? 0), { string: 2, spider_eye: 1 });
   assert.deepEqual(rollMobMaterialLoot("enderman", () => 0.999), { ender_pearl: 1 });
   assert.deepEqual(rollMobMaterialLoot("unknown_mob", () => 0), {});
 });
@@ -42,4 +43,25 @@ test("prototype material loot is wired to valid runtime item identifiers", async
     assert.ok(count > 0, key);
     assert.ok(Number.isInteger(MINECRAFT_ITEM_TO_RUNTIME_ID[`minecraft:${key}`]), key);
   }
+});
+
+
+test("loot registries cover every mob profile and only use registered runtime item IDs", async () => {
+  const { MOB_PROFILES } = await import("../shared/mob-ai.js");
+  const { MINECRAFT_ITEM_TO_RUNTIME_ID } = await import("../shared/minecraft-item-runtime.js");
+  const mobTypes = Object.keys(MOB_PROFILES);
+  assert.ok(mobTypes.length >= 80);
+  for (const type of mobTypes) {
+    assert.ok(Object.hasOwn(MOB_FOOD_LOOT, type), `missing food table: ${type}`);
+    assert.ok(Object.hasOwn(MOB_MATERIAL_LOOT, type), `missing material table: ${type}`);
+    for (const entry of MOB_MATERIAL_LOOT[type]) {
+      assert.ok(MOB_MATERIAL_ITEM_IDS.includes(entry.itemId), `unregistered loot name: ${entry.itemId}`);
+      assert.ok(Number.isInteger(MINECRAFT_ITEM_TO_RUNTIME_ID[`minecraft:${entry.itemId}`]), `missing runtime item: ${entry.itemId}`);
+    }
+  }
+});
+
+test("looting enchantment increases bounded material drops", () => {
+  assert.deepEqual(rollMobMaterialLoot("skeleton", () => 0.999, 2), { bone: 4, arrow: 4 });
+  assert.deepEqual(rollMobMaterialLoot("spider", () => 0.999), { string: 2 });
 });

@@ -20,6 +20,8 @@ const MOB_TYPES = [
 const FOOD_TABLE = {
   chicken: [{ foodId: "raw_chicken", min: 1, max: 2 }],
   cod: [{ foodId: "raw_cod", min: 1, max: 1 }],
+  guardian: [{ foodId: "raw_cod", min: 0, max: 1 }],
+  elder_guardian: [{ foodId: "raw_cod", min: 0, max: 1 }],
   salmon: [{ foodId: "raw_salmon", min: 1, max: 1 }],
   tropical_fish: [{ foodId: "raw_tropical_fish", min: 1, max: 1 }],
   pufferfish: [{ foodId: "pufferfish", min: 1, max: 1 }],
@@ -93,7 +95,7 @@ const MATERIAL_TABLE = {
   ghast: [{ itemId: "ghast_tear", min: 0, max: 1 }, { itemId: "gunpowder", min: 0, max: 2 }],
   slime: [{ itemId: "slime_ball", min: 1, max: 4 }],
   magma_cube: [{ itemId: "magma_cream", min: 0, max: 1 }],
-  guardian: [{ itemId: "prismarine_shard", min: 0, max: 2 }, { itemId: "prismarine_crystals", min: 0, max: 1 }, { itemId: "bone_meal", min: 0, max: 1 }],
+  guardian: [{ itemId: "prismarine_shard", min: 0, max: 2 }, { itemId: "prismarine_crystals", min: 0, max: 1 }],
   elder_guardian: [
     { itemId: "prismarine_shard", min: 0, max: 2 },
     { itemId: "prismarine_crystals", min: 0, max: 1 },

@@ -5,6 +5,9 @@ import { applyMobFoodLoot, rollMobFoodLoot, rollMobMaterialLoot, MOB_FOOD_LOOT, 
 test("mob food loot maps supported animals and undead to existing food inventory ids", () => {
   assert.deepEqual(rollMobFoodLoot("chicken", () => 0), { raw_chicken: 1 });
   assert.deepEqual(rollMobFoodLoot("pig", () => 0), { raw_pork: 1 });
+  assert.deepEqual(rollMobFoodLoot("cod", () => 0), { raw_cod: 1 });
+  assert.deepEqual(rollMobFoodLoot("salmon", () => 0), { raw_salmon: 1 });
+  assert.deepEqual(rollMobFoodLoot("tropical_fish", () => 0), { raw_tropical_fish: 1 });
   assert.deepEqual(rollMobFoodLoot("cow", () => 0.999), { raw_beef: 3 });
   assert.deepEqual(rollMobFoodLoot("sheep", () => 0.999), { raw_mutton: 2 });
   assert.deepEqual(rollMobFoodLoot("zombie", () => 0.999), { rotten_flesh: 2 });
@@ -39,6 +42,9 @@ test("prototype material loot produces real material entries for common hostile 
 test("prototype material loot is wired to valid runtime item identifiers", async () => {
   const { rollMobMaterialLoot } = await import("../shared/mob-loot.js");
   const { MINECRAFT_ITEM_TO_RUNTIME_ID } = await import("../shared/minecraft-item-runtime.js");
+  const { readFileSync } = await import("node:fs");
+  const foodSource = readFileSync(new URL("../shared/food.ts", import.meta.url), "utf8");
+  for (const id of ["raw_cod", "raw_salmon", "raw_tropical_fish"]) assert.match(foodSource, new RegExp(`id: "${id}"`));
   for (const [key, count] of Object.entries(rollMobMaterialLoot("guardian", () => 0.999))) {
     assert.ok(count > 0, key);
     assert.ok(Number.isInteger(MINECRAFT_ITEM_TO_RUNTIME_ID[`minecraft:${key}`]), key);

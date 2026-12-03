@@ -341,8 +341,8 @@ export class MobModels {
   const leftTendril=part(head,[8,-12,0]);box(leftTendril,[16,16,1],[0,-13,0],[58,0]);
   const rightArm=part(body,[-13,-13,1]);const rightArmMesh=box(rightArm,[8,28,8],[-4,0,-4],[44,50]);
   const leftArm=part(body,[13,-13,1]);const leftArmMesh=box(leftArm,[8,28,8],[-4,0,-4],[0,58]);
-  const rightLeg=part(bone,[-5.9,-13,0]);const rightLegMesh=box(rightLeg,[6,13,6],[-3.1,0,-3],[76,48]);
-  const leftLeg=part(bone,[5.9,-13,0]);const leftLegMesh=box(leftLeg,[6,13,6],[-2.9,0,-3],[76,76]);
+  const rightLeg=part(bone,[-5.9,-13,0]);box(rightLeg,[6,13,6],[-3.1,0,-3],[76,48]);
+  const leftLeg=part(bone,[5.9,-13,0]);box(leftLeg,[6,13,6],[-2.9,0,-3],[76,76]);
   return {head,tendrils:[rightTendril,leftTendril],arms:[rightArmMesh,leftArmMesh],legs:[rightLeg,leftLeg],ribs:[rightRib,leftRib]};
  }
  private addDragonBox(parent:THREE.Object3D,size:[number,number,number],pos:[number,number,number],uv:[number,number],mirrorX=false) {

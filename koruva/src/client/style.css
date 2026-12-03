@@ -214,7 +214,7 @@ label .hint { font-size: 11px; color: var(--muted); }
   image-rendering: pixelated; color: #404040; font-family: Arial, sans-serif; text-shadow: 1px 1px #fff;
   transform-origin: center center;
 }
-#inventory-player-preview { position: absolute; left: 68px; top: 30px; width: 64px; height: 112px; object-fit: contain; image-rendering: pixelated; }
+#inventory-player-preview { position: absolute; left: 104px; top: 25px; width: 64px; height: 112px; object-fit: contain; image-rendering: pixelated; }
 #player-armor-slots { position: absolute; left: 12px; top: 12px; display: flex; flex-direction: column; }
 #player-offhand-slot { position: absolute; left: 152px; top: 122px; }
 #player-main-inventory { position: absolute; left: 16px; top: 168px; display: grid; grid-template-columns: repeat(9,36px); grid-template-rows: repeat(3,36px); }

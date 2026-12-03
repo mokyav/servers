@@ -105,7 +105,7 @@ const LEGACY_BLOCK_TOKENS = Object.freeze([
   ["BLACKSTONE", "blackstone"], ["END_STONE", "end_stone"],
 ]);
 function normalizedBlockKey(blockId, blocks, stateMeta = null, B = null) {
-  const token = normalizedBlockKey(blockId, blocks, stateMeta, B);
+  const token = blockMiningTokenForId(blockId, blocks, stateMeta);
   if (token) return token;
   for (const [field, fallback] of LEGACY_BLOCK_TOKENS) {
     if (Number.isInteger(B?.[field]) && B[field] === blockId) return fallback;
@@ -420,7 +420,7 @@ export function resolveInitialInventory(storedCounts, claimedCounts, isHost) {
 export function miningTimeSeconds(blockId, B, effects = [], toolItemId = 0, blocks = [], itemEnchantments = {}, armorSlots = [], underwater = false, airborne = false, stateMeta = null) {
   if (!Number.isInteger(blockId) || blockId <= 0) return 0;
   if (blockId === B.BEDROCK || blockId === MINECRAFT_ITEM_TO_RUNTIME_ID["minecraft:bedrock"]) return Infinity;
-  const token = blockMiningTokenForId(blockId, blocks, stateMeta);
+  const token = normalizedBlockKey(blockId, blocks, stateMeta, B);
   const hardness = getMinecraftBlockHardness(token);
   if (hardness === null) return 1;
   if (hardness < 0) return Infinity;

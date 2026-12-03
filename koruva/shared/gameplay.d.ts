@@ -73,6 +73,13 @@ export function craftFromGrid(counts: number[], recipeId: string, grid: number[]
 
 export function resolveInitialInventory(storedCounts: unknown, claimedCounts: unknown, isHost: boolean): unknown;
 
+export function canHarvestBlock(
+  blockId: number,
+  heldItemId: number,
+  blockIds: typeof import("./blocks").B,
+  blocks: typeof import("./blocks").BLOCKS
+): boolean;
+
 export function miningTimeSeconds(
   blockId: number,
   blockIds: typeof import("./blocks").B,
@@ -81,5 +88,6 @@ export function miningTimeSeconds(
   blocks?: typeof import("./blocks").BLOCKS,
   itemEnchantments?: Record<string, Record<string, number>>,
   armorSlots?: number[],
-  underwater?: boolean
+  underwater?: boolean,
+  onGround?: boolean
 ): number;

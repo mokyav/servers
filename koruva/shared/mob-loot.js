@@ -1,4 +1,20 @@
-import { MOB_TYPES } from "./entities.js";
+const MOB_TYPES = [
+  "allay", "armadillo", "axolotl", "bat", "bee", "blaze",
+  "bogged", "breeze", "camel", "camel_husk", "cat", "cave_spider",
+  "chicken", "cod", "copper_golem", "cow", "creaking", "creeper",
+  "dolphin", "donkey", "drowned", "elder_guardian", "ender_dragon", "enderman",
+  "endermite", "evoker", "fox", "frog", "ghast", "glow_squid",
+  "goat", "guardian", "happy_ghast", "hoglin", "horse", "husk",
+  "iron_golem", "llama", "magma_cube", "mooshroom", "mule", "nautilus",
+  "ocelot", "panda", "parched", "parrot", "phantom", "pig",
+  "piglin", "piglin_brute", "pillager", "polar_bear", "pufferfish", "rabbit",
+  "ravager", "salmon", "sheep", "shulker", "silverfish", "skeleton",
+  "skeleton_horse", "slime", "sniffer", "snow_golem", "spider", "squid",
+  "stray", "strider", "sulfur_cube", "tadpole", "trader_llama", "tropical_fish",
+  "turtle", "vex", "villager", "vindicator", "wandering_trader", "warden",
+  "witch", "wither", "wither_skeleton", "wolf", "zoglin", "zombie",
+  "zombie_horse", "zombie_nautilus", "zombie_villager", "zombified_piglin",
+];
 
 /** Food rewards are kept in the server-authoritative food inventory. */
 const FOOD_TABLE = {

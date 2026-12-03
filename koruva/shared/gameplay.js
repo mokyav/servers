@@ -1,5 +1,6 @@
 import { MINECRAFT_ITEM_TO_RUNTIME_ID } from "./minecraft-item-runtime.js";
-import { miningSpeedMultiplier } from "./item-mechanics.js";
+import { miningSpeedMultiplier, toolKindForItemId } from "./item-mechanics.js";
+import { minecraft26ToolTier } from "./minecraft-26.3-block-mining.js";
 import { getItemEnchantment } from "./enchantments.js";
 import { MINECRAFT_26_3_CRAFTING_SHAPED_SOURCE } from "./minecraft-26.3-crafting-shaped-source.js";
 import { MINECRAFT_26_3_CRAFTING_SHAPELESS_SOURCE } from "./minecraft-26.3-crafting-shapeless-source.js";
@@ -98,31 +99,26 @@ function normalizedBlockKey(blockId, blocks) {
   return String(blocks?.[blockId]?.key ?? "").replace(/^minecraft:/, "");
 }
 
-function pickaxeHarvestLevel(itemId, blocks) {
-  const key = String(blocks?.[itemId]?.key ?? "").replace(/^minecraft:/, "");
-  const match = key.match(/^(wooden|golden|stone|iron|diamond|netherite)_pickaxe$/);
-  if (!match) return -1;
-  return { wooden: 0, golden: 0, stone: 1, iron: 2, diamond: 3, netherite: 4 }[match[1]];
-}
-
-function minimumHarvestLevel(blockId, B, blocks) {
-  const key = normalizedBlockKey(blockId, blocks);
-  if (blockId === B.ORE || key === "ore") return 2;
-  if (/(?:^|_)(?:coal|nether_gold|nether_quartz)_ore$/.test(key)) return 0;
-  if (/(?:^|_)(?:iron|copper)_ore$/.test(key)) return 1;
-  if (/(?:^|_)(?:gold|redstone|lapis|diamond|emerald)_ore$/.test(key)) return 2;
-  if (/(?:ancient_debris|obsidian)/.test(key)) return 3;
-  const pickaxeBlocks = new Set([B.STONE, B.COBBLE, B.BRICK, B.SANDSTONE, B.STONE_SLAB, B.COBBLE_SLAB, B.BRICK_SLAB, B.NETHERRACK, B.BASALT, B.BLACKSTONE, B.END_STONE, B.GLOWSTONE]);
-  if (pickaxeBlocks.has(blockId) || /^(?:stone|cobble|brick|sandstone|netherrack|basalt|blackstone|end_stone|glowstone)(?:_|$)/.test(key)) return 0;
-  return null;
-}
-
-/** True when the held pickaxe meets the block's minimum harvest tier. */
+/** Vanilla block TOOL-tag and harvest-tier validation. */
 export function canHarvestBlock(blockId, heldItemId, B, blocks) {
   if (!Number.isInteger(blockId) || blockId <= 0) return false;
-  const required = minimumHarvestLevel(blockId, B, blocks);
+  const block = blocks?.[blockId];
+  if (typeof block?.requiresCorrectToolForDrops === "boolean") {
+    if (!block.requiresCorrectToolForDrops) return true;
+    const kind = toolKindForItemId(heldItemId, blocks);
+    const tier = minecraft26ToolTier(blocks?.[heldItemId]?.key ?? "");
+    return kind !== "hand" && Array.isArray(block.mineableBy) &&
+      block.mineableBy.includes(kind) && tier >= (block.minimumToolTier ?? 0);
+  }
+  // Backward compatibility for old integrations that pass pre-mining-metadata block records.
+  const key = normalizedBlockKey(blockId, blocks);
+  const required = key === "ore" ? 2 :
+    /(?:^|_)(?:coal|nether_gold|nether_quartz)_ore$/.test(key) ? 0 :
+    /(?:^|_)(?:iron|copper)_ore$/.test(key) ? 1 :
+    /(?:^|_)(?:gold|redstone|lapis|diamond|emerald)_ore$/.test(key) ? 2 :
+    /(?:ancient_debris|obsidian)/.test(key) ? 3 : null;
   if (required === null) return true;
-  return pickaxeHarvestLevel(heldItemId, blocks) >= required;
+  return minecraft26ToolTier(blocks?.[heldItemId]?.key ?? "") >= required;
 }
 
 /** Whether a recipe's actual ingredient footprint fits the requested crafting grid. */
@@ -419,27 +415,29 @@ export function resolveInitialInventory(storedCounts, claimedCounts, isHost) {
   return isHost && Array.isArray(claimedCounts) ? claimedCounts : [];
 }
 
-export function miningTimeSeconds(blockId, B, effects = [], toolItemId = 0, blocks = [], itemEnchantments = {}, armorSlots = [], underwater = false) {
+export function miningTimeSeconds(blockId, B, effects = [], toolItemId = 0, blocks = [], itemEnchantments = {}, armorSlots = [], underwater = false, onGround = true) {
   if (!Number.isInteger(blockId) || blockId <= 0) return 0;
-  if (blockId === B.BEDROCK || blockId === MINECRAFT_ITEM_TO_RUNTIME_ID["minecraft:bedrock"]) return Infinity;
-  const hardness = {
-    [B.LEAVES]: 0.25, [B.GLASS]: 0.35, [B.SNOW]: 0.3,
-    [B.DIRT]: 0.55, [B.GRASS]: 0.6, [B.SAND]: 0.5, [B.GRAVEL]: 0.6,
-    [B.LOG]: 1.1, [B.PLANKS]: 1.0, [B.STONE]: 1.8, [B.COBBLE]: 1.8,
-    [B.BRICK]: 1.8, [B.ORE]: 2.4, [B.LAMP]: 0.5,
-    [B.RED]: 0.8, [B.BLUE]: 0.8, [B.YELLOW]: 0.8, [B.WHITE]: 0.8,
-  };
-  let need = hardness[blockId] ?? 1;
+  const block = blocks?.[blockId];
+  const hardness = Number.isFinite(block?.hardness) ? block.hardness : 1;
+  if (hardness < 0) return Infinity;
+  if (hardness === 0) return 0;
+
   const amp = (id) => {
-    const e = effects.find((v) => v.effectId === id && v.durationTicks > 0);
-    return e ? Math.max(0, Number.isInteger(e.amplifier) ? e.amplifier : 0) : -1;
+    const effect = effects.find((entry) => entry.effectId === id && entry.durationTicks > 0);
+    return effect ? Math.max(0, Number.isInteger(effect.amplifier) ? effect.amplifier : 0) : -1;
   };
-  const haste = amp("haste"), fatigue = amp("mining_fatigue");
-  if (haste >= 0) need /= 1 + 0.2 * (haste + 1);
-  if (fatigue >= 0) need *= 1 + 0.3 * (fatigue + 1);
-  const toolSpeed = miningSpeedMultiplier(blockId, toolItemId, blocks, itemEnchantments);
-  if (toolSpeed > 1) need /= toolSpeed;
-  const hasAquaAffinity = Array.isArray(armorSlots) && armorSlots.some((itemId) => getItemEnchantment(itemEnchantments, itemId, "aqua_affinity") > 0);
-  if (underwater && !hasAquaAffinity) need *= 5;
-  return need;
+  let destroySpeed = miningSpeedMultiplier(blockId, toolItemId, blocks, itemEnchantments);
+  const haste = Math.max(amp("haste"), amp("conduit_power")), fatigue = amp("mining_fatigue");
+  if (haste >= 0) destroySpeed *= 1 + 0.2 * (haste + 1);
+  if (fatigue >= 0) destroySpeed *= Math.pow(0.3, fatigue + 1);
+  const hasAquaAffinity = Array.isArray(armorSlots) &&
+    armorSlots.some((itemId) => getItemEnchantment(itemEnchantments, itemId, "aqua_affinity") > 0);
+  if (underwater && !hasAquaAffinity) destroySpeed *= 0.2;
+  if (!onGround) destroySpeed /= 5;
+  if (!(destroySpeed > 0)) return Infinity;
+
+  const correctTool = canHarvestBlock(blockId, toolItemId, B, blocks);
+  // BlockBehaviour#getDestroyProgress: destroySpeed / hardness / (correctTool ? 30 : 100),
+  // converted from 20 game ticks per second to elapsed seconds.
+  return hardness * (correctTool ? 30 : 100) / (destroySpeed * 20);
 }

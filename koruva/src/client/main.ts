@@ -32,7 +32,7 @@ import { DropEntities } from "./drops";
 import { MobModels } from "./mobs";
 import { ProjectileEntities } from "./projectiles";
 import { Net, checkRoom, createRoom } from "./net";
-import { EYE_H, PLAYER_H, PLAYER_W, collides, inLiquid, moveBody, raycast, type Body, type RayHit } from "./physics";
+import { EYE_H, PLAYER_H, PLAYER_W, applyVanillaHorizontalInput, applyVanillaPlayerDrag, vanillaGroundFrictionForBlock, vanillaJumpVelocity, vanillaSprintJumpImpulse, collides, inLiquid, moveBody, raycast, type Body, type RayHit } from "./physics";
 import { PlayerModel, RemotePlayers } from "./remote";
 import {
   K_SETTINGS, clientId, deleteSolo, getRaw, loadHostToken, loadProfile, loadRoomPlayer, loadSolo, saveHostToken, saveProfile, saveRoomPlayer, saveSolo,
@@ -2626,7 +2626,7 @@ class Game {
 
   private updateAudio(dt: number) {
     const body = this.body;
-    sound.setListener(body.x, body.y + this.eyeH, body.z, this.yaw);
+    sound.setListener(body.x, body.y + this.eyeH, body.z, this.yaw, this.pitch);
     if (this.state === "playing" && this.vitals.eatingFoodId) {
       this.eatSoundT -= dt;
       if (this.eatSoundT <= 0) {
@@ -3047,7 +3047,7 @@ class Game {
       this.digSoundT = 0.25;
       sound.block("hit", BLOCKS[id]?.key ?? "", [t.x + 0.5, t.y + 0.5, t.z + 0.5]);
     }
-    const need = miningTimeSeconds(id, B, this.vitals.activeEffects, toolId, BLOCKS, this.itemEnchantments, this.armorSlots, inLiquid(this.world, this.body.x, this.body.y + 0.3, this.body.z));
+    const need = miningTimeSeconds(id, B, this.vitals.activeEffects, toolId, BLOCKS, this.itemEnchantments, this.armorSlots, inLiquid(this.world, this.body.x, this.body.y + this.eyeH, this.body.z), this.body.onGround);
     const progress = Math.min(1, this.digT / need);
     const bar = $("breakbar");
     bar.hidden = false;
@@ -3713,6 +3713,9 @@ class Game {
 
     const feetWater = inLiquid(this.world, b.x, b.y + 0.3, b.z);
     const headWater = inLiquid(this.world, b.x, b.y + 1.4, b.z);
+    const belowId = this.world.get(Math.floor(b.x), Math.floor(b.y - 0.06), Math.floor(b.z));
+    const belowKey = BLOCKS[belowId]?.key ?? "";
+    const groundFriction = vanillaGroundFrictionForBlock(belowKey);
     // Java版の歩行速度(movement_speedベース0.1=4.317 m/s相当)を基準に、
     // ダッシュはSPEED_MODIFIER_SPRINTING(ADD_MULTIPLIED_TOTAL +0.3)を掛けた値にする。
     // 旧実装は歩行4.4→ダッシュ6.4(+45%)で、本家の+30%からズレていた。
@@ -3759,8 +3762,13 @@ class Game {
         this.autosave(true);
       }
     } else {
-      b.vx += (wx * speed - b.vx) * a;
-      b.vz += (wz * speed - b.vz) * a;
+      if (!this.fly && !feetWater) {
+        // Java Player travel: movement_speed is 0.1 blocks/tick; sprint adds +30%.
+        applyVanillaHorizontalInput(b, wx, wz, 0.1 * (speed / WALK_SPEED), sprint, b.onGround, groundFriction, dt);
+      } else {
+        b.vx += (wx * speed - b.vx) * a;
+        b.vz += (wz * speed - b.vz) * a;
+      }
       if (this.fly) {
         const up = (jump ? 1 : 0) - (active && sprint ? 1 : 0);
         b.vy += (up * (sprint ? 14 : 9) - b.vy) * Math.min(1, dt * 10);
@@ -3774,15 +3782,16 @@ class Game {
         const slowFall = this.effectAmp("slow_falling");
         if (levitation >= 0) b.vy += ((0.9 + 0.25 * levitation) - b.vy) * Math.min(1, dt * 4);
         else if (slowFall >= 0) b.vy = Math.max(-2, b.vy - 2 * dt);
-        else b.vy = Math.max(-50, b.vy - 28 * dt);
+        else b.vy = Math.max(-50, b.vy - 32 * dt);
         if (jump && b.onGround) {
-          b.vy = 8.6 + Math.max(0,this.effectAmp("jump_boost")+1)*1.2;
+          b.vy = vanillaJumpVelocity(this.effectAmp("jump_boost"));
           // ダッシュジャンプ: Java版 LivingEntity#jumpFromGround は踏切時の水平速度に
           // 進行方向(yaw基準)への追加インパルスを加える(スプリント中のみ)。
           // これが無いと「ダッシュジャンプ」の飛距離・加速感が本家とズレる。
           if (sprint) {
-            b.vx += -Math.sin(this.yaw) * 0.2;
-            b.vz += Math.cos(this.yaw) * 0.2;
+            const impulse = vanillaSprintJumpImpulse(this.yaw);
+            b.vx += impulse.x;
+            b.vz += impulse.z;
           }
           if(this.mode==="room"&&this.survival)this.net.send({t:"jump"});
         }
@@ -3790,6 +3799,7 @@ class Game {
     }
     const wasOnGround = b.onGround, impactVy = b.vy;
     if(this.gameMode==="spectator"){b.x+=b.vx*dt;b.y+=b.vy*dt;b.z+=b.vz*dt;b.onGround=false;}else moveBody(this.world, b, dt, this.sneaking);
+    if (!this.fly && !feetWater && !this.fallFlying && this.gameMode !== "spectator") applyVanillaPlayerDrag(b, dt, wasOnGround, groundFriction);
     this.movementSounds(dt, wasOnGround, impactVy, feetWater);
     if(b.onGround && this.fallFlying) this.fallFlying=false;
     if (b.y < -30) {

@@ -1,5 +1,5 @@
 import { World } from "../src/client/world";
-import { collides, moveBody, raycast, type Body } from "../src/client/physics";
+import { applyVanillaHorizontalInput, applyVanillaPlayerDrag, vanillaGroundFrictionForBlock, vanillaJumpVelocity, vanillaSprintJumpImpulse, collides, moveBody, raycast, type Body } from "../src/client/physics";
 import { getModelCollisionMask, modelCollisionCellIsSolid } from "../src/client/model-collision";
 import { B, BLOCK_COUNT, BLOCKS, MINECRAFT_BLOCK_TO_ID, MINECRAFT_ITEM_TO_RUNTIME_ID, blockHasPartialModelShape, blockPlacementId } from "../shared/blocks";
 import { canPlaceBlockAt } from "../shared/block-behavior.js";
@@ -119,4 +119,17 @@ shaped.setBlock(0, 1, 0, B.STONE);
 const sneaking: Body = { x: 0.5, y: 2, z: 0.5, vx: 8, vy: -0.01, vz: 0, onGround: true };
 for (let i = 0; i < 12; i++) moveBody(shaped, sneaking, 0.025, true);
 ok(sneaking.x < 1.36, `スニーク中は足場の端で止まる x=${sneaking.x.toFixed(3)}`);
+// Java 26.3 player travel constants and vanilla block friction.
+ok(vanillaGroundFrictionForBlock("minecraft:blue_ice") === 0.989, "blue ice friction matches vanilla");
+ok(vanillaGroundFrictionForBlock("minecraft:ice") === 0.98, "ice friction matches vanilla");
+ok(vanillaGroundFrictionForBlock("minecraft:stone") === 0.6, "stone friction defaults to vanilla 0.6");
+ok(Math.abs(vanillaJumpVelocity(-1) - 8.4) < 1e-9, "normal jump velocity is 0.42 blocks per tick");
+ok(Math.abs(vanillaJumpVelocity(0) - 10.4) < 1e-9, "Jump Boost I adds 0.1 blocks per tick");
+const sprintImpulse = vanillaSprintJumpImpulse(0);
+ok(Math.abs(sprintImpulse.x) < 1e-9 && Math.abs(sprintImpulse.z - 4) < 1e-9, "sprint jump adds 0.2 blocks per tick");
+const travel: Body = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, onGround: true };
+applyVanillaHorizontalInput(travel, 0, 1, 0.1, false, true, 0.6, 0.05);
+ok(Math.abs(travel.vz - 2) < 1e-9, "ground input acceleration uses 0.1 blocks per tick");
+applyVanillaPlayerDrag(travel, 0.05, true, 0.6);
+ok(Math.abs(travel.vz - 2 * 0.6 * 0.91) < 1e-9, "ground horizontal drag uses block friction × 0.91");
 console.log(fail ? "FAILED" : "ALL PASSED"); process.exit(fail ? 1 : 0);

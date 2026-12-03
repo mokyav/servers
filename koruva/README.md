@@ -11,7 +11,18 @@ npm run dev          # クライアントをビルドして wrangler dev (http:/
 ```
 2つのブラウザタブ(または別ブラウザ)を開き、片方で「ルームを作成」→ 表示されたコードをもう片方で「参加」。
 
+`npm test` は自動テスト、`npm run build` は型チェックと本番ビルドを実行します。ローカル確認は `http://localhost:8787` で行えます。
+
 クライアントだけ高速に開発したい場合: ターミナル1で `npx wrangler dev`、ターミナル2で `npm run dev:client`(Vite が /api と /ws を 8787 へプロキシ)。
+
+## GitHub Actions の試遊用プレビュー
+
+Cloudflare Workers に隔離された試遊用環境を作るワークフローを用意しています。最初に GitHub リポジトリの Settings → Secrets and variables → Actions に、Cloudflare の次の Repository secrets を登録してください。
+
+- `CLOUDFLARE_API_TOKEN`（Workers Scripts と Durable Objects のデプロイ権限）
+- `CLOUDFLARE_ACCOUNT_ID`
+
+その後 Actions → **Koruva Preview** → Run workflow でブランチ/コミットを指定します。公開先は `koruva-preview` という別 Worker になり、既存の `servers` Worker と Durable Object の保存領域を共有しません。成功した実行ログに試遊 URL が表示されます。Cloudflare の secrets が未登録の状態では、実環境へはデプロイされません。
 
 ## デプロイ
 
@@ -149,6 +160,16 @@ WASD 移動 / マウス 視点 / 左 破壊 / 右 設置 / 中クリック ブ�
 ## Minecraft 26.3 resource expansion
 The project includes an asset bundle derived from the provided `client.zip` and a versioned inventory at `src/client/public/assets/minecraft/koruva-resource-manifest.json`. Block rendering uses representative client textures; it does not reproduce every Java block model/state or item/mob behavior. Review asset redistribution rights before publishing this archive.
 
+
+## Minecraft Java 26.3 client-side calculation alignment
+
+参照として添付された Java 26.3 client ZIP の値と処理を確認し、次の共通計算を更新しました。
+
+- 採掘: ブロック硬度、mineable tool tag、必要採掘階級、素材ごとの採掘速度、Efficiency、Haste/Conduit Power、Mining Fatigue、水中/Aqua Affinity、空中補正。クライアントの進捗表示とルームサーバーの破壊許可で同じ式を使用します。
+- プレイヤー移動: 通常歩行・ダッシュの移動加速度、ブロック摩擦、空中操作、重力、垂直/水平の減衰、ジャンプとダッシュジャンプの基本値。
+- 音: 視点位置・向き・上下をリスナーへ渡し、位置付きの音を3Dパンニングと線形距離減衰で再生します。
+
+これは Java 版の全クライアントコードを移植したという意味ではありません。水中移動・飛行・エリトラ・特殊ブロックの個別挙動、全 attribute / effect の組み合わせ、音源ごとの全サウンドイベント特性、描画・視点補間などは、引き続き個別の照合と受入テストが必要です。特に Cloudflare 上の複数人プレイは、試遊用 Worker をデプロイして実機確認してください。
 
 ## Minecraft Java 26.3 world expansion
 

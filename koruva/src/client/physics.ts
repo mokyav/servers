@@ -14,6 +14,50 @@ export interface Body {
   onGround: boolean;
 }
 
+/** Vanilla 26.3 BlockBehaviour friction values used by LivingEntity travel. */
+export function vanillaGroundFrictionForBlock(blockKey: string): number {
+  const key = String(blockKey ?? "").replace(/^minecraft:/, "").toLowerCase();
+  if (key === "blue_ice") return 0.989;
+  if (key === "ice" || key === "packed_ice" || key === "frosted_ice") return 0.98;
+  if (key === "slime_block") return 0.8;
+  if (key === "honey_block" || key === "soul_sand" || key === "soul_soil") return 0.4;
+  return 0.6;
+}
+
+/** Adds Java Player travel input acceleration. Body velocities use blocks/second. */
+export function applyVanillaHorizontalInput(body: Body, inputX: number, inputZ: number, movementSpeedPerTick: number, sprinting: boolean, onGround: boolean, groundFriction: number, dt: number): void {
+  if (![inputX, inputZ, movementSpeedPerTick, groundFriction, dt].every(Number.isFinite) || dt <= 0) return;
+  const friction = Math.max(0, Math.min(1, groundFriction));
+  const speedPerTick = onGround
+    ? Math.max(0, movementSpeedPerTick) * (friction > 0.6 ? 0.21600002 / (friction * friction * friction) : 1)
+    : (sprinting ? 0.026 : 0.02);
+  const deltaVelocity = speedPerTick * 400 * dt;
+  body.vx += inputX * deltaVelocity;
+  body.vz += inputZ * deltaVelocity;
+}
+
+/** Vanilla per-tick horizontal friction (block friction × 0.91) and vertical drag (0.98). */
+export function applyVanillaPlayerDrag(body: Body, dt: number, wasOnGround: boolean, groundFriction: number): void {
+  if (!Number.isFinite(dt) || dt <= 0) return;
+  const ticks = dt * 20;
+  const friction = Math.max(0, Math.min(1, groundFriction));
+  const horizontalDrag = (wasOnGround ? friction : 1) * 0.91;
+  const horizontalFactor = Math.pow(horizontalDrag, ticks);
+  body.vx *= horizontalFactor;
+  body.vz *= horizontalFactor;
+  body.vy *= Math.pow(0.98, ticks);
+}
+
+export function vanillaJumpVelocity(jumpBoostAmplifier = -1): number {
+  const boost = Number.isInteger(jumpBoostAmplifier) && jumpBoostAmplifier >= 0 ? 2 * (jumpBoostAmplifier + 1) : 0;
+  return 8.4 + boost;
+}
+
+export function vanillaSprintJumpImpulse(yaw: number): { x: number; z: number } {
+  if (!Number.isFinite(yaw)) return { x: 0, z: 0 };
+  return { x: -Math.sin(yaw) * 4, z: Math.cos(yaw) * 4 };
+}
+
 export function collides(world: World, x: number, y: number, z: number): boolean {
   const x0 = Math.floor(x - HW), x1 = Math.floor(x + HW);
   const y0 = Math.floor(y), y1 = Math.floor(y + PLAYER_H);

@@ -126,7 +126,7 @@ class SoundEngine {
   private lastPlay = new Map<string, number>();
   private voices = 0;
   private pendingVoices = 0;
-  private listener = { x: 0, y: 0, z: 0, yaw: 0 };
+  private listener = { x: 0, y: 0, z: 0, yaw: 0, pitch: 0 };
   private bgm: HTMLAudioElement | null = null;
   private bgmWait = 2;
   private bgmLast = "";
@@ -213,9 +213,19 @@ class SoundEngine {
     } catch { /* localStorage can be unavailable */ }
   }
 
-  setListener(x: number, y: number, z: number, yaw: number) {
-    if (![x, y, z, yaw].every(Number.isFinite)) return;
-    this.listener = { x, y, z, yaw };
+  setListener(x: number, y: number, z: number, yaw: number, pitch = 0) {
+    if (![x, y, z, yaw, pitch].every(Number.isFinite)) return;
+    this.listener = { x, y, z, yaw, pitch };
+    const listener = this.context?.listener;
+    if (!listener || !this.context) return;
+    const cp = Math.cos(pitch), sp = Math.sin(pitch), sy = Math.sin(yaw), cy = Math.cos(yaw);
+    const forward = [-sy * cp, -sp, -cy * cp];
+    const up = [-sy * sp, cp, -cy * sp];
+    const now = this.context.currentTime;
+    const set = (param: AudioParam | undefined, value: number) => param?.setTargetAtTime(value, now, 0.015);
+    set(listener.positionX, x); set(listener.positionY, y); set(listener.positionZ, z);
+    set(listener.forwardX, forward[0]); set(listener.forwardY, forward[1]); set(listener.forwardZ, forward[2]);
+    set(listener.upX, up[0]); set(listener.upY, up[1]); set(listener.upZ, up[2]);
   }
 
   pool(directory: string, expression: RegExp): string[] {
@@ -276,18 +286,12 @@ class SoundEngine {
     if (now - (this.lastPlay.get(key) ?? -Infinity) < Math.max(0, options.minGap ?? 0.03)) return;
     if (this.voices + this.pendingVoices >= MAX_VOICES) return;
 
-    let gain = Math.max(0, Math.min(2, options.volume ?? 1)) * categoryVolume;
-    let pan = 0;
+    const gain = Math.max(0, Math.min(2, options.volume ?? 1)) * categoryVolume;
+    const range = Math.max(0.1, options.range ?? 16);
+    let distance = 0;
     if (options.at) {
-      const dx = options.at[0] - this.listener.x;
-      const dy = options.at[1] - this.listener.y;
-      const dz = options.at[2] - this.listener.z;
-      const distance = Math.hypot(dx, dy, dz);
-      const range = Math.max(0.1, options.range ?? 16);
+      distance = Math.hypot(options.at[0] - this.listener.x, options.at[1] - this.listener.y, options.at[2] - this.listener.z);
       if (!Number.isFinite(distance) || distance >= range) return;
-      gain *= Math.pow(1 - distance / range, 1.5);
-      if (distance > 0.5) pan = Math.max(-1, Math.min(1,
-        (dx * Math.cos(this.listener.yaw) - dz * Math.sin(this.listener.yaw)) / distance));
     }
     if (gain < 0.01) return;
     this.lastPlay.set(key, now);
@@ -307,22 +311,45 @@ class SoundEngine {
       source.playbackRate.value = Math.max(0.25, Math.min(4, options.pitch ?? 1));
       gainNode.gain.value = gain;
       source.connect(gainNode);
-      let panner: StereoPannerNode | null = null;
-      if (pan !== 0 && typeof context.createStereoPanner === "function") {
-        panner = context.createStereoPanner();
+
+      let spatialNode: PannerNode | StereoPannerNode | null = null;
+      if (options.at && typeof context.createPanner === "function") {
+        const panner = context.createPanner();
+        panner.panningModel = "HRTF";
+        panner.distanceModel = "linear";
+        panner.refDistance = 1;
+        panner.maxDistance = range;
+        panner.rolloffFactor = 1;
+        const audioTime = context.currentTime;
+        panner.positionX.setValueAtTime(options.at[0], audioTime);
+        panner.positionY.setValueAtTime(options.at[1], audioTime);
+        panner.positionZ.setValueAtTime(options.at[2], audioTime);
+        gainNode.connect(panner);
+        panner.connect(master);
+        spatialNode = panner;
+      } else if (options.at && typeof context.createStereoPanner === "function") {
+        gainNode.gain.value *= Math.max(0, 1 - distance / range);
+        const dx = options.at[0] - this.listener.x, dz = options.at[2] - this.listener.z;
+        const pan = distance > 0.5 ? Math.max(-1, Math.min(1,
+          (dx * Math.cos(this.listener.yaw) - dz * Math.sin(this.listener.yaw)) / distance)) : 0;
+        const panner = context.createStereoPanner();
         panner.pan.value = pan;
         gainNode.connect(panner);
         panner.connect(master);
-      } else gainNode.connect(master);
+        spatialNode = panner;
+      } else {
+        gainNode.connect(master);
+      }
+
       this.voices++;
       source.onended = () => {
         this.voices = Math.max(0, this.voices - 1);
-        source.disconnect(); gainNode.disconnect(); panner?.disconnect();
+        source.disconnect(); gainNode.disconnect(); spatialNode?.disconnect();
       };
       try { source.start(0); }
       catch {
         this.voices = Math.max(0, this.voices - 1);
-        source.disconnect(); gainNode.disconnect(); panner?.disconnect();
+        source.disconnect(); gainNode.disconnect(); spatialNode?.disconnect();
       }
     }).catch(() => undefined).finally(() => {
       this.pendingVoices = Math.max(0, this.pendingVoices - 1);

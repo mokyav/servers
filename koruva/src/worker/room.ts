@@ -1314,7 +1314,9 @@ export class Room extends DurableObject<Env> {
           const toolEnchantments = withStackEnchantments(me.itemEnchantments, me.stackData, brokenToolSlotKey, brokenToolItemId);
           const armorEnchantments = { ...toolEnchantments };
           for (let slot = 0; slot < me.armorSlots.length; slot++) Object.assign(armorEnchantments, withStackEnchantments(me.itemEnchantments, me.stackData, `armor:${slot}`, me.armorSlots[slot]));
-          const requiredMs = miningTimeSeconds(brokenBlockId, B, me.vitals.activeEffects, brokenToolItemId, BLOCKS, armorEnchantments, me.armorSlots, me.swimming) * 1000;
+          const feetBlockId = this.blockAt(Math.floor(me.p[0]), Math.floor(me.p[1] - 0.04), Math.floor(me.p[2]), me.dimensionId);
+          const onGround = BLOCKS[feetBlockId]?.solid === true;
+          const requiredMs = miningTimeSeconds(brokenBlockId, B, me.vitals.activeEffects, brokenToolItemId, BLOCKS, armorEnchantments, me.armorSlots, me.swimming, onGround) * 1000;
           if (me.digTarget !== target || me.digStartedAt === undefined || !Number.isFinite(requiredMs) || Date.now() - me.digStartedAt < requiredMs) { this.send(ws, { t: "reject", x, y, z }); return; }
           me.digTarget = undefined; me.digToolItemId = undefined; me.digToolSlotKey = undefined; me.digStartedAt = undefined;
           if (gm === "survival") {

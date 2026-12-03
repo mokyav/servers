@@ -3047,7 +3047,8 @@ class Game {
       this.digSoundT = 0.25;
       sound.block("hit", BLOCKS[id]?.key ?? "", [t.x + 0.5, t.y + 0.5, t.z + 0.5]);
     }
-    const need = miningTimeSeconds(id, B, this.vitals.activeEffects, toolId, BLOCKS, this.itemEnchantments, this.armorSlots, inLiquid(this.world, this.body.x, this.body.y + 0.3, this.body.z));
+    const underwater = inLiquid(this.world, this.body.x, this.body.y + this.eyeH, this.body.z);
+    const need = miningTimeSeconds(id, B, this.vitals.activeEffects, toolId, BLOCKS, this.itemEnchantments, this.armorSlots, underwater, !this.body.onGround);
     const progress = Math.min(1, this.digT / need);
     const bar = $("breakbar");
     bar.hidden = false;

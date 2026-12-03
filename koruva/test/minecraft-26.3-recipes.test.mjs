@@ -20,3 +20,42 @@ test("wool stair crafting consumes six wool blocks and grants four stairs",()=>{
  const made=craftFromGrid(counts,r.id,craftGridForRecipe(r),recipes);assert.equal(made.ok,true);assert.equal(made.counts[input],0);assert.equal(made.counts[output],4);
 });
 test("poplar slab and straw bed recipes are included from the attached data",()=>{assert.ok(byId.has("minecraft:poplar_slab"));assert.ok(byId.has("minecraft:straw_bed"));});
+
+test("stick recipe accepts all tagged wood plank alternatives and consumes the actual input",()=>{
+ const r=byId.get("minecraft:stick");assert.ok(r);
+ const alternatives=r.keyedChoices["#"];assert.ok(alternatives.length>=10);
+ for(const plankId of alternatives){
+  const counts=Array(MINECRAFT_ITEM_RUNTIME_ID_END+1).fill(0);counts[plankId]=2;
+  const grid=craftGridForRecipe(r,{counts});
+  const made=craftFromGrid(counts,r.id,grid,recipes);
+  assert.equal(made.ok,true,"wood plank item "+plankId);
+  assert.equal(made.counts[plankId],0,"wood plank item "+plankId);
+  assert.equal(made.counts[r.output.itemId],4,"wood plank item "+plankId);
+ }
+});
+test("wooden tool recipes accept wood alternatives; other material pickaxes craft too",()=>{
+ const woodenIds=["minecraft:wooden_pickaxe","minecraft:wooden_axe","minecraft:wooden_shovel","minecraft:wooden_hoe","minecraft:wooden_sword"];
+ for(const id of woodenIds){
+  const r=byId.get(id);assert.ok(r,id);
+  const alternatives=r.keyedChoices.X;assert.ok(alternatives.length>=10,id);
+  for(const plankId of alternatives){
+   const counts=Array(MINECRAFT_ITEM_RUNTIME_ID_END+1).fill(0);
+   counts[plankId]=r.pattern.join("").split("X").length-1;
+   counts[MINECRAFT_ITEM_TO_RUNTIME_ID["minecraft:stick"]]=r.pattern.join("").split("#").length-1;
+   const grid=craftGridForRecipe(r,{counts});
+   assert.equal(grid.length,9,id);
+   const made=craftFromGrid(counts,r.id,grid,recipes);
+   assert.equal(made.ok,true,id+" with wood item "+plankId);
+   assert.equal(made.counts[plankId],0,id+" with wood item "+plankId);
+  }
+ }
+ for(const material of ["stone","copper","iron","golden","diamond"]){
+  const r=byId.get("minecraft:"+material+"_pickaxe");assert.ok(r,material);
+  const materialId=r.keyedChoices.X[0];
+  const counts=Array(MINECRAFT_ITEM_RUNTIME_ID_END+1).fill(0);
+  counts[materialId]=3;counts[MINECRAFT_ITEM_TO_RUNTIME_ID["minecraft:stick"]]=2;
+  const made=craftFromGrid(counts,r.id,craftGridForRecipe(r,{counts}),recipes);
+  assert.equal(made.ok,true,material);
+  assert.equal(made.counts[materialId],0,material);
+ }
+});

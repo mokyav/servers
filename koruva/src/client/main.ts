@@ -7,8 +7,8 @@ import { craftFromGrid, craftGridForRecipe, craftRecipeFitsGrid, createCraftReci
 import { shouldUseTouchControls, clampJoystickDisplacement, joystickKeyCodes, wrapHotbarIndex, normalizeMobileControlPreferences, loadMobileControlPreferences, saveMobileControlPreferences } from "./mobile-controls.js";
 import { defaultPerformanceSettings, normalizePerformanceSettings, applyPerformanceLevel, AdaptiveRenderDistanceTuner } from "./performance.js";
 import type { PerformanceSettings } from "./performance.js";
-import { addEffect, createVitals, EFFECT_DEFS, type EffectId, type PlayerVitals, canSprint } from "../../shared/vitals";
-import { FOOD_DEFS } from "../../shared/food";
+import { addEffect, applyFood, createVitals, EFFECT_DEFS, type EffectId, type PlayerVitals, canSprint } from "../../shared/vitals";
+import { FOOD_DEFS, foodIdForItemKey } from "../../shared/food";
 import { DAY_LENGTH_SEC, REACH, WORLD_HEIGHT } from "../../shared/constants";
 import { DEFAULT_SKIN, type BanEntry, type GameMode, type PlayerInfo, type ServerMsg, type Skin } from "../../shared/protocol";
 import { NAME_RULE, validateName } from "../../shared/validate";
@@ -248,6 +248,8 @@ class Game {
   mouseL = false;
   mouseR = false;
   private fishingRightHeld = false;
+  private foodUseSlotKey: string | null = null;
+  private localFoodUse: { foodId: string; itemId: number; slotKey: string; remainingTicks: number } | null = null;
   private localFishing: { id:string; x:number; y:number; z:number; state:"waiting"|"bite"; biteAt:number; rodItemId:number; slotKey:string; openWater:boolean } | null = null;
   lastBreak = 0;
   lastPlace = 0;
@@ -682,11 +684,13 @@ class Game {
     addEventListener("mouseup", (e) => { if (e.button === 0) this.endPrimaryAction(); if (e.button === 2) { this.endSecondaryAction(); this.fishingRightHeld = false; } });
     addEventListener("wheel", (e) => {
       if (this.state !== "playing") return;
+      if (this.foodUseSlotKey) this.stopFoodUse();
       this.sel = wrapHotbarIndex(this.sel, e.deltaY > 0 ? 1 : -1);
       this.hotbarUI.refresh();
       this.showHeld();
     }, { passive: true });
     const clearTransientInput = () => {
+      this.stopFoodUse();
       this.resetMobileInputState();
       this.keys.clear(); this.physicalKeys.clear(); this.mobileKeys.clear();
       this.mobileJoystickKeys.clear(); this.mobileButtonKeys.clear();
@@ -730,7 +734,7 @@ class Game {
       if (e.code === "Escape") { e.preventDefault(); this.openPause("一時停止"); return; }
       if (e.repeat) { this.physicalKeys.add(e.code); this.keys.add(e.code); return; }
       this.physicalKeys.add(e.code); this.keys.add(e.code);
-      if (/^Digit[1-9]$/.test(e.code)) { this.sel = +e.code.slice(5) - 1; this.hotbarUI.refresh(); this.showHeld(); }
+      if (/^Digit[1-9]$/.test(e.code)) { if (this.foodUseSlotKey) this.stopFoodUse(); this.sel = +e.code.slice(5) - 1; this.hotbarUI.refresh(); this.showHeld(); }
       else if (e.code === "KeyE") { e.preventDefault(); this.openInventory(); }
       else if (e.code === "KeyQ") { e.preventDefault(); this.dropSelectedItem(e.ctrlKey); }
       else if (e.code === "KeyT" || e.code === "Enter" || e.code === "NumpadEnter") { e.preventDefault(); this.openChat(); }
@@ -786,10 +790,64 @@ class Game {
   }
   endPrimaryAction() { this.mouseL = false; }
   beginSecondaryAction() {
-    if (this.state !== "playing") return;
-    this.mouseR = true; this.doPlace(); this.lastPlace = performance.now();
+    if (this.state !== "playing" || this.mouseR) return;
+    this.mouseR = true;
+    if (this.startFoodUse()) { this.lastPlace = performance.now(); return; }
+    this.doPlace();
+    this.lastPlace = performance.now();
   }
-  endSecondaryAction() { this.mouseR = false; }
+
+  private startFoodUse(): boolean {
+    if (!this.survival) return false;
+    const itemId = this.hotbar[this.sel] ?? 0;
+    const foodId = foodIdForItemKey(BLOCKS[itemId]?.key ?? "");
+    if (!foodId) return false;
+    if ((this.counts[itemId] ?? 0) <= 0) { this.deny("食料を持っていません"); return true; }
+    const slotKey = `hotbar:${this.sel}`;
+    this.foodUseSlotKey = slotKey;
+    if (this.mode === "room") {
+      if (this.net.connected) this.net.send({ t: "eat", foodId, itemId, slotKey });
+      else { this.foodUseSlotKey = null; this.deny("サーバーに接続されていません"); }
+    } else {
+      const food = FOOD_DEFS[foodId];
+      this.localFoodUse = { foodId, itemId, slotKey, remainingTicks: food.eatTicks };
+    }
+    return true;
+  }
+
+  private stopFoodUse() {
+    if (this.foodUseSlotKey && this.mode === "room" && this.net.connected) this.net.send({ t: "eat-stop" });
+    this.foodUseSlotKey = null;
+    this.localFoodUse = null;
+    this.mouseR = false;
+  }
+
+  private updateLocalFoodUse(dt: number) {
+    const use = this.localFoodUse;
+    if (!use) return;
+    if (!this.mouseR || use.slotKey !== `hotbar:${this.sel}`) {
+      this.stopFoodUse();
+      return;
+    }
+    use.remainingTicks -= Math.max(0, dt) * 20;
+    if (use.remainingTicks > 0) return;
+    this.localFoodUse = null;
+    this.vitals.gameMode = this.gameMode;
+    this.vitals.foodLevel = this.hunger;
+    if (!applyFood(this.vitals, use.foodId, Math.random, false)) {
+      toast("今は食べられません");
+      return;
+    }
+    this.hunger = this.vitals.foodLevel;
+    this.useItem(use.itemId);
+    this.updateSurvivalHud();
+    renderEffects("effects-hud", this.vitals.activeEffects);
+  }
+
+  endSecondaryAction() {
+    if (this.foodUseSlotKey || this.localFoodUse) { this.stopFoodUse(); return; }
+    this.mouseR = false;
+  }
 
   private syncMobileKeys() {
     const next = new Set([...this.mobileJoystickKeys, ...this.mobileButtonKeys]);
@@ -1603,6 +1661,7 @@ class Game {
     if (this.state !== "playing" && this.state !== "inventory") return;
     this.resetMobileInputState();
     this.state = "inventory";
+    this.stopFoodUse();
     this.keys.clear(); this.physicalKeys.clear(); this.mouseL = this.mouseR = false;
     if (document.pointerLockElement && typeof document.exitPointerLock === "function") {
       try { document.exitPointerLock(); } catch { /* pointer lock is not used on touch devices */ }
@@ -1646,7 +1705,7 @@ class Game {
     this.renderCrafting();
     $("invhint").textContent = "左クリック：持つ／置く　右クリック：半分・1個　Shift+クリック：移動　完成品をクリック：クラフト";
     this.renderInventorySlots();
-    renderEffects("inventory-effects", this.vitals.activeEffects); this.renderFoodInventory();
+    renderEffects("inventory-effects", this.vitals.activeEffects);
     $("inventory").hidden = false;
   }
   private inventoryCraftGrid(): number[] {
@@ -2885,7 +2944,7 @@ class Game {
     $("experience-fill").style.width = `${xp.progress * 100}%`;
     $("experience-bar").setAttribute("aria-valuenow", String(Math.round(xp.progress * 100)));
     renderEffects("effects-hud",v.activeEffects);
-    if (!$("inventory").hidden) { renderEffects("inventory-effects",v.activeEffects); this.renderFoodInventory(); }
+    if (!$("inventory").hidden) renderEffects("inventory-effects",v.activeEffects);
     const vision=$("visionfx"); vision.className=["blindness","darkness","nausea"].filter(id=>this.effectAmp(id as EffectId)>=0).join(" ");
     this.canvas.classList.toggle("nightvision", this.effectAmp("night_vision") >= 0 || this.effectAmp("conduit_power") >= 0);
     if(event==="death"||(!wasDead&&v.dead)){this.body.vx=this.body.vy=this.body.vz=0;toast("死亡しました",2500);}
@@ -2921,13 +2980,6 @@ class Game {
     if (previous.eatingFoodId && !next.eatingFoodId && next.foodLevel > previous.foodLevel) {
       sound.fx("random/burp", { volume: 0.65, key: "food-finished", minGap: 0.3 });
     }
-  }
-
-  renderFoodInventory() {
-    const el=$("food-items"); if(!el)return; el.textContent="";
-    const entries=Object.values(FOOD_DEFS).filter(f=>(this.vitals.foodCounts[f.id]??0)>0);
-    if(!entries.length){const d=document.createElement("span");d.textContent="食料なし";el.appendChild(d);return;}
-    for(const food of entries){const b=document.createElement("button");b.className="food-button";b.textContent=this.vitals.eatingFoodId===food.id?`${food.name} 食事中…`:`${food.name} ×${this.vitals.foodCounts[food.id]}`;b.title=`満腹度 +${food.foodLevel} / 隠し満腹度 +${food.saturation}`;b.disabled=!this.survival||!!this.vitals.eatingFoodId||(this.vitals.foodLevel>=20&&!food.canEatWhenFull);b.addEventListener("click",()=>this.net.send({t:"eat",foodId:food.id}));el.appendChild(b);}
   }
 
   /** ゲームモード変更時に、モードに応じた飛行状態へ正規化する。 */
@@ -3617,6 +3669,8 @@ class Game {
     this.mobModels.update(now / 1000);
     this.mobModels.setRenderDistance?.(this.body.x, this.body.y, this.body.z, this.settings.entityRenderDistance);
     this.projectileEntities.update();
+    this.updateLocalFoodUse(dt);
+    if (this.foodUseSlotKey && this.foodUseSlotKey !== `hotbar:${this.sel}`) this.stopFoodUse();
     this.drops.setLight(0.3 + 0.7 * sky.daylight);
     this.updateOwnModel(dt, sky.daylight);
     this.updateInfo();
@@ -3748,7 +3802,7 @@ class Game {
     if (active) {
       if (this.survival) { if (this.mouseL) this.updateDig(dt); else this.stopDig(); }
       else if (this.mouseL && now - this.lastBreak > 190) { this.doBreak(); this.lastBreak = now; }
-      if (this.mouseR && now - this.lastPlace > 220) { this.doPlace(); this.lastPlace = now; }
+      if (this.mouseR && !this.foodUseSlotKey && now - this.lastPlace > 220) { this.doPlace(); this.lastPlace = now; }
     } else if (this.survival) this.stopDig();
 
     // カメラ: Vキーで一人称 → 三人称 → 三人称（前）を循環する。

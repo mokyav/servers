@@ -27,6 +27,7 @@ import { FOOD_DEFS, FOOD_ITEM_KEYS, foodIdForItemKey } from "../../shared/food";
 import { MOB_TYPES, type MobInfo, type MobType, type ProjectileInfo } from "../../shared/entities";
 import { createMob, hasClearLine, MOB_PROFILES, stepMobAI } from "../../shared/mob-ai.js";
 import { rollMobFoodLoot, rollMobMaterialLoot } from "../../shared/mob-loot.js";
+import { inventoryStorageCapacity, maxInventoryCountForItemKey } from "../../shared/inventory-stacks.js";
 import { addExperience, rollMobExperience, getExperienceProgress, experienceThreshold, experienceDropOnDeath, takeExperienceFromDrop } from "../../shared/experience.js";
 import { NATURAL_MOB_DIMENSIONS, NATURAL_MOB_MAX_PER_DIMENSION, chooseNaturalMobType, daylightAtTime, findNaturalSpawnSpot, findNaturalSpawnGroup, naturalMobSpawnGroupSize, isNaturalMobSpawnDue, shouldDespawnNaturalMob } from "../../shared/natural-spawning.js";
 import { mobDimensionId, mobsForDimension, normalizeSavedMobs, withMobDimension } from "../../shared/mob-dimensions.js";
@@ -178,7 +179,7 @@ interface FishingSession {
 function normalizeInventory(raw: unknown): number[] {
   const counts = new Array(BLOCKS.length).fill(0);
   if (!Array.isArray(raw)) return counts;
-  for (const id of INVENTORY_ITEMS) { const v = raw[id]; if (typeof v === "number" && Number.isFinite(v) && v > 0) counts[id] = Math.min(MAX_STACK, Math.floor(v)); }
+  for (const id of INVENTORY_ITEMS) { const v = raw[id]; if (typeof v === "number" && Number.isFinite(v) && v > 0) counts[id] = Math.min(maxInventoryCountForItemKey(BLOCKS[id]?.key ?? ""), Math.floor(v)); }
   return counts;
 }
 
@@ -488,12 +489,12 @@ export class Room extends DurableObject<Env> {
       me.vitals = normalizeVitals(storedVitals ?? me.vitals, this.meta.mode ?? "creative");
       const storedCounts = savedPlayer?.hasInventory ? saveSnapshot?.inventory as number[] : undefined;
       me.counts = normalizeInventory(resolveInitialInventory(storedCounts, msg.counts, me.host));
-      const migratedFoodInventory = this.migrateLegacyFoodInventory(me);
       me.armorSlots = normalizeArmorSlots(saveSnapshot?.armorSlots ?? msg.armorSlots, BLOCKS, me.counts, (this.meta.mode ?? "creative") === "creative");
       const storedEnchants = me.cid ? await this.ctx.storage.get<unknown>("enchantments:" + me.cid) : undefined;
       const storedStackData = me.cid ? await this.ctx.storage.get<unknown>("stack-data:" + me.cid) : undefined;
       me.stackData = validateStackComponents(storedStackData ?? msg.stackData, BLOCKS, me.counts);
       if (storedStackData === undefined && me.cid) await this.ctx.storage.put("stack-data:" + me.cid, me.stackData);
+      const migratedFoodInventory = this.migrateLegacyFoodInventory(me);
       me.itemEnchantments = normalizeItemEnchantments(storedEnchants ?? me.itemEnchantments, BLOCKS);
       const storedElytraDamage = me.cid ? await this.ctx.storage.get<unknown>("elytra:" + me.cid) : undefined;
       me.elytraDamage = Number.isFinite(storedElytraDamage) ? Math.max(0, Math.min(432, Math.floor(Number(storedElytraDamage)))) : me.elytraDamage;
@@ -2319,12 +2320,17 @@ export class Room extends DurableObject<Env> {
       const itemId = itemKey ? MINECRAFT_ITEM_TO_RUNTIME_ID[`minecraft:${itemKey}`] : 0;
       const count = Number.isSafeInteger(rawCount) ? Math.max(0, Number(rawCount)) : 0;
       if (count > 0 && Number.isSafeInteger(itemId) && itemId > 0 && INVENTORY_ITEMS.includes(itemId)) {
-        st.counts[itemId] = Math.min(MAX_STACK, (st.counts[itemId] ?? 0) + count);
-        changed = true;
-      }
-      if (count > 0) {
-        st.vitals.foodCounts[foodId] = 0;
-        changed = true;
+        const current = st.counts[itemId] ?? 0;
+        const available = inventoryStorageCapacity(st.stackData, itemId, BLOCKS, current);
+        const moved = Math.min(count, available);
+        if (moved > 0) {
+          st.counts[itemId] = Math.min(maxInventoryCountForItemKey(BLOCKS[itemId]?.key ?? ""), current + moved);
+          changed = true;
+        }
+        st.vitals.foodCounts[foodId] = count - moved;
+        if (count !== moved) changed = true;
+      } else if (count > 0) {
+        st.vitals.foodCounts[foodId] = count;
       }
     }
     if (st.vitals.eatingFoodId) {

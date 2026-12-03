@@ -18,22 +18,22 @@ const MOB_TYPES = [
 
 /** Food rewards are kept in the server-authoritative food inventory. */
 const FOOD_TABLE = {
-  chicken: [{ foodId: "raw_chicken", min: 1, max: 2 }],
-  cod: [{ foodId: "raw_cod", min: 1, max: 1 }],
-  guardian: [{ foodId: "raw_cod", min: 0, max: 1 }],
-  elder_guardian: [{ foodId: "raw_cod", min: 0, max: 1 }],
-  salmon: [{ foodId: "raw_salmon", min: 1, max: 1 }],
+  chicken: [{ foodId: "raw_chicken", cookedFoodId: "cooked_chicken", min: 1, max: 2 }],
+  cod: [{ foodId: "raw_cod", cookedFoodId: "cooked_cod", min: 1, max: 1 }],
+  guardian: [{ foodId: "raw_cod", cookedFoodId: "cooked_cod", min: 0, max: 1 }],
+  elder_guardian: [{ foodId: "raw_cod", cookedFoodId: "cooked_cod", min: 0, max: 1 }],
+  salmon: [{ foodId: "raw_salmon", cookedFoodId: "cooked_salmon", min: 1, max: 1 }],
   tropical_fish: [{ foodId: "raw_tropical_fish", min: 1, max: 1 }],
   pufferfish: [{ foodId: "pufferfish", min: 1, max: 1 }],
-  dolphin: [{ foodId: "raw_cod", min: 0, max: 1 }],
-  polar_bear: [{ foodId: "raw_cod", min: 0, max: 1 }, { foodId: "raw_salmon", min: 0, max: 1 }],
-  cow: [{ foodId: "raw_beef", min: 1, max: 3 }],
-  mooshroom: [{ foodId: "raw_beef", min: 1, max: 3 }],
-  pig: [{ foodId: "raw_pork", min: 1, max: 3 }],
-  hoglin: [{ foodId: "raw_pork", min: 2, max: 4 }],
+  dolphin: [{ foodId: "raw_cod", cookedFoodId: "cooked_cod", min: 0, max: 1 }],
+  polar_bear: [{ foodId: "raw_cod", cookedFoodId: "cooked_cod", min: 0, max: 1 }, { foodId: "raw_salmon", cookedFoodId: "cooked_salmon", min: 0, max: 1 }],
+  cow: [{ foodId: "raw_beef", cookedFoodId: "cooked_beef", min: 1, max: 3 }],
+  mooshroom: [{ foodId: "raw_beef", cookedFoodId: "cooked_beef", min: 1, max: 3 }],
+  pig: [{ foodId: "raw_pork", cookedFoodId: "cooked_pork", min: 1, max: 3 }],
+  hoglin: [{ foodId: "raw_pork", cookedFoodId: "cooked_pork", min: 2, max: 4 }],
   zoglin: [{ foodId: "rotten_flesh", min: 0, max: 2 }],
-  sheep: [{ foodId: "raw_mutton", min: 1, max: 2 }],
-  rabbit: [{ foodId: "raw_rabbit", min: 0, max: 1 }],
+  sheep: [{ foodId: "raw_mutton", cookedFoodId: "cooked_mutton", min: 1, max: 2 }],
+  rabbit: [{ foodId: "raw_rabbit", cookedFoodId: "cooked_rabbit", min: 0, max: 1 }],
   zombie: [{ foodId: "rotten_flesh", min: 0, max: 2 }],
   zombie_villager: [{ foodId: "rotten_flesh", min: 0, max: 2 }],
   zombie_horse: [{ foodId: "rotten_flesh", min: 0, max: 2 }],
@@ -167,7 +167,7 @@ function sample01(random) {
 }
 
 /** Roll a compact food reward. Unknown mobs and malformed random sources are safe. */
-export function rollMobFoodLoot(type, random = Math.random, lootingLevel = 0) {
+export function rollMobFoodLoot(type, random = Math.random, lootingLevel = 0, burning = false) {
   const entries = MOB_FOOD_LOOT[type] ?? [];
   const result = {};
   const looting = Number.isInteger(lootingLevel) ? Math.max(0, Math.min(3, lootingLevel)) : 0;
@@ -175,13 +175,13 @@ export function rollMobFoodLoot(type, random = Math.random, lootingLevel = 0) {
     const base = entry.min + Math.floor(sample01(random) * (entry.max - entry.min + 1));
     const bonus = looting ? Math.floor(sample01(random) * (looting + 1)) : 0;
     const count = base + bonus;
-    if (count > 0) result[entry.foodId] = (result[entry.foodId] ?? 0) + count;
+    if (count > 0) { const foodId = burning && entry.cookedFoodId ? entry.cookedFoodId : entry.foodId; result[foodId] = (result[foodId] ?? 0) + count; }
   }
   return result;
 }
 
 /** Merge food rewards into the existing food inventory without accepting arbitrary keys. */
-const LOOT_FOOD_IDS = new Set(Object.values(MOB_FOOD_LOOT).flat().map(entry => entry.foodId));
+const LOOT_FOOD_IDS = new Set(Object.values(MOB_FOOD_LOOT).flat().flatMap(entry => [entry.foodId, entry.cookedFoodId].filter(Boolean)));
 export function applyMobFoodLoot(foodCounts, loot, maxCount = 999) {
   const source = foodCounts && typeof foodCounts === "object" && !Array.isArray(foodCounts) ? foodCounts : {};
   const next = { ...source };

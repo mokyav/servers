@@ -1,5 +1,5 @@
 import { MINECRAFT_ITEM_TO_RUNTIME_ID } from "./minecraft-item-runtime.js";
-import { miningSpeedMultiplier } from "./item-mechanics.js";
+import { miningSpeedMultiplier, toolKindForItemId } from "./item-mechanics.js";
 import { getItemEnchantment } from "./enchantments.js";
 import { MINECRAFT_26_3_CRAFTING_SHAPED_SOURCE } from "./minecraft-26.3-crafting-shaped-source.js";
 import { MINECRAFT_26_3_CRAFTING_SHAPELESS_SOURCE } from "./minecraft-26.3-crafting-shapeless-source.js";
@@ -100,9 +100,9 @@ function normalizedBlockKey(blockId, blocks) {
 
 function pickaxeHarvestLevel(itemId, blocks) {
   const key = String(blocks?.[itemId]?.key ?? "").replace(/^minecraft:/, "");
-  const match = key.match(/^(wooden|golden|stone|iron|diamond|netherite)_pickaxe$/);
+  const match = key.match(/^(wooden|golden|stone|copper|iron|diamond|netherite)_pickaxe$/);
   if (!match) return -1;
-  return { wooden: 0, golden: 0, stone: 1, iron: 2, diamond: 3, netherite: 4 }[match[1]];
+  return { wooden: 0, golden: 0, stone: 1, copper: 1, iron: 2, diamond: 3, netherite: 4 }[match[1]];
 }
 
 function minimumHarvestLevel(blockId, B, blocks) {
@@ -117,9 +117,21 @@ function minimumHarvestLevel(blockId, B, blocks) {
   return null;
 }
 
-/** True when the held pickaxe meets the block's minimum harvest tier. */
+/** Match 26.3's tool category and needs_*_tool tags; legacy fixtures keep old tier rules. */
 export function canHarvestBlock(blockId, heldItemId, B, blocks) {
   if (!Number.isInteger(blockId) || blockId <= 0) return false;
+  const block = blocks?.[blockId];
+  if (typeof block?.requiresCorrectToolForDrops === "boolean") {
+    if (!block.requiresCorrectToolForDrops) return true;
+    const kind = toolKindForItemId(heldItemId, blocks);
+    if (kind === "hand" || !Array.isArray(block.mineableBy) || !block.mineableBy.includes(kind)) return false;
+    const key = String(blocks?.[heldItemId]?.key || "").replace(/^minecraft:/, "");
+    const tier = key.startsWith("netherite_") ? 4
+      : key.startsWith("diamond_") ? 3
+        : key.startsWith("iron_") ? 2
+          : key.startsWith("stone_") || key.startsWith("copper_") ? 1 : 0;
+    return tier >= Math.max(0, Number(block.minimumToolTier) || 0);
+  }
   const required = minimumHarvestLevel(blockId, B, blocks);
   if (required === null) return true;
   return pickaxeHarvestLevel(heldItemId, blocks) >= required;
@@ -199,8 +211,8 @@ export function getBlockDrops(blockId, B, blockItemId, options = {}) {
   const key = String(stateMeta?.[blockId]?.token || blocks[blockId]?.key || "").replace(/^minecraft:/, "");
   const toolId = Number.isInteger(options.toolItemId) ? options.toolItemId : 0;
   const toolKey = String(blocks[toolId]?.key || "").replace(/^minecraft:/, "");
-  const isPickaxe = /_(?:wooden|stone|iron|golden|diamond|netherite)_pickaxe$/.test(`_${toolKey}`) || /^(?:wooden|stone|iron|golden|diamond|netherite)_pickaxe$/.test(toolKey);
-  const tier = toolKey.startsWith("netherite_") ? 4 : toolKey.startsWith("diamond_") ? 3 : toolKey.startsWith("iron_") ? 2 : toolKey.startsWith("stone_") ? 1 : toolKey.startsWith("golden_") || toolKey.startsWith("wooden_") ? 0 : -1;
+  const isPickaxe = /_(?:wooden|stone|copper|iron|golden|diamond|netherite)_pickaxe$/.test(`_${toolKey}`) || /^(?:wooden|stone|copper|iron|golden|diamond|netherite)_pickaxe$/.test(toolKey);
+  const tier = toolKey.startsWith("netherite_") ? 4 : toolKey.startsWith("diamond_") ? 3 : toolKey.startsWith("iron_") ? 2 : toolKey.startsWith("stone_") || toolKey.startsWith("copper_") ? 1 : toolKey.startsWith("golden_") || toolKey.startsWith("wooden_") ? 0 : -1;
   const enchantments = options.enchantments || {};
   const silk = (Number(enchantments.silk_touch) || 0) > 0;
   const fortune = silk ? 0 : Math.max(0, Math.min(3, Math.floor(Number(enchantments.fortune) || 0)));
@@ -212,6 +224,7 @@ export function getBlockDrops(blockId, B, blockItemId, options = {}) {
   const result = (id, count = 1) => id > 0 && count > 0 ? [{ itemId: id, count }] : [];
 
   if (blockId === B.BEDROCK || blockId === B.WATER || blockId === B.LAVA || key === "bedrock" || key.endsWith("_air")) return [];
+  if (blocks[blockId]?.requiresCorrectToolForDrops === true && !canHarvestBlock(blockId, toolId, B, blocks)) return [];
   if (blockId === B.GRASS || key === "grass_block") return result(block(B.DIRT));
   if (blockId === B.STONE || key === "stone") {
     if (!isPickaxe || tier < 0) return [];
@@ -419,27 +432,34 @@ export function resolveInitialInventory(storedCounts, claimedCounts, isHost) {
   return isHost && Array.isArray(claimedCounts) ? claimedCounts : [];
 }
 
-export function miningTimeSeconds(blockId, B, effects = [], toolItemId = 0, blocks = [], itemEnchantments = {}, armorSlots = [], underwater = false) {
+export function miningTimeSeconds(blockId, B, effects = [], toolItemId = 0, blocks = [], itemEnchantments = {}, armorSlots = [], underwater = false, onGround = true) {
   if (!Number.isInteger(blockId) || blockId <= 0) return 0;
-  if (blockId === B.BEDROCK || blockId === MINECRAFT_ITEM_TO_RUNTIME_ID["minecraft:bedrock"]) return Infinity;
-  const hardness = {
+  const block = blocks?.[blockId];
+  const key = normalizedBlockKey(blockId, blocks);
+  const legacyHardness = {
     [B.LEAVES]: 0.25, [B.GLASS]: 0.35, [B.SNOW]: 0.3,
     [B.DIRT]: 0.55, [B.GRASS]: 0.6, [B.SAND]: 0.5, [B.GRAVEL]: 0.6,
     [B.LOG]: 1.1, [B.PLANKS]: 1.0, [B.STONE]: 1.8, [B.COBBLE]: 1.8,
     [B.BRICK]: 1.8, [B.ORE]: 2.4, [B.LAMP]: 0.5,
     [B.RED]: 0.8, [B.BLUE]: 0.8, [B.YELLOW]: 0.8, [B.WHITE]: 0.8,
   };
-  let need = hardness[blockId] ?? 1;
+  const hardness = Number.isFinite(block?.hardness) ? block.hardness : (legacyHardness[blockId] ?? (blockId === B.BEDROCK || key === "bedrock" ? -1 : 1));
+  if (hardness < 0 || blockId === B.BEDROCK || key === "bedrock") return Infinity;
+  if (hardness === 0) return 0;
+  if (!Number.isFinite(hardness)) return Infinity;
   const amp = (id) => {
-    const e = effects.find((v) => v.effectId === id && v.durationTicks > 0);
-    return e ? Math.max(0, Number.isInteger(e.amplifier) ? e.amplifier : 0) : -1;
+    const effect = effects.find((entry) => entry.effectId === id && entry.durationTicks > 0);
+    return effect ? Math.max(0, Number.isInteger(effect.amplifier) ? effect.amplifier : 0) : -1;
   };
+  let speed = miningSpeedMultiplier(blockId, toolItemId, blocks, itemEnchantments);
   const haste = amp("haste"), fatigue = amp("mining_fatigue");
-  if (haste >= 0) need /= 1 + 0.2 * (haste + 1);
-  if (fatigue >= 0) need *= 1 + 0.3 * (fatigue + 1);
-  const toolSpeed = miningSpeedMultiplier(blockId, toolItemId, blocks, itemEnchantments);
-  if (toolSpeed > 1) need /= toolSpeed;
+  if (haste >= 0) speed *= 1 + 0.2 * (haste + 1);
+  if (fatigue >= 0) speed *= Math.pow(0.3, fatigue + 1);
   const hasAquaAffinity = Array.isArray(armorSlots) && armorSlots.some((itemId) => getItemEnchantment(itemEnchantments, itemId, "aqua_affinity") > 0);
-  if (underwater && !hasAquaAffinity) need *= 5;
-  return need;
+  if (underwater && !hasAquaAffinity) speed *= 0.2;
+  if (!onGround) speed *= 0.2;
+  const correctTool = canHarvestBlock(blockId, toolItemId, B, blocks);
+  const divisor = correctTool ? 30 : 100;
+  const progressPerTick = speed / hardness / divisor;
+  return progressPerTick > 0 ? 0.05 / progressPerTick : Infinity;
 }

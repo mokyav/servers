@@ -2626,7 +2626,8 @@ class Game {
 
   private updateAudio(dt: number) {
     const body = this.body;
-    sound.setListener(body.x, body.y + this.eyeH, body.z, this.yaw);
+    this.camera.updateWorldMatrix(true, false);
+    sound.setListener(this.camera.position.x, this.camera.position.y, this.camera.position.z, this.camera.rotation.y);
     if (this.state === "playing" && this.vitals.eatingFoodId) {
       this.eatSoundT -= dt;
       if (this.eatSoundT <= 0) {
@@ -3047,7 +3048,9 @@ class Game {
       this.digSoundT = 0.25;
       sound.block("hit", BLOCKS[id]?.key ?? "", [t.x + 0.5, t.y + 0.5, t.z + 0.5]);
     }
-    const need = miningTimeSeconds(id, B, this.vitals.activeEffects, toolId, BLOCKS, this.itemEnchantments, this.armorSlots, inLiquid(this.world, this.body.x, this.body.y + 0.3, this.body.z));
+    const eyeBlock = this.world.get(Math.floor(this.body.x), Math.floor(this.body.y + this.eyeH), Math.floor(this.body.z));
+    const eyeInWater = String(BLOCKS[eyeBlock]?.key ?? "").endsWith("water");
+    const need = miningTimeSeconds(id, B, this.vitals.activeEffects, toolId, BLOCKS, this.itemEnchantments, this.armorSlots, eyeInWater, this.body.onGround);
     const progress = Math.min(1, this.digT / need);
     const bar = $("breakbar");
     bar.hidden = false;
@@ -3774,15 +3777,15 @@ class Game {
         const slowFall = this.effectAmp("slow_falling");
         if (levitation >= 0) b.vy += ((0.9 + 0.25 * levitation) - b.vy) * Math.min(1, dt * 4);
         else if (slowFall >= 0) b.vy = Math.max(-2, b.vy - 2 * dt);
-        else b.vy = Math.max(-50, b.vy - 28 * dt);
+        else b.vy = Math.max(-50, b.vy - 32 * dt);
         if (jump && b.onGround) {
-          b.vy = 8.6 + Math.max(0,this.effectAmp("jump_boost")+1)*1.2;
+          b.vy = 8.4 + Math.max(0,this.effectAmp("jump_boost")+1)*2.0;
           // ダッシュジャンプ: Java版 LivingEntity#jumpFromGround は踏切時の水平速度に
           // 進行方向(yaw基準)への追加インパルスを加える(スプリント中のみ)。
           // これが無いと「ダッシュジャンプ」の飛距離・加速感が本家とズレる。
           if (sprint) {
-            b.vx += -Math.sin(this.yaw) * 0.2;
-            b.vz += Math.cos(this.yaw) * 0.2;
+            b.vx += -Math.sin(this.yaw) * 4.0;
+            b.vz += Math.cos(this.yaw) * 4.0;
           }
           if(this.mode==="room"&&this.survival)this.net.send({t:"jump"});
         }
@@ -3855,18 +3858,17 @@ class Game {
   }
 
   sendPos(now: number) {
-    if (!this.net.connected || now - this.lastSend < 100) return;
+    if (!this.net.connected || now - this.lastSend < 50) return;
     const b = this.body, l = this.lastSent;
     const moved = Math.abs(b.x - l.x) + Math.abs(b.y - l.y) + Math.abs(b.z - l.z) > 0.01 || Math.abs(this.yaw - l.yaw) > 0.01 || Math.abs(this.pitch - l.pitch) > 0.01 || this.sneaking !== this.lastSentSneak || this.fallFlying !== this.lastSentFallFlying;
     if (!moved && now - this.lastSend < 1000) return;
     this.lastSend = now;
     this.lastSent = { x: b.x, y: b.y, z: b.z, yaw: this.yaw, pitch: this.pitch };
     this.lastSentSneak = this.sneaking; this.lastSentFallFlying = this.fallFlying;
-    const r2 = (n: number) => Math.round(n * 100) / 100;
     // ダッシュのサーバー通知も updatePlayer と同じ「前進入力あり」条件に合わせる
     // (Shiftだけで静止していても、サーバー側がダッシュ扱いで満腹度を消費しないように)。
     const sprintFlag = !this.sneaking && (this.keys.has("ShiftLeft") || this.keys.has("ShiftRight")) && this.keys.has("KeyW");
-    this.net.send({ t: "pos", p: [r2(b.x), r2(b.y), r2(b.z)], r: [r2(this.yaw), r2(this.pitch)], sprint: sprintFlag, sneak: this.sneaking || undefined, swimming: inLiquid(this.world,b.x,b.y+0.3,b.z), fallFlying: this.fallFlying || undefined, flightStrafe: this.fallFlying ? ((this.keys.has("KeyD")?1:0)-(this.keys.has("KeyA")?1:0)) : 0 });
+    this.net.send({ t: "pos", p: [b.x, b.y, b.z], r: [this.yaw, this.pitch], sprint: sprintFlag, sneak: this.sneaking || undefined, swimming: inLiquid(this.world,b.x,b.y+0.3,b.z), fallFlying: this.fallFlying || undefined, flightStrafe: this.fallFlying ? ((this.keys.has("KeyD")?1:0)-(this.keys.has("KeyA")?1:0)) : 0 });
   }
 
   updateInfo() {

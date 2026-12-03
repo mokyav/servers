@@ -11,6 +11,14 @@ npm run dev          # クライアントをビルドして wrangler dev (http:/
 ```
 2つのブラウザタブ(または別ブラウザ)を開き、片方で「ルームを作成」→ 表示されたコードをもう片方で「参加」。
 
+### プレイテスト用サーバー（ローカル・同じLAN内）
+
+```bash
+npm run dev:play
+```
+
+ブラウザで `http://localhost:8787` を開くと、Workers / Durable Objects を含むローカル環境でそのままプレイできます。スマホや別PCから試す場合は、同じWi-Fiに接続し、MacのLAN IPを使って `http://<MacのLAN IP>:8787` を開いてください（外部公開URLではなく、同じLAN内だけのテスト用です）。終了はターミナルで `Ctrl+C` です。
+
 クライアントだけ高速に開発したい場合: ターミナル1で `npx wrangler dev`、ターミナル2で `npm run dev:client`(Vite が /api と /ws を 8787 へプロキシ)。
 
 ## デプロイ

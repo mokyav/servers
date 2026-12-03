@@ -487,11 +487,11 @@ export class Room extends DurableObject<Env> {
       me.vitals = normalizeVitals(storedVitals ?? me.vitals, this.meta.mode ?? "creative");
       const storedCounts = savedPlayer?.hasInventory ? saveSnapshot?.inventory as number[] : undefined;
       me.counts = normalizeInventory(resolveInitialInventory(storedCounts, msg.counts, me.host));
-      const migratedFoodInventory = this.migrateLegacyFoodInventory(me);
       me.armorSlots = normalizeArmorSlots(saveSnapshot?.armorSlots ?? msg.armorSlots, BLOCKS, me.counts, (this.meta.mode ?? "creative") === "creative");
       const storedEnchants = me.cid ? await this.ctx.storage.get<unknown>("enchantments:" + me.cid) : undefined;
       const storedStackData = me.cid ? await this.ctx.storage.get<unknown>("stack-data:" + me.cid) : undefined;
       me.stackData = validateStackComponents(storedStackData ?? msg.stackData, BLOCKS, me.counts);
+      const migratedFoodInventory = this.migrateLegacyFoodInventory(me);
       if (storedStackData === undefined && me.cid) await this.ctx.storage.put("stack-data:" + me.cid, me.stackData);
       me.itemEnchantments = normalizeItemEnchantments(storedEnchants ?? me.itemEnchantments, BLOCKS);
       const storedElytraDamage = me.cid ? await this.ctx.storage.get<unknown>("elytra:" + me.cid) : undefined;
@@ -499,6 +499,7 @@ export class Room extends DurableObject<Env> {
       me.fallFlying = false;
       if (migratedFoodInventory) {
         await this.persistInventory(ws, me);
+        await this.persistStackData(ws, me);
         await this.persistVitals(me);
       }
       if (savedPlayer && savedPlayer.source !== "snapshot") {
@@ -2392,19 +2393,45 @@ export class Room extends DurableObject<Env> {
   private migrateLegacyFoodInventory(st: PlayerState) {
     let changed = false;
     const legacy = st.vitals.foodCounts && typeof st.vitals.foodCounts === "object" ? st.vitals.foodCounts : {};
+    const slotKeys = [
+      ...Array.from({ length: 9 }, (_, index) => `hotbar:${index}`),
+      ...Array.from({ length: 27 }, (_, index) => `main:${index}`),
+    ];
+    const nextStackData = { ...st.stackData };
     for (const [foodId, rawCount] of Object.entries(legacy)) {
       const itemKey = FOOD_ITEM_KEYS[foodId];
       const itemId = itemKey ? MINECRAFT_ITEM_TO_RUNTIME_ID[`minecraft:${itemKey}`] : 0;
-      const count = Number.isSafeInteger(rawCount) ? Math.max(0, Number(rawCount)) : 0;
-      if (count > 0 && Number.isSafeInteger(itemId) && itemId > 0 && INVENTORY_ITEMS.includes(itemId)) {
-        st.counts[itemId] = Math.min(MAX_STACK, (st.counts[itemId] ?? 0) + count);
+      let remaining = Number.isSafeInteger(rawCount) ? Math.max(0, Number(rawCount)) : 0;
+      if (!itemId || !INVENTORY_ITEMS.includes(itemId) || remaining <= 0) continue;
+
+      // Merge into existing food stacks first, then use empty hotbar and main slots.
+      for (const slotKey of slotKeys) {
+        const stack = nextStackData[slotKey];
+        if (stack?.itemId !== itemId || !Number.isSafeInteger(stack.count) || stack.count >= MAX_STACK) continue;
+        const moved = Math.min(remaining, MAX_STACK - stack.count);
+        nextStackData[slotKey] = { ...stack, count: stack.count + moved };
+        remaining -= moved;
+        if (remaining <= 0) break;
+      }
+      for (const slotKey of slotKeys) {
+        if (remaining <= 0) break;
+        if (nextStackData[slotKey]) continue;
+        const moved = Math.min(remaining, MAX_STACK);
+        nextStackData[slotKey] = { itemId, count: moved };
+        remaining -= moved;
+      }
+
+      const transferred = Math.max(0, Number(rawCount) - remaining);
+      if (transferred > 0) {
+        st.counts[itemId] = Math.min(MAX_STACK * slotKeys.length, (st.counts[itemId] ?? 0) + transferred);
         changed = true;
       }
-      if (count > 0) {
-        st.vitals.foodCounts[foodId] = 0;
+      if (remaining !== Number(rawCount)) {
+        st.vitals.foodCounts[foodId] = remaining;
         changed = true;
       }
     }
+    if (changed) st.stackData = validateStackComponents(nextStackData, BLOCKS, st.counts);
     if (st.vitals.eatingFoodId) {
       st.vitals.eatingFoodId = undefined;
       st.vitals.eatingTicksRemaining = 0;

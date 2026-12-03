@@ -15,7 +15,13 @@ test("room wires server-selected initial inventory, shaped craft and mining hand
  assert.match(protocol,/t: \"dig-ready\"/);
 });
 
-test("server Mob AI uses bounded ticks, persistence and batched client updates",()=>{assert.match(room,/stepMobAI\(mob,\s*actors,\s*dt,\s*now,\s*solidAt\)/);assert.match(room,/await this\.tickMobs\(0\.2, now, online\)/);assert.match(room,/mobbatch/);assert.match(main,/case "mobbatch"/);});
+test("server Mob AI advances at 20 TPS with bounded catch-up and batched client updates",()=>{
+ assert.match(room,/stepMobAI\(mob,\s*actors,\s*dt,\s*now,\s*solidAt\)/);
+ assert.match(room,/await this\.tickMobs\(MOB_TICK_SECONDS,/);
+ assert.match(room,/const mobTicks = Math.min\(ticks, 4\)/);
+ assert.match(room,/mobbatch/);
+ assert.match(main,/case "mobbatch"/);
+});
 
 
 test("item drops persist across restart, expiry, eviction, and pickup", () => {

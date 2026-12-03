@@ -494,7 +494,7 @@ export class Room extends DurableObject<Env> {
       const storedStackData = me.cid ? await this.ctx.storage.get<unknown>("stack-data:" + me.cid) : undefined;
       me.stackData = validateStackComponents(storedStackData ?? msg.stackData, BLOCKS, me.counts);
       if (storedStackData === undefined && me.cid) await this.ctx.storage.put("stack-data:" + me.cid, me.stackData);
-      const migratedFoodInventory = this.migrateLegacyFoodInventory(me);
+      const migratedFoodInventory = await this.migrateLegacyFoodInventory(ws, me);
       me.itemEnchantments = normalizeItemEnchantments(storedEnchants ?? me.itemEnchantments, BLOCKS);
       const storedElytraDamage = me.cid ? await this.ctx.storage.get<unknown>("elytra:" + me.cid) : undefined;
       me.elytraDamage = Number.isFinite(storedElytraDamage) ? Math.max(0, Math.min(432, Math.floor(Number(storedElytraDamage)))) : me.elytraDamage;
@@ -2312,28 +2312,28 @@ export class Room extends DurableObject<Env> {
     return true;
   }
 
-  private migrateLegacyFoodInventory(st: PlayerState) {
+  private async migrateLegacyFoodInventory(ws: WebSocket, st: PlayerState) {
     let changed = false;
     const legacy = st.vitals.foodCounts && typeof st.vitals.foodCounts === "object" ? st.vitals.foodCounts : {};
     for (const [foodId, rawCount] of Object.entries(legacy)) {
       const itemKey = FOOD_ITEM_KEYS[foodId];
       const itemId = itemKey ? MINECRAFT_ITEM_TO_RUNTIME_ID[`minecraft:${itemKey}`] : 0;
       const count = Number.isSafeInteger(rawCount) ? Math.max(0, Number(rawCount)) : 0;
-      if (count > 0 && Number.isSafeInteger(itemId) && itemId > 0 && INVENTORY_ITEMS.includes(itemId)) {
-        const current = st.counts[itemId] ?? 0;
-        const available = inventoryStorageCapacity(st.stackData, itemId, BLOCKS, current);
-        const moved = Math.min(count, available);
-        if (moved > 0) {
-          st.counts[itemId] = Math.min(maxInventoryCountForItemKey(BLOCKS[itemId]?.key ?? ""), current + moved);
-          changed = true;
-        }
-        if (moved > 0) {
-          st.vitals.foodCounts[foodId] = count - moved;
-          changed = true;
-        }
-      } else if (count > 0) {
-        st.vitals.foodCounts[foodId] = count;
+      if (count <= 0 || !Number.isSafeInteger(itemId) || itemId <= 0 || !INVENTORY_ITEMS.includes(itemId)) continue;
+      const current = st.counts[itemId] ?? 0;
+      const available = inventoryStorageCapacity(st.stackData, itemId, BLOCKS, current);
+      const moved = Math.min(count, available);
+      if (moved > 0) {
+        st.counts[itemId] = Math.min(maxInventoryCountForItemKey(BLOCKS[itemId]?.key ?? ""), current + moved);
       }
+      let overflow = count - moved;
+      while (overflow > 0) {
+        const dropped = Math.min(MAX_STACK, overflow);
+        await this.spawnDrop(st.p[0], Math.max(1, st.p[1] + 0.5), st.p[2], itemId, st.dimensionId, dropped);
+        overflow -= dropped;
+      }
+      st.vitals.foodCounts[foodId] = 0;
+      changed = true;
     }
     if (st.vitals.eatingFoodId) {
       st.vitals.eatingFoodId = undefined;

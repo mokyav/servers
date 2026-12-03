@@ -72,10 +72,17 @@ ok(await room.create("ABC234", 42) === true, "ルーム作成");
 ok(await room.create("ABC234", 43) === false, "二重作成は不可");
 
 const a = await connect(room, "Alice", [3.5, 50, 1.5]);
+const sparseFoodCounts = a.att?.counts ?? [];
+const appleItemId = MINECRAFT_ITEM_TO_RUNTIME_ID["minecraft:apple"];
+const breadItemId = MINECRAFT_ITEM_TO_RUNTIME_ID["minecraft:bread"];
+const appleIndex = sparseFoodCounts.indexOf(appleItemId);
+const breadIndex = sparseFoodCounts.indexOf(breadItemId);
 ok(
   a.attachmentError === null && a.maxAttachmentBytes < 16_384 &&
-  a.att?.countsEncoding === "sparse-v1" && a.att?.counts?.length === 0,
-  "WebSocket attachment は所持数を疎配列化して16KiB未満に収める",
+  a.att?.countsEncoding === "sparse-v1" &&
+  appleIndex >= 0 && sparseFoodCounts[appleIndex + 1] === 3 &&
+  breadIndex >= 0 && sparseFoodCounts[breadIndex + 1] === 2,
+  "WebSocket attachment は初期食料を通常アイテムの疎配列として16KiB未満に保存",
 );
 const aliceBeforeRestore = room.player(a);
 aliceBeforeRestore.counts[B.STONE] = 2;

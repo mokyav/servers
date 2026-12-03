@@ -16,7 +16,7 @@ export function interpolateMobPose(from:MobPose,to:MobPose,renderAt:number):Omit
   x:from.x+(to.x-from.x)*alpha,
   y:from.y+(to.y-from.y)*alpha,
   z:from.z+(to.z-from.z)*alpha,
-  yaw:from.yaw+yawDelta*alpha,
+  yaw:Math.atan2(Math.sin(from.yaw+yawDelta*alpha),Math.cos(from.yaw+yawDelta*alpha)),
  };
 }
 

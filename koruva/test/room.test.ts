@@ -332,8 +332,14 @@ ok(h3b.inbox.some((m: any) => m.t === "init" && m.host === true), "BAN済みと�
   const id1 = p1.inbox.find((m: any) => m.t === "init").id, id2 = p2.inbox.find((m: any) => m.t === "init").id;
   const dropsOf = (sv: FakeSocket) => sv.inbox.filter((m: any) => m.t === "drop");
   await dr.applyEdit(4, 20, 3, B.COBBLE);
+  // Cobblestone requires a correct tool in Java 26.3; give P1 a wooden pickaxe.
+  const woodenPickaxeId = MINECRAFT_ITEM_TO_RUNTIME_ID["minecraft:wooden_pickaxe"];
+  dr.player(p1).counts[woodenPickaxeId] = 1;
 
-  await dr.webSocketMessage(p1, JSON.stringify({ t: "dig-start", x: 4, y: 20, z: 3 }));
+  await dr.webSocketMessage(p1, JSON.stringify({
+    t: "dig-start", x: 4, y: 20, z: 3,
+    toolItemId: woodenPickaxeId, slotKey: "hotbar:0",
+  }));
   dr.player(p1).digStartedAt = Date.now() - 10000; // 採掘時間経過をテスト内で進める
   await dr.webSocketMessage(p1, JSON.stringify({ t: "set", x: 4, y: 20, z: 3, b: 0, d: 9 }));
   ok(dropsOf(p1).length === 1 && dropsOf(p2).length === 1 && dropsOf(p3).length === 1, "サバイバルで壊すと全員にドロップが出る");
@@ -360,7 +366,10 @@ ok(h3b.inbox.some((m: any) => m.t === "init" && m.host === true), "BAN済みと�
 
   // 途中参加者にも既存のドロップが見える
   await dr.applyEdit(4, 20, 4, B.COBBLE);
-  await dr.webSocketMessage(p1, JSON.stringify({ t: "dig-start", x: 4, y: 20, z: 4 }));
+  await dr.webSocketMessage(p1, JSON.stringify({
+    t: "dig-start", x: 4, y: 20, z: 4,
+    toolItemId: woodenPickaxeId, slotKey: "hotbar:0",
+  }));
   dr.player(p1).digStartedAt = Date.now() - 10000;
   await dr.webSocketMessage(p1, JSON.stringify({ t: "set", x: 4, y: 20, z: 4, b: 0, d: 3 }));
   const late = await j("Late", { p: [4.5, 21, 3.5], cid: "cid-late-0004" });
@@ -411,7 +420,12 @@ ok(h3b.inbox.some((m: any) => m.t === "init" && m.host === true), "BAN済みと�
 
   // クリエイティブに切り替えるとドロップは消える
   await gr.applyEdit(2, 30, -1, B.COBBLE);
-  await gr.webSocketMessage(h, JSON.stringify({ t: "dig-start", x: 2, y: 30, z: -1 }));
+  const woodenPickaxeId = MINECRAFT_ITEM_TO_RUNTIME_ID["minecraft:wooden_pickaxe"];
+  gr.player(h).counts[woodenPickaxeId] = 1;
+  await gr.webSocketMessage(h, JSON.stringify({
+    t: "dig-start", x: 2, y: 30, z: -1,
+    toolItemId: woodenPickaxeId, slotKey: "hotbar:0",
+  }));
   gr.player(h).digStartedAt = Date.now() - 10000;
   await gr.webSocketMessage(h, JSON.stringify({ t: "set", x: 2, y: 30, z: -1, b: 0, d: 9 }));
   ok(h.inbox.some((m: any) => m.t === "drop"), "(サバイバルに戻してドロップを出す)");

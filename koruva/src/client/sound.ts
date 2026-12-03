@@ -126,7 +126,7 @@ class SoundEngine {
   private lastPlay = new Map<string, number>();
   private voices = 0;
   private pendingVoices = 0;
-  private listener = { x: 0, y: 0, z: 0, yaw: 0 };
+  private listener = { x: 0, y: 0, z: 0, yaw: 0, pitch: 0 };
   private bgm: HTMLAudioElement | null = null;
   private bgmWait = 2;
   private bgmLast = "";
@@ -175,6 +175,7 @@ class SoundEngine {
         this.master = this.context.createGain();
         this.master.gain.value = this.volume;
         this.master.connect(this.context.destination);
+        this.syncSpatialListener();
       }
       if (this.context.state === "suspended") void this.context.resume().catch(() => undefined);
     } catch { /* unsupported or restricted audio environment */ }
@@ -213,9 +214,33 @@ class SoundEngine {
     } catch { /* localStorage can be unavailable */ }
   }
 
-  setListener(x: number, y: number, z: number, yaw: number) {
-    if (![x, y, z, yaw].every(Number.isFinite)) return;
-    this.listener = { x, y, z, yaw };
+  setListener(x: number, y: number, z: number, yaw: number, pitch = 0) {
+    if (![x, y, z, yaw, pitch].every(Number.isFinite)) return;
+    this.listener = { x, y, z, yaw, pitch };
+    this.syncSpatialListener();
+  }
+
+  /** Keep the Web Audio listener aligned with the first-person camera. */
+  private syncSpatialListener() {
+    const listener = this.context?.listener;
+    if (!listener) return;
+    const { x, y, z, yaw, pitch } = this.listener;
+    const cosPitch = Math.cos(pitch);
+    const forwardX = -Math.sin(yaw) * cosPitch;
+    const forwardY = -Math.sin(pitch);
+    const forwardZ = -Math.cos(yaw) * cosPitch;
+    const upX = -Math.sin(yaw) * Math.sin(pitch);
+    const upY = cosPitch;
+    const upZ = -Math.cos(yaw) * Math.sin(pitch);
+    listener.positionX.value = x;
+    listener.positionY.value = y;
+    listener.positionZ.value = z;
+    listener.forwardX.value = forwardX;
+    listener.forwardY.value = forwardY;
+    listener.forwardZ.value = forwardZ;
+    listener.upX.value = upX;
+    listener.upY.value = upY;
+    listener.upZ.value = upZ;
   }
 
   pool(directory: string, expression: RegExp): string[] {
@@ -277,17 +302,22 @@ class SoundEngine {
     if (this.voices + this.pendingVoices >= MAX_VOICES) return;
 
     let gain = Math.max(0, Math.min(2, options.volume ?? 1)) * categoryVolume;
-    let pan = 0;
-    if (options.at) {
-      const dx = options.at[0] - this.listener.x;
-      const dy = options.at[1] - this.listener.y;
-      const dz = options.at[2] - this.listener.z;
+    let fallbackPan = 0;
+    let spatialRange = 16;
+    const position = options.at;
+    const canUse3dPanner = !!position && typeof this.context.createPanner === "function";
+    if (position) {
+      const dx = position[0] - this.listener.x;
+      const dy = position[1] - this.listener.y;
+      const dz = position[2] - this.listener.z;
       const distance = Math.hypot(dx, dy, dz);
-      const range = Math.max(0.1, options.range ?? 16);
-      if (!Number.isFinite(distance) || distance >= range) return;
-      gain *= Math.pow(1 - distance / range, 1.5);
-      if (distance > 0.5) pan = Math.max(-1, Math.min(1,
-        (dx * Math.cos(this.listener.yaw) - dz * Math.sin(this.listener.yaw)) / distance));
+      spatialRange = Math.max(1, options.range ?? 16);
+      if (!Number.isFinite(distance) || distance >= spatialRange) return;
+      if (!canUse3dPanner) {
+        gain *= Math.max(0, 1 - distance / spatialRange);
+        if (distance > 0.5) fallbackPan = Math.max(-1, Math.min(1,
+          (dx * Math.cos(this.listener.yaw) - dz * Math.sin(this.listener.yaw)) / distance));
+      }
     }
     if (gain < 0.01) return;
     this.lastPlay.set(key, now);
@@ -307,22 +337,44 @@ class SoundEngine {
       source.playbackRate.value = Math.max(0.25, Math.min(4, options.pitch ?? 1));
       gainNode.gain.value = gain;
       source.connect(gainNode);
-      let panner: StereoPannerNode | null = null;
-      if (pan !== 0 && typeof context.createStereoPanner === "function") {
-        panner = context.createStereoPanner();
-        panner.pan.value = pan;
-        gainNode.connect(panner);
-        panner.connect(master);
+      let spatialPanner: PannerNode | null = null;
+      let fallbackPanner: StereoPannerNode | null = null;
+      if (position && canUse3dPanner) {
+        spatialPanner = context.createPanner();
+        spatialPanner.panningModel = "HRTF";
+        spatialPanner.distanceModel = "linear";
+        spatialPanner.refDistance = 1;
+        spatialPanner.maxDistance = spatialRange;
+        spatialPanner.rolloffFactor = 1;
+        spatialPanner.coneInnerAngle = 360;
+        spatialPanner.coneOuterAngle = 360;
+        spatialPanner.coneOuterGain = 1;
+        spatialPanner.positionX.value = position[0];
+        spatialPanner.positionY.value = position[1];
+        spatialPanner.positionZ.value = position[2];
+        gainNode.connect(spatialPanner);
+        spatialPanner.connect(master);
+      } else if (fallbackPan !== 0 && typeof context.createStereoPanner === "function") {
+        fallbackPanner = context.createStereoPanner();
+        fallbackPanner.pan.value = fallbackPan;
+        gainNode.connect(fallbackPanner);
+        fallbackPanner.connect(master);
       } else gainNode.connect(master);
       this.voices++;
       source.onended = () => {
         this.voices = Math.max(0, this.voices - 1);
-        source.disconnect(); gainNode.disconnect(); panner?.disconnect();
+        source.disconnect();
+        gainNode.disconnect();
+        spatialPanner?.disconnect();
+        fallbackPanner?.disconnect();
       };
       try { source.start(0); }
       catch {
         this.voices = Math.max(0, this.voices - 1);
-        source.disconnect(); gainNode.disconnect(); panner?.disconnect();
+        source.disconnect();
+        gainNode.disconnect();
+        spatialPanner?.disconnect();
+        fallbackPanner?.disconnect();
       }
     }).catch(() => undefined).finally(() => {
       this.pendingVoices = Math.max(0, this.pendingVoices - 1);

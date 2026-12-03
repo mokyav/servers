@@ -1,6 +1,8 @@
 import { maxDurabilityForItemKey } from "./item-durability.js";
 import { normalizeItemEnchantments as normalizeEnchantments } from "./enchantments.js";
 import { getItemEnchantment, enchantmentDamageProtection } from "./enchantments.js";
+import { MINECRAFT_BLOCK_STATE_BY_RUNTIME_ID } from "./minecraft-block-runtime.js";
+import { minecraftBlockIsMineableBy, minecraftToolBaseSpeed } from "./minecraft-26.3-block-mining-data.js";
 /** Shared Java-style item mechanics used by both client prediction and the room server. */
 export function armorSlotForItemId(itemId, blocks) {
   const key = blocks[itemId]?.key;
@@ -57,33 +59,37 @@ export function applyArmorReduction(damage, armorSlots, blocks, itemEnchantments
   return protectedDamage * (1 - Math.min(0.8, protection / 25));
 }
 
+const LEGACY_MINING_TOKEN = Object.freeze({
+  grass: "grass_block", log: "oak_log", leaves: "oak_leaves", planks: "oak_planks",
+  cobble: "cobblestone", brick: "stone_bricks", lamp: "glowstone", ore: "gold_ore",
+});
+export function blockMiningTokenForId(blockId, blocks, stateMeta = null) {
+  const raw = stateMeta?.[blockId]?.token ?? blocks?.[blockId]?.key ?? MINECRAFT_BLOCK_STATE_BY_RUNTIME_ID[blockId]?.token ?? "";
+  const token = String(raw).replace(/^minecraft:/, "");
+  return LEGACY_MINING_TOKEN[token] ?? token;
+}
+export function toolMaterialForItemId(itemId, blocks) {
+  const id = String(blocks?.[itemId]?.key || "").replace(/^minecraft:/, "");
+  const match = id.match(/^(wooden|stone|copper|iron|golden|diamond|netherite)_(?:pickaxe|axe|shovel|hoe)$/);
+  return match?.[1] === "golden" ? "gold" : match?.[1] ?? null;
+}
 export function toolKindForItemId(itemId, blocks) {
-  const id = String(blocks[itemId]?.key || "").replace(/^minecraft:/, "");
-  if (/(?:^|_)(?:wooden|stone|iron|golden|diamond|netherite)_pickaxe$/.test(id)) return "pickaxe";
-  if (/(?:^|_)(?:wooden|stone|iron|golden|diamond|netherite)_axe$/.test(id)) return "axe";
-  if (/(?:^|_)(?:wooden|stone|iron|golden|diamond|netherite)_shovel$/.test(id)) return "shovel";
-  if (/(?:^|_)(?:wooden|stone|iron|golden|diamond|netherite)_hoe$/.test(id)) return "hoe";
+  const id = String(blocks?.[itemId]?.key || "").replace(/^minecraft:/, "");
+  if (/^(?:wooden|stone|copper|iron|golden|diamond|netherite)_pickaxe$/.test(id)) return "pickaxe";
+  if (/^(?:wooden|stone|copper|iron|golden|diamond|netherite)_axe$/.test(id)) return "axe";
+  if (/^(?:wooden|stone|copper|iron|golden|diamond|netherite)_shovel$/.test(id)) return "shovel";
+  if (/^(?:wooden|stone|copper|iron|golden|diamond|netherite)_hoe$/.test(id)) return "hoe";
   return "hand";
 }
-
-function toolTier(itemId, blocks) {
-  const id = String(blocks[itemId]?.key || "").replace(/^minecraft:/, "");
-  return id.startsWith("netherite_") ? 9 : id.startsWith("diamond_") ? 8 : id.startsWith("iron_") ? 6 : id.startsWith("golden_") ? 12 : id.startsWith("stone_") ? 4 : id.startsWith("wooden_") ? 2 : 1;
-}
-
-export function miningSpeedMultiplier(blockId, toolItemId, blocks, itemEnchantments = {}) {
-  const block = String(blocks[blockId]?.key || "").replace(/^minecraft:/, "");
+export function miningSpeedMultiplier(blockId, toolItemId, blocks, itemEnchantments = {}, stateMeta = null) {
+  const token = blockMiningTokenForId(blockId, blocks, stateMeta);
   const kind = toolKindForItemId(toolItemId, blocks);
-  if (kind === "hand") return 1;
-  const matches = kind === "pickaxe"
-    ? /(?:stone|ore|metal|copper|anvil|obsidian|deepslate|netherrack|blackstone|end_stone|bricks|terracotta|concrete)/.test(block)
-    : kind === "axe" ? /(?:log|wood|planks|stem|hyphae|chest|barrel|pumpkin|melon|bookshelf)/.test(block)
-      : kind === "shovel" ? /(?:dirt|grass_block|sand|gravel|snow|clay|mud|soul_sand|soul_soil|powder_snow)/.test(block)
-        : /(?:leaves|hay|target|wet_sponge)/.test(block);
-  if (!matches) return 1;
-  const tier = toolTier(toolItemId, blocks);
+  const material = toolMaterialForItemId(toolItemId, blocks);
+  if (!material || kind === "hand" || !minecraftBlockIsMineableBy(token, kind)) return 1;
+  const baseSpeed = minecraftToolBaseSpeed(material);
+  if (baseSpeed <= 0) return 1;
   const efficiency = getItemEnchantment(itemEnchantments, toolItemId, "efficiency");
-  return tier + (efficiency > 0 ? efficiency * efficiency + 1 : 0);
+  return baseSpeed + (efficiency > 0 ? efficiency * efficiency + 1 : 0);
 }
 
 export function weaponReachForItemId(itemId, blocks) {

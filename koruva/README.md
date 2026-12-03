@@ -6,10 +6,17 @@
 ## 起動
 
 ```bash
-npm install
+npm ci
 npm run dev          # クライアントをビルドして wrangler dev (http://localhost:8787)
 ```
-2つのブラウザタブ(または別ブラウザ)を開き、片方で「ルームを作成」→ 表示されたコードをもう片方で「参加」。
+
+**LAN内の別PC・スマートフォンから試す場合**は、起動PCで次を実行します。
+
+```bash
+npm run dev:lan      # 0.0.0.0:8787 でプレビューサーバーを待ち受け
+```
+
+同じWi-Fi/LANに接続した端末のブラウザで `http://<起動PCのLAN IP>:8787` を開きます。OSのファイアウォールが確認を表示した場合は、プライベートネットワークからのアクセスを許可してください。まずは同じ端末の2つのタブで、片方の「ルームを作成」→ 表示されたコードをもう片方で「参加」として同期を確認できます。
 
 クライアントだけ高速に開発したい場合: ターミナル1で `npx wrangler dev`、ターミナル2で `npm run dev:client`(Vite が /api と /ws を 8787 へプロキシ)。
 
@@ -153,3 +160,24 @@ The project includes an asset bundle derived from the provided `client.zip` and 
 ## Minecraft Java 26.3 world expansion
 
 The 26.3 data import and scope/compatibility notes are documented in [`KORUVA_26.3_EXPANSION_NOTES.md`](./KORUVA_26.3_EXPANSION_NOTES.md).  updated
+
+## Minecraft 26.3 mining / crafting preview
+
+The 26.3 mining reference data is generated from the supplied client ZIP's block hardness and block tag data. The preview checks the correct tool class and tier, mining speed, underwater/airborne penalties, and the stick/tool crafting alternatives. Use the survival room mode to exercise block breaking and resource drops.
+
+### 手動プレイ確認
+
+1. サバイバルのルームを作り、別タブまたはLAN内の端末で参加する
+2. 木材から棒を作り、複数種類の木材で木製ツールを作れることを確認する
+3. 木製・石・銅・鉄・金・ダイヤのツルハシで石や各鉱石を掘り、採掘時間とドロップ条件を比較する
+4. 水中・空中で採掘時間が変わること、離れた位置のブロック音が左右・距離で変わることを確認する
+5. 同じルームの複数プレイヤー間で採掘・ドロップ・移動が同期することを確認する
+
+
+- Recipe numeric IDs from the original 26.3 export are remapped to the current runtime item-ID range at load time; stick and wooden-tool recipes should be tested using the current inventory IDs.
+
+- The survival room drop smoke test now supplies a valid wooden pickaxe, matching the Java 26.3 correct-tool requirement for cobblestone.
+
+- The second survival break in the late-join/drop-sync test also supplies the same valid wooden pickaxe.
+
+- The host `/gamemode` drop lifecycle smoke test now provides the correct pickaxe when the room is in survival mode.

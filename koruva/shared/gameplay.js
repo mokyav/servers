@@ -1,5 +1,6 @@
 import { MINECRAFT_ITEM_TO_RUNTIME_ID } from "./minecraft-item-runtime.js";
-import { miningSpeedMultiplier } from "./item-mechanics.js";
+import { miningSpeedMultiplier, blockMiningTokenForId, toolKindForItemId, toolMaterialForItemId } from "./item-mechanics.js";
+import { getMinecraftBlockHardness, minecraftBlockRequiresCorrectTool, minecraftBlockIsMineableBy, minecraftBlockIsIncorrectForMaterial } from "./minecraft-26.3-block-mining-data.js";
 import { getItemEnchantment } from "./enchantments.js";
 import { MINECRAFT_26_3_CRAFTING_SHAPED_SOURCE } from "./minecraft-26.3-crafting-shaped-source.js";
 import { MINECRAFT_26_3_CRAFTING_SHAPELESS_SOURCE } from "./minecraft-26.3-crafting-shapeless-source.js";
@@ -94,37 +95,36 @@ export function createCraftRecipes(B) {
 
 
 
-function normalizedBlockKey(blockId, blocks) {
-  return String(blocks?.[blockId]?.key ?? "").replace(/^minecraft:/, "");
+const LEGACY_BLOCK_TOKENS = Object.freeze([
+  ["GRASS", "grass_block"], ["DIRT", "dirt"], ["STONE", "stone"], ["SAND", "sand"],
+  ["LOG", "oak_log"], ["LEAVES", "oak_leaves"], ["PLANKS", "oak_planks"], ["GLASS", "glass"],
+  ["COBBLE", "cobblestone"], ["BRICK", "bricks"], ["SNOW", "snow_block"], ["WATER", "water"],
+  ["BEDROCK", "bedrock"], ["GRAVEL", "gravel"], ["ORE", "gold_ore"], ["LAMP", "glowstone"],
+  ["COAL_ORE", "coal_ore"], ["IRON_ORE", "iron_ore"], ["GOLD_ORE", "gold_ore"],
+  ["NETHERRACK", "netherrack"], ["SOUL_SAND", "soul_sand"], ["BASALT", "basalt"],
+  ["BLACKSTONE", "blackstone"], ["END_STONE", "end_stone"],
+]);
+function normalizedBlockKey(blockId, blocks, stateMeta = null, B = null) {
+  const token = blockMiningTokenForId(blockId, blocks, stateMeta);
+  if (token) return token;
+  for (const [field, fallback] of LEGACY_BLOCK_TOKENS) {
+    if (Number.isInteger(B?.[field]) && B[field] === blockId) return fallback;
+  }
+  return "";
 }
 
-function pickaxeHarvestLevel(itemId, blocks) {
-  const key = String(blocks?.[itemId]?.key ?? "").replace(/^minecraft:/, "");
-  const match = key.match(/^(wooden|golden|stone|iron|diamond|netherite)_pickaxe$/);
-  if (!match) return -1;
-  return { wooden: 0, golden: 0, stone: 1, iron: 2, diamond: 3, netherite: 4 }[match[1]];
-}
-
-function minimumHarvestLevel(blockId, B, blocks) {
-  const key = normalizedBlockKey(blockId, blocks);
-  if (blockId === B.ORE || key === "ore") return 2;
-  if (/(?:^|_)(?:coal|nether_gold|nether_quartz)_ore$/.test(key)) return 0;
-  if (/(?:^|_)(?:iron|copper)_ore$/.test(key)) return 1;
-  if (/(?:^|_)(?:gold|redstone|lapis|diamond|emerald)_ore$/.test(key)) return 2;
-  if (/(?:ancient_debris|obsidian)/.test(key)) return 3;
-  const pickaxeBlocks = new Set([B.STONE, B.COBBLE, B.BRICK, B.SANDSTONE, B.STONE_SLAB, B.COBBLE_SLAB, B.BRICK_SLAB, B.NETHERRACK, B.BASALT, B.BLACKSTONE, B.END_STONE, B.GLOWSTONE]);
-  if (pickaxeBlocks.has(blockId) || /^(?:stone|cobble|brick|sandstone|netherrack|basalt|blackstone|end_stone|glowstone)(?:_|$)/.test(key)) return 0;
-  return null;
-}
-
-/** True when the held pickaxe meets the block's minimum harvest tier. */
-export function canHarvestBlock(blockId, heldItemId, B, blocks) {
+/** True when the held tool satisfies the Java 26.3 correct-tool and tier tags. */
+export function canHarvestBlock(blockId, heldItemId, B, blocks, stateMeta = null) {
   if (!Number.isInteger(blockId) || blockId <= 0) return false;
-  const required = minimumHarvestLevel(blockId, B, blocks);
-  if (required === null) return true;
-  return pickaxeHarvestLevel(heldItemId, blocks) >= required;
+  const token = normalizedBlockKey(blockId, blocks, stateMeta, B);
+  if (!minecraftBlockRequiresCorrectTool(token)) return true;
+  const kind = toolKindForItemId(heldItemId, blocks);
+  const material = toolMaterialForItemId(heldItemId, blocks);
+  if (!material || kind === "hand" || !minecraftBlockIsMineableBy(token, kind)) return false;
+  return !minecraftBlockIsIncorrectForMaterial(token, material);
 }
 
+/** Whether a recipe's actual ingredient footprint fits the requested crafting grid. */
 /** Whether a recipe's actual ingredient footprint fits the requested crafting grid. */
 export function craftRecipeFitsGrid(recipe, width = 3, height = 3) {
   if (!recipe || !Number.isInteger(width) || !Number.isInteger(height) || width < 1 || height < 1 || width > 3 || height > 3) return false;
@@ -152,7 +152,7 @@ export function getBlockDrop(blockId, B, blockItemId, options = {}, legacyBlocks
   if (typeof options === "number") {
     const heldItemId = options;
     const blocks = Array.isArray(legacyBlocks) ? legacyBlocks : undefined;
-    const key = normalizedBlockKey(blockId, blocks);
+    const key = normalizedBlockKey(blockId, blocks, null, B);
     const item = (name, fallback) => MINECRAFT_ITEM_TO_RUNTIME_ID[`minecraft:${name}`] || fallback;
     if ([B.BEDROCK, B.WATER, B.LAVA, B.LEAVES].includes(blockId) || /^(?:bedrock|water|lava|leaves|nether_portal|end_portal|end_gateway|fire|soul_fire)$/.test(key)) return 0;
     if (blocks && !canHarvestBlock(blockId, heldItemId, B, blocks)) return 0;
@@ -174,6 +174,8 @@ export function getBlockDrop(blockId, B, blockItemId, options = {}, legacyBlocks
   const key = normalizedBlockKey(blockId, blocks);
   const silkTouch = getToolEnchantment(options.itemEnchantments, options.toolItemId, "silk_touch") > 0;
   if (blockId === B.BEDROCK || blockId === B.WATER || blockId === B.LAVA) return 0;
+  if (Array.isArray(options.blocks) && minecraftBlockRequiresCorrectTool(key) &&
+      !canHarvestBlock(blockId, Number.isInteger(options.toolItemId) ? options.toolItemId : 0, B, blocks, options.stateMeta)) return 0;
   if (blockId === B.LEAVES || key.endsWith("_leaves") || key === "leaves") return silkTouch ? blockItemId(blockId) : 0;
   if (silkTouch) return blockItemId(blockId);
   if (blockId === B.GRASS || key === "grass_block") return blockItemId(B.DIRT);
@@ -196,11 +198,9 @@ export function getBlockDrops(blockId, B, blockItemId, options = {}) {
   if (!Number.isInteger(blockId) || blockId <= 0) return [];
   const blocks = options.blocks || [];
   const stateMeta = options.stateMeta || null;
-  const key = String(stateMeta?.[blockId]?.token || blocks[blockId]?.key || "").replace(/^minecraft:/, "");
+  const key = normalizedBlockKey(blockId, blocks, stateMeta, B);
   const toolId = Number.isInteger(options.toolItemId) ? options.toolItemId : 0;
   const toolKey = String(blocks[toolId]?.key || "").replace(/^minecraft:/, "");
-  const isPickaxe = /_(?:wooden|stone|iron|golden|diamond|netherite)_pickaxe$/.test(`_${toolKey}`) || /^(?:wooden|stone|iron|golden|diamond|netherite)_pickaxe$/.test(toolKey);
-  const tier = toolKey.startsWith("netherite_") ? 4 : toolKey.startsWith("diamond_") ? 3 : toolKey.startsWith("iron_") ? 2 : toolKey.startsWith("stone_") ? 1 : toolKey.startsWith("golden_") || toolKey.startsWith("wooden_") ? 0 : -1;
   const enchantments = options.enchantments || {};
   const silk = (Number(enchantments.silk_touch) || 0) > 0;
   const fortune = silk ? 0 : Math.max(0, Math.min(3, Math.floor(Number(enchantments.fortune) || 0)));
@@ -212,9 +212,10 @@ export function getBlockDrops(blockId, B, blockItemId, options = {}) {
   const result = (id, count = 1) => id > 0 && count > 0 ? [{ itemId: id, count }] : [];
 
   if (blockId === B.BEDROCK || blockId === B.WATER || blockId === B.LAVA || key === "bedrock" || key.endsWith("_air")) return [];
+  if (minecraftBlockRequiresCorrectTool(key) && !canHarvestBlock(blockId, toolId, B, blocks, stateMeta)) return [];
   if (blockId === B.GRASS || key === "grass_block") return result(block(B.DIRT));
   if (blockId === B.STONE || key === "stone") {
-    if (!isPickaxe || tier < 0) return [];
+    if (!canHarvestBlock(blockId, toolId, B, blocks, stateMeta)) return [];
     return result(silk ? block(blockId) : block(B.COBBLE));
   }
   if (blockId === B.LEAVES || /(?:^|_)leaves$/.test(key)) {
@@ -225,10 +226,7 @@ export function getBlockDrops(blockId, B, blockItemId, options = {}) {
 
   const ore = /(?:^|_)(?:coal|iron|gold|copper|diamond|emerald|lapis|redstone|nether_quartz|nether_gold)_ore$/.test(key);
   if (ore) {
-    if (!isPickaxe) return [];
-    const requiredTier = /(?:gold|diamond|emerald|lapis|redstone)_ore$/.test(key) ? 2
-      : /(?:iron|copper)_ore$/.test(key) ? 1 : 0;
-    if (tier < requiredTier) return [];
+    if (!canHarvestBlock(blockId, toolId, B, blocks, stateMeta)) return [];
     if (silk) return result(block(blockId));
     if (key.includes("coal_ore")) return result(itemId("coal"), fortuneCount());
     if (key.includes("diamond_ore")) return result(itemId("diamond"), fortuneCount());
@@ -242,11 +240,11 @@ export function getBlockDrops(blockId, B, blockItemId, options = {}) {
     if (key.includes("gold_ore")) return result(itemId("raw_gold"), fortuneCount());
   }
   if (key === "deepslate") {
-    if (!isPickaxe) return [];
+    if (!canHarvestBlock(blockId, toolId, B, blocks, stateMeta)) return [];
     if (silk) return result(block(blockId));
     return result(itemId("cobbled_deepslate") || block(blockId));
   }
-  if (key === "cobbled_deepslate") return isPickaxe ? result(block(blockId)) : [];
+  if (key === "cobbled_deepslate") return canHarvestBlock(blockId, toolId, B, blocks, stateMeta) ? result(block(blockId)) : [];
   if (/^(?:clay)$/.test(key)) return result(itemId("clay_ball"), 4);
   if (key === "glowstone") return result(silk ? block(blockId) : itemId("glowstone_dust"), silk ? 1 : fortuneCount(roll(2, 4)));
   if (key === "gravel") return result(silk || roll(1, 10) !== 1 ? block(blockId) : itemId("flint"));
@@ -419,27 +417,26 @@ export function resolveInitialInventory(storedCounts, claimedCounts, isHost) {
   return isHost && Array.isArray(claimedCounts) ? claimedCounts : [];
 }
 
-export function miningTimeSeconds(blockId, B, effects = [], toolItemId = 0, blocks = [], itemEnchantments = {}, armorSlots = [], underwater = false) {
+export function miningTimeSeconds(blockId, B, effects = [], toolItemId = 0, blocks = [], itemEnchantments = {}, armorSlots = [], underwater = false, airborne = false, stateMeta = null) {
   if (!Number.isInteger(blockId) || blockId <= 0) return 0;
   if (blockId === B.BEDROCK || blockId === MINECRAFT_ITEM_TO_RUNTIME_ID["minecraft:bedrock"]) return Infinity;
-  const hardness = {
-    [B.LEAVES]: 0.25, [B.GLASS]: 0.35, [B.SNOW]: 0.3,
-    [B.DIRT]: 0.55, [B.GRASS]: 0.6, [B.SAND]: 0.5, [B.GRAVEL]: 0.6,
-    [B.LOG]: 1.1, [B.PLANKS]: 1.0, [B.STONE]: 1.8, [B.COBBLE]: 1.8,
-    [B.BRICK]: 1.8, [B.ORE]: 2.4, [B.LAMP]: 0.5,
-    [B.RED]: 0.8, [B.BLUE]: 0.8, [B.YELLOW]: 0.8, [B.WHITE]: 0.8,
+  const token = normalizedBlockKey(blockId, blocks, stateMeta, B);
+  const hardness = getMinecraftBlockHardness(token);
+  if (hardness === null) return 1;
+  if (hardness < 0) return Infinity;
+  if (hardness === 0) return 0;
+  const amp = id => {
+    const effect = effects.find(value => value.effectId === id && value.durationTicks > 0);
+    return effect ? Math.max(0, Number.isInteger(effect.amplifier) ? effect.amplifier : 0) : -1;
   };
-  let need = hardness[blockId] ?? 1;
-  const amp = (id) => {
-    const e = effects.find((v) => v.effectId === id && v.durationTicks > 0);
-    return e ? Math.max(0, Number.isInteger(e.amplifier) ? e.amplifier : 0) : -1;
-  };
-  const haste = amp("haste"), fatigue = amp("mining_fatigue");
-  if (haste >= 0) need /= 1 + 0.2 * (haste + 1);
-  if (fatigue >= 0) need *= 1 + 0.3 * (fatigue + 1);
-  const toolSpeed = miningSpeedMultiplier(blockId, toolItemId, blocks, itemEnchantments);
-  if (toolSpeed > 1) need /= toolSpeed;
-  const hasAquaAffinity = Array.isArray(armorSlots) && armorSlots.some((itemId) => getItemEnchantment(itemEnchantments, itemId, "aqua_affinity") > 0);
-  if (underwater && !hasAquaAffinity) need *= 5;
-  return need;
+  let speed = miningSpeedMultiplier(blockId, toolItemId, blocks, itemEnchantments, stateMeta);
+  const haste = amp("haste");
+  const fatigue = amp("mining_fatigue");
+  if (haste >= 0) speed *= 1 + 0.2 * (haste + 1);
+  if (fatigue >= 0) speed *= [0.3, 0.09, 0.0027, 0.00081][Math.min(3, fatigue)];
+  const hasAquaAffinity = Array.isArray(armorSlots) && armorSlots.some(itemId => getItemEnchantment(itemEnchantments, itemId, "aqua_affinity") > 0);
+  if (underwater && !hasAquaAffinity) speed *= 0.2;
+  if (airborne) speed *= 0.2;
+  const correctTool = canHarvestBlock(blockId, toolItemId, B, blocks, stateMeta);
+  return hardness * (correctTool ? 30 : 100) / (Math.max(0.0001, speed) * 20);
 }

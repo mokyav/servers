@@ -70,3 +70,31 @@ test("newer spear, mace and copper axe items are not treated as fists", () => {
   assert.deepEqual(weaponStatsForItemId(3, newer), { kind: "mace", damage: 6 });
   assert.deepEqual(weaponStatsForItemId(4, newer), { kind: "copper_axe", damage: 8 });
 });
+
+test("26.3 tool speed data includes copper and netherite materials", () => {
+  const sample = [
+    undefined,
+    { key: "minecraft:stone" },
+    { key: "minecraft:wooden_pickaxe" },
+    { key: "minecraft:stone_pickaxe" },
+    { key: "minecraft:copper_pickaxe" },
+    { key: "minecraft:iron_pickaxe" },
+    { key: "minecraft:golden_pickaxe" },
+    { key: "minecraft:diamond_pickaxe" },
+    { key: "minecraft:netherite_pickaxe" },
+    { key: "minecraft:wooden_axe" },
+    { key: "minecraft:golden_hoe" },
+    { key: "minecraft:oak_log" },
+  ];
+  assert.equal(toolKindForItemId(4, sample), "pickaxe");
+  assert.equal(miningSpeedMultiplier(1, 2, sample), 2);
+  assert.equal(miningSpeedMultiplier(1, 3, sample), 4);
+  assert.equal(miningSpeedMultiplier(1, 4, sample), 5);
+  assert.equal(miningSpeedMultiplier(1, 5, sample), 6);
+  assert.equal(miningSpeedMultiplier(1, 6, sample), 12);
+  assert.equal(miningSpeedMultiplier(1, 7, sample), 8);
+  assert.equal(miningSpeedMultiplier(1, 8, sample), 9);
+  assert.equal(miningSpeedMultiplier(11, 9, sample), 2);
+  assert.equal(miningSpeedMultiplier(1, 9, sample), 1);
+  assert.equal(miningSpeedMultiplier(1, 10, sample), 1);
+});

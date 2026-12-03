@@ -12,7 +12,8 @@
     "typecheck": "tsc -p src/client && tsc -p src/worker",
     "test": "node --test test/*.test.mjs && tsx test/stage3-features.test.ts && tsx test/vitals.test.ts && tsx test/client-rendering.test.ts && tsx test/core.test.ts && tsx test/physics.test.ts && tsx --tsconfig test/tsconfig.json test/room.test.ts && tsx test/skin-uv.test.ts && tsx test/commands-stage.test.ts",
     "test:combat": "node --test test/combat.test.mjs",
-    "assets:sounds": "node scripts/copy-sounds.mjs"
+    "assets:sounds": "node scripts/copy-sounds.mjs",
+    "dev:lan": "npm run build:client && wrangler dev --ip 0.0.0.0 --port 8787"
   },
   "dependencies": {
     "three": "^0.170.0"

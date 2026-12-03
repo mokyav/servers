@@ -40,12 +40,12 @@ test("server inventory initialization ignores untrusted non-host claims and pref
  const stored=[0,0,2]; assert.deepEqual(resolveInitialInventory(stored,claim,false),stored);
 });
 
-test("server and client share mining timing with status effects", () => {
- assert.equal(miningTimeSeconds(B.STONE,B),1.8);
+test("server and client share Minecraft 26.3 mining timing with status effects", () => {
+ assert.equal(miningTimeSeconds(B.STONE,B),7.5);
  assert.equal(miningTimeSeconds(B.BEDROCK,B),Infinity);
- assert.ok(miningTimeSeconds(B.STONE,B,[{effectId:"haste",durationTicks:20,amplifier:0}]) < 1.8);
- assert.ok(miningTimeSeconds(B.STONE,B,[{effectId:"mining_fatigue",durationTicks:20,amplifier:0}]) > 1.8);
- assert.equal(miningTimeSeconds(B.STONE,B,[],0,[],{},[],true),9);
+ assert.ok(miningTimeSeconds(B.STONE,B,[{effectId:"haste",durationTicks:20,amplifier:0}]) < 7.5);
+ assert.ok(miningTimeSeconds(B.STONE,B,[{effectId:"mining_fatigue",durationTicks:20,amplifier:0}]) > 7.5);
+ assert.equal(miningTimeSeconds(B.STONE,B,[],0,[],{},[],true),37.5);
 });
 
 test("failed multi-ingredient craft leaves inventory untouched", () => {
@@ -56,7 +56,7 @@ test("failed multi-ingredient craft leaves inventory untouched", () => {
 
 
 test("silk touch and fortune affect server-derived mining drops",()=>{
- const blocks=[]; blocks[100]={key:"minecraft:stone"}; blocks[101]={key:"minecraft:diamond_ore"}; blocks[102]={key:"minecraft:deepslate_redstone_ore"}; blocks[103]={key:"minecraft:oak_leaves"};
+ const blocks=[]; blocks[100]={key:"minecraft:stone"}; blocks[101]={key:"minecraft:diamond_ore"}; blocks[102]={key:"minecraft:deepslate_redstone_ore"}; blocks[103]={key:"minecraft:oak_leaves"}; blocks[9]={key:"minecraft:diamond_pickaxe"};
  const item=(id)=>id;
  assert.equal(getBlockDrop(100,B,item,{blocks,toolItemId:9,itemEnchantments:{"9":{silk_touch:1}}}),100);
  assert.equal(getBlockDrop(103,B,item,{blocks,toolItemId:9,itemEnchantments:{"9":{silk_touch:1}}}),103);

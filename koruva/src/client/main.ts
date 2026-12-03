@@ -802,9 +802,9 @@ class Game {
     const itemId = this.hotbar[this.sel] ?? 0;
     const foodId = foodIdForItemKey(BLOCKS[itemId]?.key ?? "");
     if (!foodId) return false;
-    if ((this.counts[itemId] ?? 0) <= 0) { this.deny("食料を持っていません"); return true; }
     const slotKey = `hotbar:${this.sel}`;
     this.foodUseSlotKey = slotKey;
+    if ((this.counts[itemId] ?? 0) <= 0) { this.deny("食料を持っていません"); return true; }
     if (this.mode === "room") {
       if (this.net.connected) this.net.send({ t: "eat", foodId, itemId, slotKey });
       else this.deny("サーバーに接続されていません");

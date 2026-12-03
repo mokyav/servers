@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { COMMANDS, suggestCommand } from "../shared/commands";
 
 const ctx = { players: ["Alex"], items: ["stone", "oak_planks"], foods: ["apple"], effects: ["speed", "night_vision"], mobs: ["zombie", "skeleton"] };
-assert.deepEqual([...COMMANDS], ["clear", "claer", "difficulty", "dimension", "effect", "gamemode", "give", "givefood", "kill", "summon", "tp"]);
+assert.deepEqual([...COMMANDS], ["clear", "claer", "difficulty", "dimension", "effect", "gamemode", "give", "kill", "summon", "tp"]);
+assert.ok(!COMMANDS.includes("givefood" as any));
 const commandNames = suggestCommand("/", 1, ctx);
 assert.ok(commandNames?.options.includes("dimension"));
 assert.ok(commandNames?.options.includes("givefood"));
@@ -18,4 +19,8 @@ const mode = "/gamemode c";
 assert.ok(suggestCommand(mode, mode.length, ctx)?.options.includes("creative"));
 const item = "/give @s st";
 assert.ok(suggestCommand(item, item.length, ctx)?.options.includes("stone"));
+const foodItem = "/give @s ap";
+assert.ok(suggestCommand(foodItem, foodItem.length, ctx)?.options.includes("apple"));
+const removed = suggestCommand("/givefood ", 10, ctx);
+assert.equal(removed, null);
 console.log("stage command-completion tests passed");

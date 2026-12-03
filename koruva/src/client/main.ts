@@ -807,7 +807,7 @@ class Game {
     this.foodUseSlotKey = slotKey;
     if (this.mode === "room") {
       if (this.net.connected) this.net.send({ t: "eat", foodId, itemId, slotKey });
-      else { this.foodUseSlotKey = null; this.deny("サーバーに接続されていません"); }
+      else this.deny("サーバーに接続されていません");
     } else {
       const food = FOOD_DEFS[foodId];
       this.localFoodUse = { foodId, itemId, slotKey, remainingTicks: food.eatTicks };

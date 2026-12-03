@@ -164,3 +164,11 @@ The 26.3 data import and scope/compatibility notes are documented in [`KORUVA_26
 ## Minecraft 26.3 mining / crafting preview
 
 The 26.3 mining reference data is generated from the supplied client ZIP's block hardness and block tag data. The preview checks the correct tool class and tier, mining speed, underwater/airborne penalties, and the stick/tool crafting alternatives. Use the survival room mode to exercise block breaking and resource drops.
+
+### 手動プレイ確認
+
+1. サバイバルのルームを作り、別タブまたはLAN内の端末で参加する
+2. 木材から棒を作り、複数種類の木材で木製ツールを作れることを確認する
+3. 木製・石・銅・鉄・金・ダイヤのツルハシで石や各鉱石を掘り、採掘時間とドロップ条件を比較する
+4. 水中・空中で採掘時間が変わること、離れた位置のブロック音が左右・距離で変わることを確認する
+5. 同じルームの複数プレイヤー間で採掘・ドロップ・移動が同期することを確認する

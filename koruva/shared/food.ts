@@ -32,3 +32,36 @@ export const FOOD_DEFS: Record<string, FoodDef> = {
   raw_mutton: { id: "raw_mutton", name: "生の羊肉", foodLevel: 2, saturation: 1.2, eatTicks: 32, canEatWhenFull: false },
   raw_rabbit: { id: "raw_rabbit", name: "生の兎肉", foodLevel: 3, saturation: 1.8, eatTicks: 32, canEatWhenFull: false },
 };
+
+
+/** Minecraft Java item-key mapping for foods stored in the ordinary inventory. */
+export const FOOD_ITEM_KEYS: Readonly<Record<string, string>> = Object.freeze({
+  apple: "apple",
+  raw_cod: "cod",
+  raw_salmon: "salmon",
+  raw_tropical_fish: "tropical_fish",
+  bread: "bread",
+  cooked_beef: "cooked_beef",
+  cooked_pork: "cooked_porkchop",
+  cooked_chicken: "cooked_chicken",
+  cooked_mutton: "cooked_mutton",
+  cooked_rabbit: "cooked_rabbit",
+  cooked_cod: "cooked_cod",
+  cooked_salmon: "cooked_salmon",
+  pufferfish: "pufferfish",
+  raw_chicken: "chicken",
+  rotten_flesh: "rotten_flesh",
+  raw_beef: "beef",
+  raw_pork: "porkchop",
+  raw_mutton: "mutton",
+  raw_rabbit: "rabbit",
+});
+
+const FOOD_ID_BY_ITEM_KEY = Object.freeze(
+  Object.fromEntries(Object.entries(FOOD_ITEM_KEYS).map(([foodId, itemKey]) => [itemKey, foodId]))
+);
+
+/** Resolve a Minecraft inventory item key to the food property identifier. */
+export function foodIdForItemKey(itemKey: string): string | undefined {
+  return FOOD_ID_BY_ITEM_KEY[String(itemKey ?? "").replace(/^minecraft:/, "")];
+}

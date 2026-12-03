@@ -1,6 +1,7 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "servers",
+  "workers_dev": true,
   "main": "src/worker/index.ts",
   "compatibility_date": "2025-09-01",
   "assets": {

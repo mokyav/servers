@@ -29,7 +29,24 @@ npm run deploy       # 型チェック → vite build → wrangler deploy
 ```
 初回デプロイ時に Durable Object のマイグレーション(`new_sqlite_classes`)が自動適用されます。**無料プランでも動作します**(SQLite バックエンドの Durable Object)。
 
-### B. Cloudflare ダッシュボード(Git 連携 / Workers Builds)
+### B. GitHub の main へ統合したら本番へ自動デプロイ
+
+公開サーバーとして運用する場合は、Cloudflare Workers の公開 URL を使います。LAN 用の `npm run dev:lan` は本番公開には使いません。
+
+1. Cloudflare ダッシュボードで対象アカウントの `workers.dev` サブドメインを有効にします。
+2. Cloudflare の Account API Token を作成します。テンプレートは **Edit Cloudflare Workers** を選び、対象アカウントだけにスコープを限定します。
+3. GitHub のこのリポジトリで **Settings → Secrets and variables → Actions → New repository secret** を開き、次の2つを登録します。
+   - `CLOUDFLARE_ACCOUNT_ID`: Cloudflare の Account ID
+   - `CLOUDFLARE_API_TOKEN`: 上記の API Token
+4. 以後、Koruva の変更が `main` に入ると、GitHub Actions が依存関係を固定してビルドし、成功した場合だけ `wrangler deploy` で本番 Worker を更新します。`workflow_dispatch` から手動実行もできます。
+
+Worker 名は `servers` なので、公開 URL は `https://servers.<Cloudflare の workers.dev サブドメイン>.workers.dev` の形式です。実際のサブドメインは Cloudflare アカウントごとに異なります。独自ドメインを使う場合は Cloudflare 側で Custom Domain を割り当ててください。
+
+初回デプロイでは `wrangler.jsonc` の Durable Object SQLite マイグレーションが適用されます。ルームのワールド差分・プレイヤーデータは Durable Object Storage に保存されます。API Token をソースコードや README に書き込まないでください。
+
+**Secrets が未登録の場合:** デプロイ workflow は資格情報チェックで安全にスキップし、必要な secret 名を警告に出します。ローカル/LAN の開発動作には影響しません。
+
+### C. Cloudflare ダッシュボード(Git 連携 / Workers Builds)
 Workers & Pages → Create → Import a repository で GitHub リポジトリを選択し:
 
 | 項目 | 値 |

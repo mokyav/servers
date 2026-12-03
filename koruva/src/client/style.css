@@ -155,7 +155,7 @@ label .hint { font-size: 11px; color: var(--muted); }
 #hearts,#hunger{display:flex;gap:1px;align-items:center;image-rendering:pixelated}
 #hearts .heart{display:inline-flex;width:18px;height:18px;align-items:center;justify-content:center}
 #hearts img,#hunger .food-icon{width:18px;height:18px;object-fit:contain;image-rendering:pixelated;user-select:none}
-#hearts .shake{animation:heart-shake .12s steps(2,end) infinite alternate}
+#hearts .shake,#hunger .shake{animation:heart-shake .12s steps(2,end) infinite alternate}
 @keyframes heart-shake{from{transform:translate(-1px,0)}to{transform:translate(1px,-1px)}}
 #hunger .hunger-effect{filter:hue-rotate(65deg) saturate(1.2)}
 #effects-hud{position:absolute;right:max(10px,env(safe-area-inset-right));top:max(10px,env(safe-area-inset-top));display:flex;flex-direction:column;align-items:flex-end;gap:4px;pointer-events:none;max-width:min(42vw,310px);}

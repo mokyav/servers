@@ -61,8 +61,14 @@ jobs:
       - name: Install locked dependencies
         run: npm ci
 
+      - name: Audit dependencies
+        run: npm audit --audit-level=high
+
       - name: Typecheck and build production assets
         run: npm run build
+
+      - name: Run automated gameplay and server tests
+        run: npm test
 
       - name: Deploy Worker and Durable Object migrations
         run: npx wrangler deploy

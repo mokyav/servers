@@ -32,7 +32,7 @@ import { DropEntities } from "./drops";
 import { MobModels } from "./mobs";
 import { ProjectileEntities } from "./projectiles";
 import { Net, checkRoom, createRoom } from "./net";
-import { EYE_H, PLAYER_H, PLAYER_W, collides, inLiquid, moveBody, raycast, type Body, type RayHit } from "./physics";
+import { EYE_H, PLAYER_H, PLAYER_W, applyVanillaHorizontalMovement, collides, inLiquid, moveBody, raycast, type Body, type RayHit } from "./physics";
 import { PlayerModel, RemotePlayers } from "./remote";
 import {
   K_SETTINGS, clientId, deleteSolo, getRaw, loadHostToken, loadProfile, loadRoomPlayer, loadSolo, saveHostToken, saveProfile, saveRoomPlayer, saveSolo,
@@ -2626,7 +2626,7 @@ class Game {
 
   private updateAudio(dt: number) {
     const body = this.body;
-    sound.setListener(body.x, body.y + this.eyeH, body.z, this.yaw);
+    sound.setListener(body.x, body.y + this.eyeH, body.z, this.yaw, this.pitch);
     if (this.state === "playing" && this.vitals.eatingFoodId) {
       this.eatSoundT -= dt;
       if (this.eatSoundT <= 0) {
@@ -3047,8 +3047,7 @@ class Game {
       this.digSoundT = 0.25;
       sound.block("hit", BLOCKS[id]?.key ?? "", [t.x + 0.5, t.y + 0.5, t.z + 0.5]);
     }
-    const underwater = inLiquid(this.world, this.body.x, this.body.y + this.eyeH, this.body.z);
-    const need = miningTimeSeconds(id, B, this.vitals.activeEffects, toolId, BLOCKS, this.itemEnchantments, this.armorSlots, underwater, !this.body.onGround);
+    const need = miningTimeSeconds(id, B, this.vitals.activeEffects, toolId, BLOCKS, this.itemEnchantments, this.armorSlots, inLiquid(this.world, this.body.x, this.body.y + 0.3, this.body.z));
     const progress = Math.min(1, this.digT / need);
     const bar = $("breakbar");
     bar.hidden = false;
@@ -3746,8 +3745,10 @@ class Game {
     const elytraId=MINECRAFT_ITEM_TO_RUNTIME_ID["minecraft:elytra"]??0;
     const wearingElytra=this.armorSlots[1]===elytraId && this.elytraDamage<432;
     if(this.fallFlying && (!wearingElytra || b.onGround || feetWater)) this.fallFlying=false;
-    const resp = this.fly ? 10 : b.onGround ? 14 : 4;
+    const resp = this.fly ? 10 : 14;
     const a = Math.min(1, dt * resp);
+    const ticks = Math.max(0, dt * 20);
+    let applyVanillaGravityAfterMove = false;
     if(this.fallFlying) {
       const side=(active?(k.has("KeyD")?1:0)-(k.has("KeyA")?1:0):0);
       const glide=stepElytraPhysics([b.x,b.y,b.z],[b.vx,b.vy,b.vz],this.yaw,this.pitch,side,dt);
@@ -3759,38 +3760,54 @@ class Game {
         if(this.elytraDamage>=432){this.fallFlying=false;toast("エリトラが壊れました");}
         this.autosave(true);
       }
-    } else {
+    } else if (this.fly) {
       b.vx += (wx * speed - b.vx) * a;
       b.vz += (wz * speed - b.vz) * a;
-      if (this.fly) {
-        const up = (jump ? 1 : 0) - (active && sprint ? 1 : 0);
-        b.vy += (up * (sprint ? 14 : 9) - b.vy) * Math.min(1, dt * 10);
-      } else if (feetWater) {
-        b.vy -= 6 * dt;
-        if (jump) b.vy = Math.min(b.vy + 28 * dt, 3.6);
-        b.vy *= 1 - Math.min(1, dt * 2.5);
-        if (headWater === false && jump && b.vy > 0) b.vy = Math.max(b.vy, 4.5);
-      } else {
-        const levitation = this.effectAmp("levitation");
-        const slowFall = this.effectAmp("slow_falling");
-        if (levitation >= 0) b.vy += ((0.9 + 0.25 * levitation) - b.vy) * Math.min(1, dt * 4);
-        else if (slowFall >= 0) b.vy = Math.max(-2, b.vy - 2 * dt);
-        else b.vy = Math.max(-50, b.vy - 28 * dt);
-        if (jump && b.onGround) {
-          b.vy = 8.6 + Math.max(0,this.effectAmp("jump_boost")+1)*1.2;
-          // ダッシュジャンプ: Java版 LivingEntity#jumpFromGround は踏切時の水平速度に
-          // 進行方向(yaw基準)への追加インパルスを加える(スプリント中のみ)。
-          // これが無いと「ダッシュジャンプ」の飛距離・加速感が本家とズレる。
-          if (sprint) {
-            b.vx += -Math.sin(this.yaw) * 0.2;
-            b.vz += Math.cos(this.yaw) * 0.2;
-          }
-          if(this.mode==="room"&&this.survival)this.net.send({t:"jump"});
+      const up = (jump ? 1 : 0) - (active && sprint ? 1 : 0);
+      b.vy += (up * (sprint ? 14 : 9) - b.vy) * Math.min(1, dt * 10);
+    } else if (feetWater) {
+      b.vx += (wx * speed - b.vx) * a;
+      b.vz += (wz * speed - b.vz) * a;
+      b.vy -= 6 * dt;
+      if (jump) b.vy = Math.min(b.vy + 28 * dt, 3.6);
+      b.vy *= 1 - Math.min(1, dt * 2.5);
+      if (headWater === false && jump && b.vy > 0) b.vy = Math.max(b.vy, 4.5);
+    } else {
+      const below = this.world.get(Math.floor(b.x), Math.floor(b.y - 0.06), Math.floor(b.z));
+      const belowKey = String(BLOCKS[below]?.key ?? "").replace(/^minecraft:/, "");
+      const blockFriction = belowKey === "blue_ice" ? 0.989
+        : ["ice", "packed_ice", "frosted_ice"].includes(belowKey) ? 0.98
+          : belowKey === "slime_block" ? 0.8
+            : ["honey_block", "soul_sand", "soul_soil"].includes(belowKey) ? 0.4 : 0.6;
+      const movementSpeedAttribute = Math.max(0, 0.1 * (speed / WALK_SPEED));
+      applyVanillaHorizontalMovement(b, wx, wz, movementSpeedAttribute, blockFriction, sprint, dt);
+
+      if (jump && b.onGround) {
+        const jumpBoost = this.effectAmp("jump_boost");
+        const jumpPower = (0.42 + Math.max(0, jumpBoost + 1) * 0.1) * 20;
+        b.vy = Math.max(b.vy, jumpPower);
+        // LivingEntity#jumpFromGround adds 0.2 blocks/tick in the look direction.
+        if (sprint) {
+          b.vx += -Math.sin(this.yaw) * 4;
+          b.vz += Math.cos(this.yaw) * 4;
         }
+        if(this.mode==="room"&&this.survival)this.net.send({t:"jump"});
       }
+      applyVanillaGravityAfterMove = true;
     }
     const wasOnGround = b.onGround, impactVy = b.vy;
     if(this.gameMode==="spectator"){b.x+=b.vx*dt;b.y+=b.vy*dt;b.z+=b.vz*dt;b.onGround=false;}else moveBody(this.world, b, dt, this.sneaking);
+    if (applyVanillaGravityAfterMove) {
+      const levitation = this.effectAmp("levitation");
+      if (levitation >= 0) {
+        const targetVerticalSpeed = (0.05 * (levitation + 1)) * 20;
+        b.vy = targetVerticalSpeed + (b.vy - targetVerticalSpeed) * Math.pow(0.8, ticks);
+      } else {
+        const slowFall = this.effectAmp("slow_falling");
+        const gravityPerTick = slowFall >= 0 && b.vy <= 0 ? 0.01 : 0.08;
+        b.vy = (b.vy - gravityPerTick * 20 * ticks) * Math.pow(0.98, ticks);
+      }
+    }
     this.movementSounds(dt, wasOnGround, impactVy, feetWater);
     if(b.onGround && this.fallFlying) this.fallFlying=false;
     if (b.y < -30) {

@@ -14,6 +14,43 @@ export interface Body {
   onGround: boolean;
 }
 
+/**
+ * Integrate horizontal player motion using the 26.3 LivingEntity travelInAir
+ * coefficients. Body velocities are blocks/second; the source game stores
+ * blocks/tick, so the conversion is performed at the tick boundary here.
+ */
+export function applyVanillaHorizontalMovement(
+  body: Body,
+  inputX: number,
+  inputZ: number,
+  movementSpeed: number,
+  blockFriction: number,
+  sprinting: boolean,
+  dt: number,
+) {
+  if (![inputX, inputZ, movementSpeed, blockFriction, dt].every(Number.isFinite) || dt <= 0) return;
+  const inputLength = Math.hypot(inputX, inputZ);
+  if (inputLength < 1e-8) { inputX = 0; inputZ = 0; }
+  else if (inputLength > 1) { inputX /= inputLength; inputZ /= inputLength; }
+
+  const ticks = dt * 20;
+  const groundFriction = body.onGround ? Math.max(0, Math.min(1, blockFriction)) : 1;
+  const accelerationPerTick = body.onGround
+    ? movementSpeed * (groundFriction > 0.6 ? 0.216 / (groundFriction ** 3) : 1)
+    : (sprinting ? 0.026 : 0.02);
+  const horizontalDrag = groundFriction * 0.91;
+  const drag = Math.pow(horizontalDrag, ticks);
+  const terminalSpeed = horizontalDrag > 0
+    ? accelerationPerTick * 20 * horizontalDrag / (1 - horizontalDrag)
+    : 0;
+
+  // Continuous-time form of the vanilla per-tick recurrence:
+  // velocity' = (velocity + relativeAcceleration) * friction.
+  // It makes 30/60/144 Hz frame updates converge to the same 20 TPS result.
+  body.vx = body.vx * drag + inputX * terminalSpeed * (1 - drag);
+  body.vz = body.vz * drag + inputZ * terminalSpeed * (1 - drag);
+}
+
 export function collides(world: World, x: number, y: number, z: number): boolean {
   const x0 = Math.floor(x - HW), x1 = Math.floor(x + HW);
   const y0 = Math.floor(y), y1 = Math.floor(y + PLAYER_H);

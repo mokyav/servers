@@ -12,6 +12,12 @@ addEffect(v,"resistance",100,0);const hp=v.health;applyDamage(v,5,"generic");ass
 const shield=createVitals("survival");addEffect(shield,"absorption",100,0);applyDamage(shield,3,"generic");assert.equal(shield.health,20);assert.equal(shield.absorptionAmount,1);
 const fire=createVitals("survival");addEffect(fire,"fire_resistance",100,0);assert.equal(applyDamage(fire,4,"lava"),0);
 assert.equal(canAdventureEdit(0,1),false);assert.equal(canAdventureEdit(1,0),false);
+const heldFood=createVitals("survival");heldFood.foodCounts.apple=0;heldFood.foodLevel=15;
+assert.equal(applyFood(heldFood,"apple",()=>1,false),true);
+assert.equal(heldFood.foodLevel,19);assert.equal(heldFood.foodCounts.apple,0);
+const noFood=createVitals("survival");noFood.foodCounts.apple=0;noFood.foodLevel=15;
+assert.equal(applyFood(noFood,"apple",()=>1),false);
+
 const a=createVitals("adventure");a.foodLevel=16;assert.equal(applyFood(a,"apple",()=>1),true);assert.equal(a.foodLevel,20);
 const puffer=createVitals("survival");puffer.foodCounts.pufferfish=1;assert.equal(applyFood(puffer,"pufferfish",()=>0),true);assert.ok(puffer.activeEffects.some(e=>e.effectId==="hunger"));
 const easy=createVitals("survival");easy.foodLevel=0;easy.foodSaturationLevel=0;easy.health=10;for(let i=0;i<80;i++)tickVitals(easy,"easy");assert.equal(easy.health,10);

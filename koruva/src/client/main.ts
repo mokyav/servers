@@ -3863,11 +3863,11 @@ class Game {
         // Player#getFlyingSpeed is 0.05 blocks/tick, doubled while sprinting.
         const flyingSpeedPerTick = sprint ? 0.1 : 0.05;
         const up = (jump ? 1 : 0) - (this.sneaking ? 1 : 0);
-        if (up !== 0) b.vy += up * flyingSpeedPerTick * 20;
+        if (up !== 0) b.vy += up * flyingSpeedPerTick * 20 * 0.98;
         horizontalMove = applyVanillaHorizontalMovement(
           b, wx, wz, movementSpeedAttribute, blockFriction, sprint, dt, flyingSpeedPerTick,
         );
-        applyVanillaGravityAfterMove = true;
+        // Player.travel scales vertical flying velocity by 0.6 after movement.
         applyFlyingVerticalScale = true;
       } else {
         // Jump impulse is applied before travel; Java's noJumpDelay is 10 ticks.
@@ -3891,7 +3891,10 @@ class Game {
     }
     const wasOnGround = b.onGround, impactVy = b.vy;
     if (this.gameMode === "spectator") {
-      b.x += b.vx * dt; b.y += b.vy * dt; b.z += b.vz * dt; b.onGround = false;
+      b.x += (horizontalMove?.vx ?? b.vx) * dt;
+      b.y += b.vy * dt;
+      b.z += (horizontalMove?.vz ?? b.vz) * dt;
+      b.onGround = false;
     } else {
       moveBody(this.world, b, dt, this.sneaking, horizontalMove ?? undefined);
     }
@@ -3901,6 +3904,23 @@ class Game {
       if (b.vz === 0) horizontalMove.vz = 0;
     }
     this.playerMoveSpeed = Math.hypot(horizontalMove?.vx ?? b.vx, horizontalMove?.vz ?? b.vz);
+    if (fluidTravel) {
+      b.vx *= fluidTravel.horizontalDrag;
+      b.vz *= fluidTravel.horizontalDrag;
+      b.vy *= fluidTravel.verticalDrag;
+      if (fluidTravel.gravityMode === "direct") {
+        b.vy -= fluidTravel.gravityPerSecond;
+      } else if (!sprint) {
+        const gravityPerTick = fluidTravel.gravityPerSecond / 20;
+        const verticalPerTick = b.vy / 20;
+        if (fluidTravel.falling && Math.abs(verticalPerTick - 0.005) < 0.003
+          && Math.abs(verticalPerTick - gravityPerTick) < 0.003) {
+          b.vy = -0.003 * 20;
+        } else {
+          b.vy -= fluidTravel.gravityPerSecond;
+        }
+      }
+    }
     if (applyVanillaGravityAfterMove) {
       const levitation = this.effectAmp("levitation");
       if (levitation >= 0) {
@@ -3912,7 +3932,8 @@ class Game {
         b.vy = (b.vy - gravityPerTick * 20 * ticks) * Math.pow(0.98, ticks);
       }
     }
-    this.movementSounds(dt, wasOnGround, impactVy, feetWater, this.playerMoveSpeed);
+    if (applyFlyingVerticalScale) b.vy *= 0.6;
+    this.movementSounds(dt, wasOnGround, impactVy, inFeetFluid, this.playerMoveSpeed);
     if(b.onGround && this.fallFlying) this.fallFlying=false;
     if (b.y < -30) {
       if (this.survival) this.die();

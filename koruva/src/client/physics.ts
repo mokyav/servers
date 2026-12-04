@@ -67,6 +67,35 @@ export interface HorizontalMoveVelocity {
   vz: number;
 }
 
+export interface VanillaWaterMovementParameters {
+  /** Relative-input speed in vanilla blocks/tick. */
+  movementSpeedPerTick: number;
+  /** Post-move horizontal fluid drag. */
+  horizontalDrag: number;
+  /** Post-move vertical fluid drag. */
+  verticalDrag: number;
+  /** Default-fluid gravity adjustment, converted to blocks/second. */
+  gravityPerSecond: number;
+}
+
+/** Reproduce LivingEntity#travelInWater's Depth Strider and Dolphin's Grace coefficients. */
+export function vanillaWaterMovementParameters(
+  movementSpeedAttribute: number,
+  sprinting: boolean,
+  waterEfficiency: number,
+  dolphinsGrace: boolean,
+): VanillaWaterMovementParameters {
+  const speed = Number.isFinite(movementSpeedAttribute) ? Math.max(0, movementSpeedAttribute) : 0.1;
+  const efficiency = Number.isFinite(waterEfficiency) ? Math.max(0, Math.min(1, waterEfficiency)) : 0;
+  const initialDrag = sprinting ? 0.9 : 0.8;
+  return {
+    movementSpeedPerTick: 0.02 + (speed - 0.02) * efficiency,
+    horizontalDrag: dolphinsGrace ? 0.96 : initialDrag + (0.54600006 - initialDrag) * efficiency,
+    verticalDrag: 0.8,
+    gravityPerSecond: (0.08 / 16) * 20,
+  };
+}
+
 /**
  * Convert Java's 0.2 blocks/tick sprint-jump impulse to Koruva's camera axes.
  * Koruva's camera looks along (-sin(yaw), -cos(yaw)); the vanilla client uses
@@ -99,6 +128,7 @@ export function applyVanillaHorizontalMovement(
   blockFriction: number,
   sprinting: boolean,
   dt: number,
+  airSpeedPerTick?: number,
 ): HorizontalMoveVelocity {
   if (![inputX, inputZ, movementSpeed, blockFriction, dt].every(Number.isFinite) || dt <= 0) {
     return { vx: body.vx, vz: body.vz };
@@ -111,7 +141,7 @@ export function applyVanillaHorizontalMovement(
   const groundFriction = body.onGround ? Math.max(0, Math.min(1, blockFriction)) : 1;
   const accelerationPerTick = body.onGround
     ? Math.max(0, movementSpeed) * (groundFriction > 0.6 ? 0.216 / (groundFriction ** 3) : 1)
-    : (sprinting ? 0.026 : 0.02);
+    : Math.max(0, Number.isFinite(airSpeedPerTick) ? airSpeedPerTick! : (sprinting ? 0.026 : 0.02));
 
   // LocalPlayer#modifyInput scales the normalized input by 0.98.
   const inputScale = 0.98;

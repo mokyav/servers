@@ -21,6 +21,20 @@ export interface HorizontalMoveVelocity {
 }
 
 /**
+ * Convert Java's 0.2 blocks/tick sprint-jump impulse to Koruva's camera axes.
+ * Koruva's camera looks along (-sin(yaw), -cos(yaw)); the vanilla client uses
+ * the opposite Z convention, so the Z component must be negated here.
+ */
+export function sprintJumpImpulse(yaw: number): HorizontalMoveVelocity {
+  if (!Number.isFinite(yaw)) return { vx: 0, vz: 0 };
+  const impulse = 0.2 * 20; // blocks/tick -> blocks/second
+  return {
+    vx: -Math.sin(yaw) * impulse,
+    vz: -Math.cos(yaw) * impulse,
+  };
+}
+
+/**
  * Reproduce Java 26.3's horizontal travel order.
  *
  * The Body keeps the post-friction velocity for the next update, but the

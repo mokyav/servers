@@ -32,7 +32,7 @@ import { DropEntities } from "./drops";
 import { MobModels } from "./mobs";
 import { ProjectileEntities } from "./projectiles";
 import { Net, checkRoom, createRoom } from "./net";
-import { EYE_H, PLAYER_H, PLAYER_W, FixedStepClock, PLAYER_TICK_SECONDS, applyVanillaHorizontalMovement, sprintJumpImpulse, vanillaPlayerFovModifier, collides, inLiquid, moveBody, raycast, type Body, type RayHit } from "./physics";
+import { EYE_H, PLAYER_H, PLAYER_W, FixedStepClock, PLAYER_TICK_RATE, PLAYER_TICK_SECONDS, applyVanillaHorizontalMovement, sprintJumpImpulse, vanillaPlayerFovModifier, collides, inLiquid, moveBody, raycast, type Body, type RayHit } from "./physics";
 import { PlayerModel, RemotePlayers } from "./remote";
 import {
   K_SETTINGS, clientId, deleteSolo, getRaw, loadHostToken, loadProfile, loadRoomPlayer, loadSolo, saveHostToken, saveProfile, saveRoomPlayer, saveSolo,
@@ -265,6 +265,8 @@ class Game {
   lastSend = 0;
   lastSent = { x: 0, y: 0, z: 0, yaw: 0, pitch: 0 };
   lastSentSneak = false;
+  private lastSentSprint = false;
+  private lastSentSwimming = false;
   sneaking = false;
   eyeH = EYE_H;
   lastAutosave = 0;
@@ -3964,17 +3966,20 @@ class Game {
     const dx = b.x - l.x, dy = b.y - l.y, dz = b.z - l.z;
     const moved = dx * dx + dy * dy + dz * dz > 4e-8;
     const rotated = this.yaw !== l.yaw || this.pitch !== l.pitch;
-    const flagsChanged = this.sneaking !== this.lastSentSneak || this.fallFlying !== this.lastSentFallFlying;
-    if (!moved && !rotated && !flagsChanged && this.positionReminderTicks < 20) return;
+    const swimming = inLiquid(this.world, b.x, b.y + 0.3, b.z);
+    const flagsChanged = this.sneaking !== this.lastSentSneak || this.isSprinting !== this.lastSentSprint
+      || swimming !== this.lastSentSwimming || this.fallFlying !== this.lastSentFallFlying;
+    if (!moved && !rotated && !flagsChanged && this.positionReminderTicks < PLAYER_TICK_RATE) return;
     this.positionReminderTicks = 0;
     this.lastSend = now;
     this.lastSent = { x: b.x, y: b.y, z: b.z, yaw: this.yaw, pitch: this.pitch };
-    this.lastSentSneak = this.sneaking; this.lastSentFallFlying = this.fallFlying;
+    this.lastSentSneak = this.sneaking; this.lastSentSprint = this.isSprinting;
+    this.lastSentSwimming = swimming; this.lastSentFallFlying = this.fallFlying;
     // Preserve full-precision world coordinates and rotation, like the Java movement packet.
     this.net.send({
       t: "pos", p: [b.x, b.y, b.z], r: [this.yaw, this.pitch],
       sprint: this.isSprinting, sneak: this.sneaking || undefined,
-      swimming: inLiquid(this.world, b.x, b.y + 0.3, b.z),
+      swimming,
       fallFlying: this.fallFlying || undefined,
       flightStrafe: this.fallFlying ? ((this.keys.has("KeyD") ? 1 : 0) - (this.keys.has("KeyA") ? 1 : 0)) : 0,
     });

@@ -122,20 +122,49 @@ ok(sneaking.x < 1.36, `スニーク中は足場の端で止まる x=${sneaking.x
 
 {
   const grounded: Body = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, onGround: true };
-  applyVanillaHorizontalMovement(grounded, 1, 0, 0.1, 0.6, false, 0.05);
-  ok(Math.abs(grounded.vx - 1.092) < 1e-9, `Java 26.3 ground acceleration with normal friction vx=${grounded.vx}`);
+  const firstStep = applyVanillaHorizontalMovement(grounded, 1, 0, 0.1, 0.6, false, 0.05);
+  ok(Math.abs(firstStep.vx - 1.96) < 1e-9, `Java 26.3 moves with pre-drag velocity vx=${firstStep.vx}`);
+  ok(Math.abs(grounded.vx - 1.07016) < 1e-9, `Java 26.3 stores post-drag velocity vx=${grounded.vx}`);
   for (let tick = 0; tick < 99; tick++) applyVanillaHorizontalMovement(grounded, 1, 0, 0.1, 0.6, false, 0.05);
-  const terminalWalk = 0.1 * 20 * 0.546 / (1 - 0.546);
-  ok(Math.abs(grounded.vx - terminalWalk) < 1e-9, `Java 26.3 ground terminal speed vx=${grounded.vx}`);
+  const terminalPostDrag = 0.1 * 0.98 * 20 * 0.546 / (1 - 0.546);
+  const terminalWalk = 0.1 * 0.98 * 20 / (1 - 0.546);
+  const terminalStep = applyVanillaHorizontalMovement(grounded, 1, 0, 0.1, 0.6, false, 0.05);
+  ok(Math.abs(grounded.vx - terminalPostDrag) < 1e-9, `Java 26.3 ground post-drag velocity vx=${grounded.vx}`);
+  ok(Math.abs(terminalStep.vx - terminalWalk) < 1e-9, `Java 26.3 ground displacement speed vx=${terminalStep.vx}`);
   const airborne: Body = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, onGround: false };
-  applyVanillaHorizontalMovement(airborne, 1, 0, 0.1, 0.6, false, 0.05);
-  ok(Math.abs(airborne.vx - 0.364) < 1e-9, `Java 26.3 air acceleration vx=${airborne.vx}`);
+  const airStep = applyVanillaHorizontalMovement(airborne, 1, 0, 0.1, 0.6, false, 0.05);
+  ok(Math.abs(airborne.vx - 0.35672) < 1e-9 && Math.abs(airStep.vx - 0.392) < 1e-9,
+    `Java 26.3 air acceleration and movement velocity vx=${airStep.vx}`);
   const airborneSprint: Body = { ...airborne, vx: 0, vz: 0 };
-  applyVanillaHorizontalMovement(airborneSprint, 1, 0, 0.1, 0.6, true, 0.05);
-  ok(Math.abs(airborneSprint.vx - 0.4732) < 1e-9, `Java 26.3 sprint air acceleration vx=${airborneSprint.vx}`);
-  const sixtyHz: Body = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, onGround: true };
-  for (let frame = 0; frame < 180; frame++) applyVanillaHorizontalMovement(sixtyHz, 1, 0, 0.1, 0.6, false, 1 / 60);
-  ok(Math.abs(sixtyHz.vx - terminalWalk) < 1e-8, `frame-rate-independent 20 TPS integration vx=${sixtyHz.vx}`);
+  const sprintAirStep = applyVanillaHorizontalMovement(airborneSprint, 1, 0, 0.1, 0.6, true, 0.05);
+  ok(Math.abs(airborneSprint.vx - 0.463736) < 1e-9 && Math.abs(sprintAirStep.vx - 0.5096) < 1e-9,
+    `Java 26.3 sprint air acceleration vx=${sprintAirStep.vx}`);
+
+  // Render-rate changes must not change the terminal velocity or practical travel distance.
+  const travelDistances: number[] = [];
+  for (const hz of [20, 30, 60, 144]) {
+    const body: Body = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, onGround: true };
+    let distance = 0;
+    const dt = 1 / hz;
+    for (let frame = 0; frame < 3 * hz; frame++) {
+      const step = applyVanillaHorizontalMovement(body, 1, 0, 0.1, 0.6, false, dt);
+      distance += step.vx * dt;
+    }
+    travelDistances.push(distance);
+    ok(Math.abs(body.vx - terminalPostDrag) < 1e-8, `frame-rate-independent terminal velocity at ${hz}Hz vx=${body.vx}`);
+  }
+  ok(Math.max(...travelDistances) - Math.min(...travelDistances) < 0.1,
+    `frame-rate travel distance remains stable: ${travelDistances.map(v => v.toFixed(3)).join(", ")}`);
+
+  // A full 20 TPS step moves before drag, not at the reduced stored velocity.
+  const floorWorld = new World(61); floorWorld.ensureChunk(0, 0).data.fill(0);
+  for (let x = 0; x < 16; x++) for (let z = 0; z < 16; z++) floorWorld.setBlock(x, 0, z, B.STONE);
+  const mover: Body = { x: 8.5, y: 1, z: 8.5, vx: 0, vy: 0, vz: 0, onGround: true };
+  const moveStep = applyVanillaHorizontalMovement(mover, 1, 0, 0.1, 0.6, false, 0.05);
+  moveBody(floorWorld, mover, 0.05, false, moveStep);
+  ok(Math.abs(mover.x - (8.5 + 1.96 * 0.05)) < 1e-6,
+    `moveBody uses the pre-drag displacement velocity x=${mover.x}`);
+  ok(Math.abs(mover.vx - 1.07016) < 1e-9, `body retains post-drag velocity after moving vx=${mover.vx}`);
 }
 
 console.log(fail ? "FAILED" : "ALL PASSED"); process.exit(fail ? 1 : 0);

@@ -16,22 +16,22 @@ test("10 quality levels are ordered, distinct in range, and have bounded client 
 });
 
 test("defaults and legacy local settings migrate without changing their chosen level", () => {
-  assert.deepEqual(defaultPerformanceSettings(), { rd: 6, sens: 5, profile: 5, autoOptimize: false, chunkGenBudget: 2, chunkMeshBudget: 3, entityRenderDistance: 48 });
-  assert.deepEqual(normalizePerformanceSettings({ rd: 6, sens: 7 }), { rd: 6, sens: 7, profile: 5, autoOptimize: false, chunkGenBudget: 2, chunkMeshBudget: 3, entityRenderDistance: 48 });
+  assert.deepEqual(defaultPerformanceSettings(), { rd: 6, sens: 5, fov: 70, profile: 5, autoOptimize: false, chunkGenBudget: 2, chunkMeshBudget: 3, entityRenderDistance: 48 });
+  assert.deepEqual(normalizePerformanceSettings({ rd: 6, sens: 7 }), { rd: 6, sens: 7, fov: 70, profile: 5, autoOptimize: false, chunkGenBudget: 2, chunkMeshBudget: 3, entityRenderDistance: 48 });
   assert.deepEqual(normalizePerformanceSettings(null), defaultPerformanceSettings());
 });
 
 test("malformed settings are clamped and mismatched profiles become Custom", () => {
-  assert.deepEqual(normalizePerformanceSettings({ rd: 99, sens: -4, profile: 5, autoOptimize: "yes" }), { rd: 12, sens: 1, profile: "custom", autoOptimize: false, chunkGenBudget: 2, chunkMeshBudget: 3, entityRenderDistance: 96 });
-  assert.deepEqual(normalizePerformanceSettings({ rd: 6, profile: 5, chunkGenBudget: 99, chunkMeshBudget: 0 }), { rd: 6, sens: 5, profile: "custom", autoOptimize: false, chunkGenBudget: 2, chunkMeshBudget: 1, entityRenderDistance: 48 });
+  assert.deepEqual(normalizePerformanceSettings({ rd: 99, sens: -4, profile: 5, autoOptimize: "yes" }), { rd: 12, sens: 1, fov: 70, profile: "custom", autoOptimize: false, chunkGenBudget: 2, chunkMeshBudget: 3, entityRenderDistance: 96 });
+  assert.deepEqual(normalizePerformanceSettings({ rd: 6, profile: 5, chunkGenBudget: 99, chunkMeshBudget: 0 }), { rd: 6, sens: 5, fov: 70, profile: "custom", autoOptimize: false, chunkGenBudget: 2, chunkMeshBudget: 1, entityRenderDistance: 48 });
   assert.equal(normalizePerformanceSettings({ entityRenderDistance: 500 }).entityRenderDistance, 96);
   assert.equal(normalizePerformanceSettings({ entityRenderDistance: 1 }).entityRenderDistance, 16);
 });
 
 test("selecting a preset applies its render and chunk/entity budgets while preserving unrelated preferences", () => {
   const result = applyPerformanceLevel({ rd: 6, sens: 9, profile: 5, autoOptimize: true }, 8);
-  assert.deepEqual(result, { rd: 9, sens: 9, profile: 8, autoOptimize: true, chunkGenBudget: 2, chunkMeshBudget: 3, entityRenderDistance: 72 });
-  assert.deepEqual(applyPerformanceLevel(result, 4), { rd: 5, sens: 9, profile: 4, autoOptimize: true, chunkGenBudget: 1, chunkMeshBudget: 2, entityRenderDistance: 40 });
+  assert.deepEqual(result, { rd: 9, sens: 9, fov: 70, profile: 8, autoOptimize: true, chunkGenBudget: 2, chunkMeshBudget: 3, entityRenderDistance: 72 });
+  assert.deepEqual(applyPerformanceLevel(result, 4), { rd: 5, sens: 9, fov: 70, profile: 4, autoOptimize: true, chunkGenBudget: 1, chunkMeshBudget: 2, entityRenderDistance: 40 });
 });
 
 test("custom settings retain explicit client budgets and invalid levels are a no-op", () => {
@@ -57,4 +57,15 @@ test("entity culling uses a 3D radius, includes boundary and rejects invalid inp
   assert.equal(isWithinEntityRenderDistance(0,0,0,3,4,1,5), false);
   assert.equal(isWithinEntityRenderDistance(0,0,0,1,0,0,-1), false);
   assert.equal(isWithinEntityRenderDistance(Number.NaN,0,0,0,0,0,10), false);
+});
+
+test("FOV preference defaults to 70 and is clamped to the vanilla options range", () => {
+  assert.equal(normalizePerformanceSettings({}).fov, 70);
+  assert.equal(normalizePerformanceSettings({ fov: 30 }).fov, 30);
+  assert.equal(normalizePerformanceSettings({ fov: 110 }).fov, 110);
+  assert.equal(normalizePerformanceSettings({ fov: 1 }).fov, 30);
+  assert.equal(normalizePerformanceSettings({ fov: 999 }).fov, 110);
+  assert.equal(normalizePerformanceSettings({ fov: "wide" }).fov, 70);
+  const retained = applyPerformanceLevel({ rd: 6, fov: 95 }, 8);
+  assert.equal(retained.fov, 95, "changing a quality preset does not reset FOV");
 });

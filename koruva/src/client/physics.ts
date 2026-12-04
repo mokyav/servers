@@ -14,10 +14,21 @@ export interface Body {
   onGround: boolean;
 }
 
+export interface HorizontalMoveVelocity {
+  /** Velocity used for this frame's displacement, before the vanilla drag step. */
+  vx: number;
+  vz: number;
+}
+
 /**
- * Integrate horizontal player motion using the 26.3 LivingEntity travelInAir
- * coefficients. Body velocities are blocks/second; the source game stores
- * blocks/tick, so the conversion is performed at the tick boundary here.
+ * Reproduce Java 26.3's horizontal travel order.
+ *
+ * The Body keeps the post-friction velocity for the next update, but the
+ * current displacement uses the pre-friction velocity. Mixing those two
+ * values was the source of the slowdown introduced with friction.
+ *
+ * Body velocities and returned movement velocities are blocks/second; the
+ * vanilla acceleration and drag coefficients are converted from blocks/tick.
  */
 export function applyVanillaHorizontalMovement(
   body: Body,
@@ -27,8 +38,10 @@ export function applyVanillaHorizontalMovement(
   blockFriction: number,
   sprinting: boolean,
   dt: number,
-) {
-  if (![inputX, inputZ, movementSpeed, blockFriction, dt].every(Number.isFinite) || dt <= 0) return;
+): HorizontalMoveVelocity {
+  if (![inputX, inputZ, movementSpeed, blockFriction, dt].every(Number.isFinite) || dt <= 0) {
+    return { vx: body.vx, vz: body.vz };
+  }
   const inputLength = Math.hypot(inputX, inputZ);
   if (inputLength < 1e-8) { inputX = 0; inputZ = 0; }
   else if (inputLength > 1) { inputX /= inputLength; inputZ /= inputLength; }
@@ -36,19 +49,25 @@ export function applyVanillaHorizontalMovement(
   const ticks = dt * 20;
   const groundFriction = body.onGround ? Math.max(0, Math.min(1, blockFriction)) : 1;
   const accelerationPerTick = body.onGround
-    ? movementSpeed * (groundFriction > 0.6 ? 0.216 / (groundFriction ** 3) : 1)
+    ? Math.max(0, movementSpeed) * (groundFriction > 0.6 ? 0.216 / (groundFriction ** 3) : 1)
     : (sprinting ? 0.026 : 0.02);
-  const horizontalDrag = groundFriction * 0.91;
-  const drag = Math.pow(horizontalDrag, ticks);
-  const terminalSpeed = horizontalDrag > 0
-    ? accelerationPerTick * 20 * horizontalDrag / (1 - horizontalDrag)
+
+  // LocalPlayer#modifyInput scales the normalized input by 0.98.
+  const inputScale = 0.98;
+  const dragPerTick = groundFriction * 0.91;
+  const drag = Math.pow(dragPerTick, ticks);
+  const terminalPostDragSpeed = dragPerTick > 0 && dragPerTick < 1
+    ? accelerationPerTick * inputScale * 20 * dragPerTick / (1 - dragPerTick)
     : 0;
 
-  // Continuous-time form of the vanilla per-tick recurrence:
-  // velocity' = (velocity + relativeAcceleration) * friction.
-  // It makes 30/60/144 Hz frame updates converge to the same 20 TPS result.
-  body.vx = body.vx * drag + inputX * terminalSpeed * (1 - drag);
-  body.vz = body.vz * drag + inputZ * terminalSpeed * (1 - drag);
+  body.vx = body.vx * drag + inputX * terminalPostDragSpeed * (1 - drag);
+  body.vz = body.vz * drag + inputZ * terminalPostDragSpeed * (1 - drag);
+
+  // Vanilla moves with the velocity before the per-tick friction multiply.
+  // At 20 TPS this is exactly (oldVelocity + acceleration); using it as the
+  // displacement velocity avoids applying the drag twice in one tick.
+  if (dragPerTick <= 1e-8) return { vx: 0, vz: 0 };
+  return { vx: body.vx / dragPerTick, vz: body.vz / dragPerTick };
 }
 
 export function collides(world: World, x: number, y: number, z: number): boolean {
@@ -100,16 +119,26 @@ export function collides(world: World, x: number, y: number, z: number): boolean
 }
 
 /** 軸ごとに分割して移動。ブロックにめり込んだら押し戻す。 */
-export function moveBody(world: World, b: Body, dt: number, sneak = false) {
-  const steps = Math.max(1, Math.ceil(Math.max(Math.abs(b.vx), Math.abs(b.vy), Math.abs(b.vz)) * dt / 0.3));
+export function moveBody(
+  world: World,
+  b: Body,
+  dt: number,
+  sneak = false,
+  horizontalVelocity?: HorizontalMoveVelocity,
+) {
+  let moveVx = horizontalVelocity?.vx ?? b.vx;
+  let moveVz = horizontalVelocity?.vz ?? b.vz;
+  const steps = Math.max(1, Math.ceil(Math.max(Math.abs(moveVx), Math.abs(b.vy), Math.abs(moveVz)) * dt / 0.3));
   const sdt = dt / steps;
   for (let s = 0; s < steps; s++) {
     // スニーク中は足元に床がない方向への水平移動を抑制する。
     const wasOnGround = b.onGround;
-    const dx = b.vx * sdt;
-    const dz = b.vz * sdt;
+    const dx = moveVx * sdt;
+    const dz = moveVz * sdt;
     moveAxis(world, b, 0, sneak && b.onGround && b.vy <= 0 ? edgeClamp(world, b, 0, dx) : dx);
+    if (b.vx === 0) moveVx = 0; // 衝突した軸はこのフレームの残り移動も止める。
     moveAxis(world, b, 2, sneak && b.onGround && b.vy <= 0 ? edgeClamp(world, b, 2, dz) : dz);
+    if (b.vz === 0) moveVz = 0;
     b.onGround = false;
     moveAxis(world, b, 1, b.vy * sdt);
     // 垂直速度が0のときは moveAxis が早期 return するため、支持面上の接地状態を維持する。

@@ -14,7 +14,7 @@ const LEVELS = [
 ].map((entry) => Object.freeze(entry));
 
 export const PERFORMANCE_LEVELS = Object.freeze(LEVELS);
-export const defaultPerformanceSettings = () => ({ rd: 6, sens: 5, profile: 5, autoOptimize: false, chunkGenBudget: 2, chunkMeshBudget: 3, entityRenderDistance: 48 });
+export const defaultPerformanceSettings = () => ({ rd: 6, sens: 5, fov: 70, profile: 5, autoOptimize: false, chunkGenBudget: 2, chunkMeshBudget: 3, entityRenderDistance: 48 });
 
 function integerInRange(value, min, max, fallback) {
   if (typeof value !== "number" || !Number.isFinite(value)) return fallback;
@@ -25,6 +25,7 @@ export function normalizePerformanceSettings(value) {
   const raw = value && typeof value === "object" ? value : {};
   const rd = integerInRange(raw.rd, DISTANCE_MIN, DISTANCE_MAX, 6);
   const sens = integerInRange(raw.sens, 1, 10, 5);
+  const fov = integerInRange(raw.fov, 30, 110, 70);
   const declared = Number.isInteger(raw.profile) && raw.profile >= 1 && raw.profile <= 10
     ? LEVELS[raw.profile - 1]
     : null;
@@ -47,7 +48,7 @@ export function normalizePerformanceSettings(value) {
   if (raw.profile === "custom") profile = "custom";
   else if (declared && matchesEntry(declared)) profile = declared.level;
   else if (raw.profile == null) profile = LEVELS.find(matchesEntry)?.level ?? "custom";
-  return { rd, sens, profile, autoOptimize: typeof raw.autoOptimize === "boolean" ? raw.autoOptimize : false, chunkGenBudget, chunkMeshBudget, entityRenderDistance };
+  return { rd, sens, fov, profile, autoOptimize: typeof raw.autoOptimize === "boolean" ? raw.autoOptimize : false, chunkGenBudget, chunkMeshBudget, entityRenderDistance };
 }
 
 export function applyPerformanceLevel(settings, level) {

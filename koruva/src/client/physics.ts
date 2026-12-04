@@ -60,14 +60,28 @@ export function applyVanillaHorizontalMovement(
     ? accelerationPerTick * inputScale * 20 * dragPerTick / (1 - dragPerTick)
     : 0;
 
-  body.vx = body.vx * drag + inputX * terminalPostDragSpeed * (1 - drag);
-  body.vz = body.vz * drag + inputZ * terminalPostDragSpeed * (1 - drag);
+  const previousVx = body.vx;
+  const previousVz = body.vz;
+  body.vx = previousVx * drag + inputX * terminalPostDragSpeed * (1 - drag);
+  body.vz = previousVz * drag + inputZ * terminalPostDragSpeed * (1 - drag);
 
-  // Vanilla moves with the velocity before the per-tick friction multiply.
-  // At 20 TPS this is exactly (oldVelocity + acceleration); using it as the
-  // displacement velocity avoids applying the drag twice in one tick.
-  if (dragPerTick <= 1e-8) return { vx: 0, vz: 0 };
-  return { vx: body.vx / dragPerTick, vz: body.vz / dragPerTick };
+  // Return the average displacement velocity for this frame. This integrates
+  // the continuous interpolation of the exact 20 TPS recurrence, so splitting
+  // one tick into 30/60/144 Hz frames produces the same total displacement.
+  if (ticks <= 0 || dragPerTick <= 1e-8) {
+    return { vx: previousVx + inputX * accelerationPerTick * 20 * inputScale,
+      vz: previousVz + inputZ * accelerationPerTick * 20 * inputScale };
+  }
+  const decayRate = -Math.log(dragPerTick);
+  const scale = decayRate / (1 - dragPerTick);
+  const averageVelocity = (previous: number, input: number) => {
+    const terminalPostDrag = input * terminalPostDragSpeed;
+    const terminalMoveSpeed = terminalPostDrag + input * accelerationPerTick * 20 * inputScale;
+    const terminalCorrection = (previous - terminalPostDrag) * scale *
+      (-Math.expm1(-decayRate * ticks)) / (decayRate * ticks);
+    return terminalMoveSpeed + terminalCorrection;
+  };
+  return { vx: averageVelocity(previousVx, inputX), vz: averageVelocity(previousVz, inputZ) };
 }
 
 export function collides(world: World, x: number, y: number, z: number): boolean {

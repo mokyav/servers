@@ -32,7 +32,7 @@ import { DropEntities } from "./drops";
 import { MobModels } from "./mobs";
 import { ProjectileEntities } from "./projectiles";
 import { Net, checkRoom, createRoom } from "./net";
-import { EYE_H, PLAYER_H, PLAYER_W, FixedStepClock, PLAYER_TICK_RATE, PLAYER_TICK_SECONDS, applyVanillaHorizontalMovement, sprintJumpImpulse, vanillaPlayerFovModifier, collides, inLiquid, moveBody, raycast, type Body, type RayHit } from "./physics";
+import { EYE_H, PLAYER_H, PLAYER_W, FixedStepClock, PLAYER_TICK_RATE, PLAYER_TICK_SECONDS, applyVanillaHorizontalMovement, sprintJumpImpulse, vanillaPlayerFovModifier, vanillaWaterMovementParameters, collides, inLiquid, moveBody, raycast, type Body, type RayHit } from "./physics";
 import { PlayerModel, RemotePlayers } from "./remote";
 import {
   K_SETTINGS, clientId, deleteSolo, getRaw, loadHostToken, loadProfile, loadRoomPlayer, loadSolo, saveHostToken, saveProfile, saveRoomPlayer, saveSolo,
@@ -3747,19 +3747,19 @@ class Game {
     const len = Math.hypot(wx, wz);
     if (len > 0) { wx /= len; wz /= len; }
 
-    const feetWater = inLiquid(this.world, b.x, b.y + 0.3, b.z);
-    const headWater = inLiquid(this.world, b.x, b.y + 1.4, b.z);
-    // Java版の歩行速度(movement_speedベース0.1=4.317 m/s相当)を基準に、
-    // ダッシュはSPEED_MODIFIER_SPRINTING(ADD_MULTIPLIED_TOTAL +0.3)を掛けた値にする。
-    // 旧実装は歩行4.4→ダッシュ6.4(+45%)で、本家の+30%からズレていた。
+    const feetFluidX = Math.floor(b.x), feetFluidY = Math.floor(b.y + 0.3), feetFluidZ = Math.floor(b.z);
+    const feetFluidId = this.world.get(feetFluidX, feetFluidY, feetFluidZ);
+    const feetFluidKey = String(BLOCKS[feetFluidId]?.key ?? "").replace(/^minecraft:/, "");
+    const inFeetFluid = inLiquid(this.world, b.x, b.y + 0.3, b.z);
+    const feetLava = inFeetFluid && feetFluidKey.includes("lava");
+    const feetWater = inFeetFluid && !feetLava;
+    const headFluidId = this.world.get(Math.floor(b.x), Math.floor(b.y + 1.4), Math.floor(b.z));
+    const headFluidKey = String(BLOCKS[headFluidId]?.key ?? "").replace(/^minecraft:/, "");
+    const headWater = inLiquid(this.world, b.x, b.y + 1.4, b.z) && !headFluidKey.includes("lava");
+    const headLava = inLiquid(this.world, b.x, b.y + 1.4, b.z) && headFluidKey.includes("lava");
+    // Minecraft 26.3 movement_speed=0.1 corresponds to the vanilla 4.317 blocks/second walk speed.
     const WALK_SPEED = 4.317;
-    let speed = WALK_SPEED;
-    if (this.fly) speed = sprint ? 20 : 11;
-    else if (feetWater) {
-      const depthStrider = getItemEnchantment(this.itemEnchantments, this.armorSlots[3] ?? 0, "depth_strider");
-      speed = 2.6 * (1 + 0.33 * depthStrider);
-    }
-    else if (sprint) speed = WALK_SPEED * 1.3;
+    let speed = sprint ? WALK_SPEED * 1.3 : WALK_SPEED;
     const speedAmp=this.effectAmp("speed"), slowAmp=this.effectAmp("slowness");
     if(speedAmp>=0)speed*=1+0.2*(speedAmp+1);
     if(slowAmp>=0)speed*=Math.max(0.05,1-0.15*(slowAmp+1));
@@ -3768,12 +3768,11 @@ class Game {
     this.previousFovModifier = this.fovModifier;
     this.fovModifier += (targetFovModifier - this.fovModifier) * 0.5;
     this.fovModifier = Math.max(0.1, Math.min(1.5, this.fovModifier));
-    if(feetWater&&this.effectAmp("dolphins_grace")>=0)speed*=1.5;
     if (this.sneaking) {
       const swiftSneak = getItemEnchantment(this.itemEnchantments, this.armorSlots[2] ?? 0, "swift_sneak");
       speed *= 0.3 + 0.15 * swiftSneak;
     }
-    if (b.onGround && !feetWater) {
+    if (b.onGround && !inFeetFluid) {
       const boots = this.armorSlots[3] ?? 0;
       const soulSpeed = getItemEnchantment(this.itemEnchantments, boots, "soul_speed");
       if (soulSpeed > 0) {
@@ -3782,15 +3781,22 @@ class Game {
         if (belowKey.endsWith("soul_sand") || belowKey.endsWith("soul_soil")) speed *= 1 + 0.3 * soulSpeed;
       }
     }
+    const movementSpeedAttribute = Math.max(0, 0.1 * (speed / WALK_SPEED));
 
     const elytraId=MINECRAFT_ITEM_TO_RUNTIME_ID["minecraft:elytra"]??0;
     const wearingElytra=this.armorSlots[1]===elytraId && this.elytraDamage<432;
-    if(this.fallFlying && (!wearingElytra || b.onGround || feetWater)) this.fallFlying=false;
-    const resp = this.fly ? 10 : 14;
-    const a = Math.min(1, dt * resp);
+    if(this.fallFlying && (!wearingElytra || b.onGround || inFeetFluid)) this.fallFlying=false;
     const ticks = Math.max(0, dt * 20);
     let applyVanillaGravityAfterMove = false;
+    let applyFlyingVerticalScale = false;
     let horizontalMove: ReturnType<typeof applyVanillaHorizontalMovement> | null = null;
+    let fluidTravel: {
+      horizontalDrag: number;
+      verticalDrag: number;
+      gravityPerSecond: number;
+      falling: boolean;
+      gravityMode: "fluid" | "direct";
+    } | null = null;
     if(this.fallFlying) {
       const side=(active?(k.has("KeyD")?1:0)-(k.has("KeyA")?1:0):0);
       const glide=stepElytraPhysics([b.x,b.y,b.z],[b.vx,b.vy,b.vz],this.yaw,this.pitch,side,dt);
@@ -3802,18 +3808,49 @@ class Game {
         if(this.elytraDamage>=432){this.fallFlying=false;toast("エリトラが壊れました");}
         this.autosave(true);
       }
-    } else if (this.fly) {
-      b.vx += (wx * speed - b.vx) * a;
-      b.vz += (wz * speed - b.vz) * a;
-      const up = (jump ? 1 : 0) - (active && sprint ? 1 : 0);
-      b.vy += (up * (sprint ? 14 : 9) - b.vy) * Math.min(1, dt * 10);
     } else if (feetWater) {
-      b.vx += (wx * speed - b.vx) * a;
-      b.vz += (wz * speed - b.vz) * a;
-      b.vy -= 6 * dt;
-      if (jump) b.vy = Math.min(b.vy + 28 * dt, 3.6);
-      b.vy *= 1 - Math.min(1, dt * 2.5);
-      if (headWater === false && jump && b.vy > 0) b.vy = Math.max(b.vy, 4.5);
+      // Player#travel applies the swimming look-vector acceleration before LivingEntity#travelInWater.
+      if (headWater) {
+        const lookY = -Math.sin(this.pitch);
+        const fluidAbove = inLiquid(this.world, b.x, b.y + 0.9, b.z);
+        if (!(lookY > 0 && !jump && !fluidAbove)) {
+          const swimAcceleration = lookY < -0.2 ? 0.085 : 0.06;
+          b.vy += (lookY * 20 - b.vy) * swimAcceleration;
+        }
+      }
+      const depthStrider = getItemEnchantment(this.itemEnchantments, this.armorSlots[3] ?? 0, "depth_strider");
+      const waterEfficiency = Math.min(1, depthStrider / 3) * (b.onGround ? 1 : 0.5);
+      const dolphinsGrace = this.effectAmp("dolphins_grace") >= 0;
+      const water = vanillaWaterMovementParameters(movementSpeedAttribute, sprint, waterEfficiency, dolphinsGrace);
+      const falling = b.vy <= 0;
+      const inputSpeed = water.movementSpeedPerTick * 20 * 0.98;
+      b.vx += wx * inputSpeed;
+      b.vz += wz * inputSpeed;
+      horizontalMove = { vx: b.vx, vz: b.vz };
+      fluidTravel = {
+        horizontalDrag: water.horizontalDrag,
+        verticalDrag: water.verticalDrag,
+        gravityPerSecond: water.gravityPerSecond,
+        falling,
+        gravityMode: "fluid",
+      };
+      applyFlyingVerticalScale = this.fly;
+    } else if (feetLava) {
+      // LivingEntity#travelInLava: 0.02 blocks/tick input, then fluid-dependent drag.
+      const shallow = !headLava;
+      const falling = b.vy <= 0;
+      const inputSpeed = 0.02 * 20 * 0.98;
+      b.vx += wx * inputSpeed;
+      b.vz += wz * inputSpeed;
+      horizontalMove = { vx: b.vx, vz: b.vz };
+      fluidTravel = {
+        horizontalDrag: 0.5,
+        verticalDrag: shallow ? 0.8 : 0.5,
+        gravityPerSecond: shallow ? (0.08 / 16) * 20 : (0.08 / 4) * 20,
+        falling,
+        gravityMode: shallow ? "fluid" : "direct",
+      };
+      applyFlyingVerticalScale = this.fly;
     } else {
       const below = this.world.get(Math.floor(b.x), Math.floor(b.y - 0.06), Math.floor(b.z));
       const belowKey = String(BLOCKS[below]?.key ?? "").replace(/^minecraft:/, "");
@@ -3821,26 +3858,36 @@ class Game {
         : ["ice", "packed_ice", "frosted_ice"].includes(belowKey) ? 0.98
           : belowKey === "slime_block" ? 0.8
             : ["honey_block", "soul_sand", "soul_soil"].includes(belowKey) ? 0.4 : 0.6;
-      const movementSpeedAttribute = Math.max(0, 0.1 * (speed / WALK_SPEED));
 
-      // Jump impulse is applied before travel; the movement function then
-      // applies input acceleration and preserves the pre-drag velocity for displacement.
-      if (jump && b.onGround && this.jumpDelayTicks === 0) {
-        const jumpBoost = this.effectAmp("jump_boost");
-        const jumpPower = (0.42 + Math.max(0, jumpBoost + 1) * 0.1) * 20;
-        b.vy = Math.max(b.vy, jumpPower);
-        this.jumpDelayTicks = 10;
-        // LivingEntity#jumpFromGround adds 0.2 blocks/tick in the look direction.
-        // Convert its vector to Koruva's camera axes (-Z is forward at yaw=0).
-        if (sprint) {
-          const impulse = sprintJumpImpulse(this.yaw);
-          b.vx += impulse.vx;
-          b.vz += impulse.vz;
+      if (this.fly) {
+        // Player#getFlyingSpeed is 0.05 blocks/tick, doubled while sprinting.
+        const flyingSpeedPerTick = sprint ? 0.1 : 0.05;
+        const up = (jump ? 1 : 0) - (this.sneaking ? 1 : 0);
+        if (up !== 0) b.vy += up * flyingSpeedPerTick * 20;
+        horizontalMove = applyVanillaHorizontalMovement(
+          b, wx, wz, movementSpeedAttribute, blockFriction, sprint, dt, flyingSpeedPerTick,
+        );
+        applyVanillaGravityAfterMove = true;
+        applyFlyingVerticalScale = true;
+      } else {
+        // Jump impulse is applied before travel; Java's noJumpDelay is 10 ticks.
+        if (jump && b.onGround && this.jumpDelayTicks === 0) {
+          const jumpBoost = this.effectAmp("jump_boost");
+          const jumpPower = (0.42 + Math.max(0, jumpBoost + 1) * 0.1) * 20;
+          b.vy = Math.max(b.vy, jumpPower);
+          this.jumpDelayTicks = 10;
+          // LivingEntity#jumpFromGround adds 0.2 blocks/tick in the look direction.
+          // Convert its vector to Koruva's camera axes (-Z is forward at yaw=0).
+          if (sprint) {
+            const impulse = sprintJumpImpulse(this.yaw);
+            b.vx += impulse.vx;
+            b.vz += impulse.vz;
+          }
+          if (this.mode === "room" && this.survival) this.net.send({ t: "jump" });
         }
-        if (this.mode === "room" && this.survival) this.net.send({ t: "jump" });
+        horizontalMove = applyVanillaHorizontalMovement(b, wx, wz, movementSpeedAttribute, blockFriction, sprint, dt);
+        applyVanillaGravityAfterMove = true;
       }
-      horizontalMove = applyVanillaHorizontalMovement(b, wx, wz, movementSpeedAttribute, blockFriction, sprint, dt);
-      applyVanillaGravityAfterMove = true;
     }
     const wasOnGround = b.onGround, impactVy = b.vy;
     if (this.gameMode === "spectator") {

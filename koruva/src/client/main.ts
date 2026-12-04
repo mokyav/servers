@@ -32,7 +32,7 @@ import { DropEntities } from "./drops";
 import { MobModels } from "./mobs";
 import { ProjectileEntities } from "./projectiles";
 import { Net, checkRoom, createRoom } from "./net";
-import { EYE_H, PLAYER_H, PLAYER_W, applyVanillaHorizontalMovement, collides, inLiquid, moveBody, raycast, type Body, type RayHit } from "./physics";
+import { EYE_H, PLAYER_H, PLAYER_W, applyVanillaHorizontalMovement, sprintJumpImpulse, collides, inLiquid, moveBody, raycast, type Body, type RayHit } from "./physics";
 import { PlayerModel, RemotePlayers } from "./remote";
 import {
   K_SETTINGS, clientId, deleteSolo, getRaw, loadHostToken, loadProfile, loadRoomPlayer, loadSolo, saveHostToken, saveProfile, saveRoomPlayer, saveSolo,
@@ -3790,9 +3790,11 @@ class Game {
         const jumpPower = (0.42 + Math.max(0, jumpBoost + 1) * 0.1) * 20;
         b.vy = Math.max(b.vy, jumpPower);
         // LivingEntity#jumpFromGround adds 0.2 blocks/tick in the look direction.
+        // Convert its vector to Koruva's camera axes (-Z is forward at yaw=0).
         if (sprint) {
-          b.vx += -Math.sin(this.yaw) * 4;
-          b.vz += Math.cos(this.yaw) * 4;
+          const impulse = sprintJumpImpulse(this.yaw);
+          b.vx += impulse.vx;
+          b.vz += impulse.vz;
         }
         if (this.mode === "room" && this.survival) this.net.send({ t: "jump" });
       }

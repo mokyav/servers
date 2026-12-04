@@ -730,6 +730,9 @@ class Game {
         return;
       }
       if (this.state !== "playing") return;
+      // Space is a gameplay control. Prevent the browser from scrolling the page
+      // or stealing keyboard focus while jumping (especially during sprint-jumps).
+      if (e.code === "Space") e.preventDefault();
       // 通常は Esc でポインタロックが解除され pointerlockchange からメニューが開く。
       // ロックを持っていない状態で Esc が届いた場合のフォールバック。
       if (e.code === "Escape") { e.preventDefault(); this.openPause("一時停止"); return; }

@@ -224,6 +224,7 @@ class Game {
   digToolId = -1;
   private digSoundT = 0;
   private footDist = 0;
+  private playerMoveSpeed = 0;
   private wasInWater = false;
   private eatSoundT = 0;
   private nextMobSayAt = 0;
@@ -2701,7 +2702,7 @@ class Game {
     }
   }
 
-  private movementSounds(dt: number, wasOnGround: boolean, impactVy: number, feetWater: boolean) {
+  private movementSounds(dt: number, wasOnGround: boolean, impactVy: number, feetWater: boolean, horizontalSpeed = Math.hypot(this.body.vx, this.body.vz)) {
     const body = this.body;
     if (this.state !== "playing" || this.gameMode === "spectator" || this.fly || this.fallFlying) {
       this.footDist = 0;
@@ -2730,7 +2731,7 @@ class Game {
       return;
     }
 
-    const speed = Math.hypot(body.vx, body.vz);
+    const speed = horizontalSpeed;
     if (feetWater) {
       this.footDist += speed * dt;
       if (this.footDist > 2.4 && speed > 0.45) {
@@ -3749,6 +3750,7 @@ class Game {
     const a = Math.min(1, dt * resp);
     const ticks = Math.max(0, dt * 20);
     let applyVanillaGravityAfterMove = false;
+    let horizontalMove: ReturnType<typeof applyVanillaHorizontalMovement> | null = null;
     if(this.fallFlying) {
       const side=(active?(k.has("KeyD")?1:0)-(k.has("KeyA")?1:0):0);
       const glide=stepElytraPhysics([b.x,b.y,b.z],[b.vx,b.vy,b.vz],this.yaw,this.pitch,side,dt);
@@ -3780,8 +3782,9 @@ class Game {
           : belowKey === "slime_block" ? 0.8
             : ["honey_block", "soul_sand", "soul_soil"].includes(belowKey) ? 0.4 : 0.6;
       const movementSpeedAttribute = Math.max(0, 0.1 * (speed / WALK_SPEED));
-      applyVanillaHorizontalMovement(b, wx, wz, movementSpeedAttribute, blockFriction, sprint, dt);
 
+      // Jump impulse is applied before travel; the movement function then
+      // applies input acceleration and preserves the pre-drag velocity for displacement.
       if (jump && b.onGround) {
         const jumpBoost = this.effectAmp("jump_boost");
         const jumpPower = (0.42 + Math.max(0, jumpBoost + 1) * 0.1) * 20;
@@ -3791,12 +3794,23 @@ class Game {
           b.vx += -Math.sin(this.yaw) * 4;
           b.vz += Math.cos(this.yaw) * 4;
         }
-        if(this.mode==="room"&&this.survival)this.net.send({t:"jump"});
+        if (this.mode === "room" && this.survival) this.net.send({ t: "jump" });
       }
+      horizontalMove = applyVanillaHorizontalMovement(b, wx, wz, movementSpeedAttribute, blockFriction, sprint, dt);
       applyVanillaGravityAfterMove = true;
     }
     const wasOnGround = b.onGround, impactVy = b.vy;
-    if(this.gameMode==="spectator"){b.x+=b.vx*dt;b.y+=b.vy*dt;b.z+=b.vz*dt;b.onGround=false;}else moveBody(this.world, b, dt, this.sneaking);
+    if (this.gameMode === "spectator") {
+      b.x += b.vx * dt; b.y += b.vy * dt; b.z += b.vz * dt; b.onGround = false;
+    } else {
+      moveBody(this.world, b, dt, this.sneaking, horizontalMove ?? undefined);
+    }
+    if (horizontalMove) {
+      // Collision may zero a component; do not animate or step against that wall.
+      if (b.vx === 0) horizontalMove.vx = 0;
+      if (b.vz === 0) horizontalMove.vz = 0;
+    }
+    this.playerMoveSpeed = Math.hypot(horizontalMove?.vx ?? b.vx, horizontalMove?.vz ?? b.vz);
     if (applyVanillaGravityAfterMove) {
       const levitation = this.effectAmp("levitation");
       if (levitation >= 0) {
@@ -3808,7 +3822,7 @@ class Game {
         b.vy = (b.vy - gravityPerTick * 20 * ticks) * Math.pow(0.98, ticks);
       }
     }
-    this.movementSounds(dt, wasOnGround, impactVy, feetWater);
+    this.movementSounds(dt, wasOnGround, impactVy, feetWater, this.playerMoveSpeed);
     if(b.onGround && this.fallFlying) this.fallFlying=false;
     if (b.y < -30) {
       if (this.survival) this.die();
@@ -3868,7 +3882,7 @@ class Game {
     m.root.position.set(this.body.x, this.body.y, this.body.z);
     m.root.rotation.y = this.yaw + Math.PI;
     m.setSneak(this.sneaking);
-    m.animate(dt, Math.hypot(this.body.vx, this.body.vz));
+    m.animate(dt, this.playerMoveSpeed);
     m.setLight(0.3 + 0.7 * daylight);
   }
 

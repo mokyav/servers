@@ -3750,6 +3750,7 @@ class Game {
     const a = Math.min(1, dt * resp);
     const ticks = Math.max(0, dt * 20);
     let applyVanillaGravityAfterMove = false;
+    let horizontalMove: ReturnType<typeof applyVanillaHorizontalMovement> | null = null;
     if(this.fallFlying) {
       const side=(active?(k.has("KeyD")?1:0)-(k.has("KeyA")?1:0):0);
       const glide=stepElytraPhysics([b.x,b.y,b.z],[b.vx,b.vy,b.vz],this.yaw,this.pitch,side,dt);

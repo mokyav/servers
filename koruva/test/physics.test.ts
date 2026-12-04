@@ -1,5 +1,5 @@
 import { World } from "../src/client/world";
-import { FixedStepClock, PLAYER_TICK_RATE, PLAYER_TICK_SECONDS, applyVanillaHorizontalMovement, sprintJumpImpulse, vanillaPlayerFovModifier, collides, moveBody, raycast, type Body } from "../src/client/physics";
+import { FixedStepClock, PLAYER_TICK_RATE, PLAYER_TICK_SECONDS, applyVanillaHorizontalMovement, sprintJumpImpulse, vanillaPlayerFovModifier, vanillaWaterMovementParameters, collides, moveBody, raycast, type Body } from "../src/client/physics";
 import { getModelCollisionMask, modelCollisionCellIsSolid } from "../src/client/model-collision";
 import { B, BLOCK_COUNT, BLOCKS, MINECRAFT_BLOCK_TO_ID, MINECRAFT_ITEM_TO_RUNTIME_ID, blockHasPartialModelShape, blockPlacementId } from "../shared/blocks";
 import { canPlaceBlockAt } from "../shared/block-behavior.js";
@@ -224,6 +224,34 @@ ok(sneaking.x < 1.36, `スニーク中は足場の端で止まる x=${sneaking.x
   ok(Math.abs(flying - 1.1) < 1e-9, `flying FOV modifier matches vanilla (${flying})`);
   ok(Math.abs(speed - 1.1) < 1e-9, `Speed I affects FOV modifier (${speed})`);
   ok(Math.abs(slowness - 0.925) < 1e-9, `Slowness I affects FOV modifier (${slowness})`);
+}
+
+
+{
+  const ordinaryWater = vanillaWaterMovementParameters(0.1, false, 0, false);
+  ok(Math.abs(ordinaryWater.movementSpeedPerTick - 0.02) < 1e-9, "vanilla water input starts at 0.02 blocks/tick");
+  ok(Math.abs(ordinaryWater.horizontalDrag - 0.8) < 1e-9 && ordinaryWater.verticalDrag === 0.8,
+    "vanilla water drag is 0.8 on all axes");
+  ok(Math.abs(ordinaryWater.gravityPerSecond - 0.1) < 1e-9, "water gravity adjustment converts 0.08/16 per tick to blocks/second");
+
+  const sprintWater = vanillaWaterMovementParameters(0.13, true, 0, false);
+  ok(Math.abs(sprintWater.horizontalDrag - 0.9) < 1e-9, "sprinting water slowdown is 0.9");
+  const depthStriderIII = vanillaWaterMovementParameters(0.1, false, 1, false);
+  ok(Math.abs(depthStriderIII.movementSpeedPerTick - 0.1) < 1e-9
+    && Math.abs(depthStriderIII.horizontalDrag - 0.54600006) < 1e-9,
+    "Depth Strider III applies full water movement efficiency");
+  const dolphinsGrace = vanillaWaterMovementParameters(0.1, false, 1, true);
+  ok(Math.abs(dolphinsGrace.horizontalDrag - 0.96) < 1e-9,
+    "Dolphin's Grace overrides water drag to 0.96");
+
+  const flying: Body = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, onGround: false };
+  const flyingMove = applyVanillaHorizontalMovement(flying, 1, 0, 0.1, 0.6, false, 0.05, 0.05);
+  ok(Math.abs(flyingMove.vx - 0.98) < 1e-9 && Math.abs(flying.vx - 0.8918) < 1e-9,
+    "creative flight uses the vanilla 0.05 blocks/tick air acceleration");
+  const sprintFlying: Body = { ...flying, vx: 0, vz: 0 };
+  const sprintFlyingMove = applyVanillaHorizontalMovement(sprintFlying, 1, 0, 0.1, 0.6, true, 0.05, 0.1);
+  ok(Math.abs(sprintFlyingMove.vx - 1.96) < 1e-9 && Math.abs(sprintFlying.vx - 1.7836) < 1e-9,
+    "sprinting creative flight doubles the vanilla flying speed");
 }
 
 console.log(fail ? "FAILED" : "ALL PASSED"); process.exit(fail ? 1 : 0);

@@ -10,6 +10,7 @@ export type PerformanceProfile = Readonly<{
 export type PerformanceSettings = {
   rd: number;
   sens: number;
+  fov: number;
   profile: number | "custom";
   autoOptimize: boolean;
   chunkGenBudget: number;

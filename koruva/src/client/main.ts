@@ -32,7 +32,7 @@ import { DropEntities } from "./drops";
 import { MobModels } from "./mobs";
 import { ProjectileEntities } from "./projectiles";
 import { Net, checkRoom, createRoom } from "./net";
-import { EYE_H, PLAYER_H, PLAYER_W, applyVanillaHorizontalMovement, sprintJumpImpulse, collides, inLiquid, moveBody, raycast, type Body, type RayHit } from "./physics";
+import { EYE_H, PLAYER_H, PLAYER_W, FixedStepClock, PLAYER_TICK_RATE, PLAYER_TICK_SECONDS, applyVanillaHorizontalMovement, sprintJumpImpulse, vanillaPlayerFovModifier, vanillaWaterMovementParameters, collides, inLiquid, moveBody, raycast, type Body, type RayHit } from "./physics";
 import { PlayerModel, RemotePlayers } from "./remote";
 import {
   K_SETTINGS, clientId, deleteSolo, getRaw, loadHostToken, loadProfile, loadRoomPlayer, loadSolo, saveHostToken, saveProfile, saveRoomPlayer, saveSolo,
@@ -112,7 +112,7 @@ class Game {
   canvas = $<HTMLCanvasElement>("gl");
   renderer = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: false, powerPreference: "high-performance" });
   scene = new THREE.Scene();
-  camera = new THREE.PerspectiveCamera(75, 1, 0.05, 400);
+  camera = new THREE.PerspectiveCamera(70, 1, 0.05, 400);
   world = new World(1);
   soloRedstone = createSoloRedstoneRuntime({
     blockAt: (x, y, z) => this.world.get(x, y, z),
@@ -153,6 +153,13 @@ class Game {
   mobilePreferences = loadMobileControlPreferences();
   settings: PerformanceSettings = defaultPerformanceSettings();
   performanceTuner = new AdaptiveRenderDistanceTuner();
+  private playerTickClock = new FixedStepClock();
+  private previousBodyPosition = { x: 0.5, y: 60, z: 0.5 };
+  private previousFovModifier = 1;
+  private fovModifier = 1;
+  private isSprinting = false;
+  private jumpDelayTicks = 0;
+  private positionReminderTicks = 0;
 
   body: Body = { x: 0.5, y: 60, z: 0.5, vx: 0, vy: 0, vz: 0, onGround: false };
   yaw = 0;
@@ -258,6 +265,8 @@ class Game {
   lastSend = 0;
   lastSent = { x: 0, y: 0, z: 0, yaw: 0, pitch: 0 };
   lastSentSneak = false;
+  private lastSentSprint = false;
+  private lastSentSwimming = false;
   sneaking = false;
   eyeH = EYE_H;
   lastAutosave = 0;
@@ -501,12 +510,12 @@ class Game {
         }
       });
     }
-    const rd = $<HTMLInputElement>("rd"), sens = $<HTMLInputElement>("sens");
+    const rd = $<HTMLInputElement>("rd"), sens = $<HTMLInputElement>("sens"), fov = $<HTMLInputElement>("fov");
     const quality = $<HTMLSelectElement>("quality-level"), autoOptimize = $<HTMLInputElement>("auto-optimize");
     const entityDistance = $<HTMLInputElement>("entity-distance");
     const mobileLookSensitivity = $<HTMLInputElement>("mobile-look-sensitivity");
     const mobileHandedness = $<HTMLSelectElement>("mobile-handedness");
-    rd.value = String(this.settings.rd); sens.value = String(this.settings.sens);
+    rd.value = String(this.settings.rd); sens.value = String(this.settings.sens); fov.value = String(this.settings.fov);
     quality.value = String(this.settings.profile); autoOptimize.checked = this.settings.autoOptimize;
     entityDistance.value = String(this.settings.entityRenderDistance);
     mobileLookSensitivity.value = String(this.mobilePreferences.lookSensitivity);
@@ -515,15 +524,16 @@ class Game {
     const syncSettings = (manualDistance = false) => {
       this.settings = normalizePerformanceSettings({
         ...this.settings,
-        rd: Number(rd.value), sens: Number(sens.value), entityRenderDistance: Number(entityDistance.value),
+        rd: Number(rd.value), sens: Number(sens.value), fov: Number(fov.value), entityRenderDistance: Number(entityDistance.value),
         profile: manualDistance ? "custom" : this.settings.profile,
         autoOptimize: manualDistance ? false : this.settings.autoOptimize,
       });
       if (manualDistance) this.performanceTuner.reset();
-      rd.value = String(this.settings.rd); sens.value = String(this.settings.sens);
+      rd.value = String(this.settings.rd); sens.value = String(this.settings.sens); fov.value = String(this.settings.fov);
       entityDistance.value = String(this.settings.entityRenderDistance);
       quality.value = String(this.settings.profile); autoOptimize.checked = this.settings.autoOptimize;
       $("rdval").textContent = String(this.settings.rd); $("sensval").textContent = String(this.settings.sens);
+      $("fovval").textContent = `${this.settings.fov}°`;
       $("entity-distance-val").textContent = String(this.settings.entityRenderDistance);
       this.view.renderDistance = this.settings.rd;
       const visualBudgetNote = `現設定: Mob描画距離 ${this.settings.entityRenderDistance}ブロック、チャンク生成 ${this.settings.chunkGenBudget}・メッシュ化 ${this.settings.chunkMeshBudget}件/フレーム。`;
@@ -548,6 +558,7 @@ class Game {
     rd.addEventListener("input", () => syncSettings(true));
     entityDistance.addEventListener("input", () => syncSettings(true));
     sens.addEventListener("input", () => syncSettings(false));
+    fov.addEventListener("input", () => syncSettings(false));
     quality.addEventListener("change", () => {
       if (quality.value === "custom") {
         this.settings = { ...this.settings, profile: "custom" };
@@ -3580,10 +3591,13 @@ class Game {
   // ------------------------------------------------------------ frame
   frame(now: number) {
     requestAnimationFrame((t) => this.frame(t));
-    const dt = Math.min(0.05, (now - this.lastT) / 1000);
+    const frameElapsed = Math.max(0, Math.min(0.25, (now - this.lastT) / 1000));
+    const dt = Math.min(0.05, frameElapsed);
     this.lastT = now;
     sound.updateMusic(dt, this.musicScene());
     if (this.state === "title") {
+      this.playerTickClock.reset();
+      this.previousBodyPosition = { x: this.body.x, y: this.body.y, z: this.body.z };
       this.renderer.setClearColor(new THREE.Color(0.06, 0.08, 0.13));
       this.renderer.clear();
       return;
@@ -3624,10 +3638,28 @@ class Game {
       if (r >= 1) this.finishLoading();
     }
 
+    if (!this.ready) {
+      this.playerTickClock.reset();
+      this.previousBodyPosition = { x: this.body.x, y: this.body.y, z: this.body.z };
+    }
     if (this.ready) {
       if (this.mode !== "room" && this.state !== "paused") this.soloRedstone.advance(dt);
       if (this.mode === "solo") this.updateLocalFishing(Date.now());
-      this.updatePlayer(dt, now);
+      // Player logic runs at the Java client tick rate, not at render frequency.
+      const playerTicks = this.playerTickClock.consume(frameElapsed, 5);
+      for (let tick = 0; tick < playerTicks; tick++) {
+        this.previousBodyPosition = { x: this.body.x, y: this.body.y, z: this.body.z };
+        this.updatePlayer(PLAYER_TICK_SECONDS, now);
+        const dx = this.body.x - this.previousBodyPosition.x;
+        const dy = this.body.y - this.previousBodyPosition.y;
+        const dz = this.body.z - this.previousBodyPosition.z;
+        if (Math.hypot(dx, dy, dz) > 2) {
+          this.previousBodyPosition = { x: this.body.x, y: this.body.y, z: this.body.z };
+        }
+        if (this.mode === "room") this.sendPos(now);
+      }
+      this.updateCameraPosition();
+      this.updateCameraFov();
       this.updateAudio(dt);
       this.updateTarget(now);
       // ドロップの更新と回収。ルームではサーバー、ソロではローカル所持品へ反映する。
@@ -3647,7 +3679,6 @@ class Game {
         }
       }
       if (now - this.lastAutosave > 15000) this.autosave();
-      if (this.mode === "room") this.sendPos(now);
     }
 
     // 時間と空
@@ -3709,34 +3740,39 @@ class Game {
     if (this.survival && !canSprint(this.vitals)) sprint = false;
     if (this.sneaking) sprint = false;
     this.eyeH += ((this.sneaking ? 1.27 : EYE_H) - this.eyeH) * Math.min(1, dt * 14);
+    if (this.jumpDelayTicks > 0) this.jumpDelayTicks--;
     const jump = active && k.has("Space");
     const sin = Math.sin(this.yaw), cos = Math.cos(this.yaw);
     let wx = -sin * iz + cos * ix, wz = -cos * iz - sin * ix;
     const len = Math.hypot(wx, wz);
     if (len > 0) { wx /= len; wz /= len; }
 
-    const feetWater = inLiquid(this.world, b.x, b.y + 0.3, b.z);
-    const headWater = inLiquid(this.world, b.x, b.y + 1.4, b.z);
-    // Java版の歩行速度(movement_speedベース0.1=4.317 m/s相当)を基準に、
-    // ダッシュはSPEED_MODIFIER_SPRINTING(ADD_MULTIPLIED_TOTAL +0.3)を掛けた値にする。
-    // 旧実装は歩行4.4→ダッシュ6.4(+45%)で、本家の+30%からズレていた。
+    const feetFluidX = Math.floor(b.x), feetFluidY = Math.floor(b.y + 0.3), feetFluidZ = Math.floor(b.z);
+    const feetFluidId = this.world.get(feetFluidX, feetFluidY, feetFluidZ);
+    const feetFluidKey = String(BLOCKS[feetFluidId]?.key ?? "").replace(/^minecraft:/, "");
+    const inFeetFluid = inLiquid(this.world, b.x, b.y + 0.3, b.z);
+    const feetLava = inFeetFluid && feetFluidKey.includes("lava");
+    const feetWater = inFeetFluid && !feetLava;
+    const headFluidId = this.world.get(Math.floor(b.x), Math.floor(b.y + 1.4), Math.floor(b.z));
+    const headFluidKey = String(BLOCKS[headFluidId]?.key ?? "").replace(/^minecraft:/, "");
+    const headWater = inLiquid(this.world, b.x, b.y + 1.4, b.z) && !headFluidKey.includes("lava");
+    const headLava = inLiquid(this.world, b.x, b.y + 1.4, b.z) && headFluidKey.includes("lava");
+    // Minecraft 26.3 movement_speed=0.1 corresponds to the vanilla 4.317 blocks/second walk speed.
     const WALK_SPEED = 4.317;
-    let speed = WALK_SPEED;
-    if (this.fly) speed = sprint ? 20 : 11;
-    else if (feetWater) {
-      const depthStrider = getItemEnchantment(this.itemEnchantments, this.armorSlots[3] ?? 0, "depth_strider");
-      speed = 2.6 * (1 + 0.33 * depthStrider);
-    }
-    else if (sprint) speed = WALK_SPEED * 1.3;
+    let speed = sprint ? WALK_SPEED * 1.3 : WALK_SPEED;
     const speedAmp=this.effectAmp("speed"), slowAmp=this.effectAmp("slowness");
     if(speedAmp>=0)speed*=1+0.2*(speedAmp+1);
     if(slowAmp>=0)speed*=Math.max(0.05,1-0.15*(slowAmp+1));
-    if(feetWater&&this.effectAmp("dolphins_grace")>=0)speed*=1.5;
+    this.isSprinting = sprint;
+    const targetFovModifier = vanillaPlayerFovModifier(sprint, this.fly, speedAmp, slowAmp);
+    this.previousFovModifier = this.fovModifier;
+    this.fovModifier += (targetFovModifier - this.fovModifier) * 0.5;
+    this.fovModifier = Math.max(0.1, Math.min(1.5, this.fovModifier));
     if (this.sneaking) {
       const swiftSneak = getItemEnchantment(this.itemEnchantments, this.armorSlots[2] ?? 0, "swift_sneak");
       speed *= 0.3 + 0.15 * swiftSneak;
     }
-    if (b.onGround && !feetWater) {
+    if (b.onGround && !inFeetFluid) {
       const boots = this.armorSlots[3] ?? 0;
       const soulSpeed = getItemEnchantment(this.itemEnchantments, boots, "soul_speed");
       if (soulSpeed > 0) {
@@ -3745,15 +3781,22 @@ class Game {
         if (belowKey.endsWith("soul_sand") || belowKey.endsWith("soul_soil")) speed *= 1 + 0.3 * soulSpeed;
       }
     }
+    const movementSpeedAttribute = Math.max(0, 0.1 * (speed / WALK_SPEED));
 
     const elytraId=MINECRAFT_ITEM_TO_RUNTIME_ID["minecraft:elytra"]??0;
     const wearingElytra=this.armorSlots[1]===elytraId && this.elytraDamage<432;
-    if(this.fallFlying && (!wearingElytra || b.onGround || feetWater)) this.fallFlying=false;
-    const resp = this.fly ? 10 : 14;
-    const a = Math.min(1, dt * resp);
+    if(this.fallFlying && (!wearingElytra || b.onGround || inFeetFluid)) this.fallFlying=false;
     const ticks = Math.max(0, dt * 20);
     let applyVanillaGravityAfterMove = false;
+    let applyFlyingVerticalScale = false;
     let horizontalMove: ReturnType<typeof applyVanillaHorizontalMovement> | null = null;
+    let fluidTravel: {
+      horizontalDrag: number;
+      verticalDrag: number;
+      gravityPerSecond: number;
+      falling: boolean;
+      gravityMode: "fluid" | "direct";
+    } | null = null;
     if(this.fallFlying) {
       const side=(active?(k.has("KeyD")?1:0)-(k.has("KeyA")?1:0):0);
       const glide=stepElytraPhysics([b.x,b.y,b.z],[b.vx,b.vy,b.vz],this.yaw,this.pitch,side,dt);
@@ -3765,18 +3808,49 @@ class Game {
         if(this.elytraDamage>=432){this.fallFlying=false;toast("エリトラが壊れました");}
         this.autosave(true);
       }
-    } else if (this.fly) {
-      b.vx += (wx * speed - b.vx) * a;
-      b.vz += (wz * speed - b.vz) * a;
-      const up = (jump ? 1 : 0) - (active && sprint ? 1 : 0);
-      b.vy += (up * (sprint ? 14 : 9) - b.vy) * Math.min(1, dt * 10);
     } else if (feetWater) {
-      b.vx += (wx * speed - b.vx) * a;
-      b.vz += (wz * speed - b.vz) * a;
-      b.vy -= 6 * dt;
-      if (jump) b.vy = Math.min(b.vy + 28 * dt, 3.6);
-      b.vy *= 1 - Math.min(1, dt * 2.5);
-      if (headWater === false && jump && b.vy > 0) b.vy = Math.max(b.vy, 4.5);
+      // Player#travel applies the swimming look-vector acceleration before LivingEntity#travelInWater.
+      if (headWater) {
+        const lookY = -Math.sin(this.pitch);
+        const fluidAbove = inLiquid(this.world, b.x, b.y + 0.9, b.z);
+        if (!(lookY > 0 && !jump && !fluidAbove)) {
+          const swimAcceleration = lookY < -0.2 ? 0.085 : 0.06;
+          b.vy += (lookY * 20 - b.vy) * swimAcceleration;
+        }
+      }
+      const depthStrider = getItemEnchantment(this.itemEnchantments, this.armorSlots[3] ?? 0, "depth_strider");
+      const waterEfficiency = Math.min(1, depthStrider / 3) * (b.onGround ? 1 : 0.5);
+      const dolphinsGrace = this.effectAmp("dolphins_grace") >= 0;
+      const water = vanillaWaterMovementParameters(movementSpeedAttribute, sprint, waterEfficiency, dolphinsGrace);
+      const falling = b.vy <= 0;
+      const inputSpeed = water.movementSpeedPerTick * 20 * 0.98;
+      b.vx += wx * inputSpeed;
+      b.vz += wz * inputSpeed;
+      horizontalMove = { vx: b.vx, vz: b.vz };
+      fluidTravel = {
+        horizontalDrag: water.horizontalDrag,
+        verticalDrag: water.verticalDrag,
+        gravityPerSecond: water.gravityPerSecond,
+        falling,
+        gravityMode: "fluid",
+      };
+      applyFlyingVerticalScale = this.fly;
+    } else if (feetLava) {
+      // LivingEntity#travelInLava: 0.02 blocks/tick input, then fluid-dependent drag.
+      const shallow = !headLava;
+      const falling = b.vy <= 0;
+      const inputSpeed = 0.02 * 20 * 0.98;
+      b.vx += wx * inputSpeed;
+      b.vz += wz * inputSpeed;
+      horizontalMove = { vx: b.vx, vz: b.vz };
+      fluidTravel = {
+        horizontalDrag: 0.5,
+        verticalDrag: shallow ? 0.8 : 0.5,
+        gravityPerSecond: shallow ? (0.08 / 16) * 20 : (0.08 / 4) * 20,
+        falling,
+        gravityMode: shallow ? "fluid" : "direct",
+      };
+      applyFlyingVerticalScale = this.fly;
     } else {
       const below = this.world.get(Math.floor(b.x), Math.floor(b.y - 0.06), Math.floor(b.z));
       const belowKey = String(BLOCKS[below]?.key ?? "").replace(/^minecraft:/, "");
@@ -3784,29 +3858,43 @@ class Game {
         : ["ice", "packed_ice", "frosted_ice"].includes(belowKey) ? 0.98
           : belowKey === "slime_block" ? 0.8
             : ["honey_block", "soul_sand", "soul_soil"].includes(belowKey) ? 0.4 : 0.6;
-      const movementSpeedAttribute = Math.max(0, 0.1 * (speed / WALK_SPEED));
 
-      // Jump impulse is applied before travel; the movement function then
-      // applies input acceleration and preserves the pre-drag velocity for displacement.
-      if (jump && b.onGround) {
-        const jumpBoost = this.effectAmp("jump_boost");
-        const jumpPower = (0.42 + Math.max(0, jumpBoost + 1) * 0.1) * 20;
-        b.vy = Math.max(b.vy, jumpPower);
-        // LivingEntity#jumpFromGround adds 0.2 blocks/tick in the look direction.
-        // Convert its vector to Koruva's camera axes (-Z is forward at yaw=0).
-        if (sprint) {
-          const impulse = sprintJumpImpulse(this.yaw);
-          b.vx += impulse.vx;
-          b.vz += impulse.vz;
+      if (this.fly) {
+        // Player#getFlyingSpeed is 0.05 blocks/tick, doubled while sprinting.
+        const flyingSpeedPerTick = sprint ? 0.1 : 0.05;
+        const up = (jump ? 1 : 0) - (this.sneaking ? 1 : 0);
+        if (up !== 0) b.vy += up * flyingSpeedPerTick * 20 * 0.98;
+        horizontalMove = applyVanillaHorizontalMovement(
+          b, wx, wz, movementSpeedAttribute, blockFriction, sprint, dt, flyingSpeedPerTick,
+        );
+        // Player.travel scales vertical flying velocity by 0.6 after movement.
+        applyFlyingVerticalScale = true;
+      } else {
+        // Jump impulse is applied before travel; Java's noJumpDelay is 10 ticks.
+        if (jump && b.onGround && this.jumpDelayTicks === 0) {
+          const jumpBoost = this.effectAmp("jump_boost");
+          const jumpPower = (0.42 + Math.max(0, jumpBoost + 1) * 0.1) * 20;
+          b.vy = Math.max(b.vy, jumpPower);
+          this.jumpDelayTicks = 10;
+          // LivingEntity#jumpFromGround adds 0.2 blocks/tick in the look direction.
+          // Convert its vector to Koruva's camera axes (-Z is forward at yaw=0).
+          if (sprint) {
+            const impulse = sprintJumpImpulse(this.yaw);
+            b.vx += impulse.vx;
+            b.vz += impulse.vz;
+          }
+          if (this.mode === "room" && this.survival) this.net.send({ t: "jump" });
         }
-        if (this.mode === "room" && this.survival) this.net.send({ t: "jump" });
+        horizontalMove = applyVanillaHorizontalMovement(b, wx, wz, movementSpeedAttribute, blockFriction, sprint, dt);
+        applyVanillaGravityAfterMove = true;
       }
-      horizontalMove = applyVanillaHorizontalMovement(b, wx, wz, movementSpeedAttribute, blockFriction, sprint, dt);
-      applyVanillaGravityAfterMove = true;
     }
     const wasOnGround = b.onGround, impactVy = b.vy;
     if (this.gameMode === "spectator") {
-      b.x += b.vx * dt; b.y += b.vy * dt; b.z += b.vz * dt; b.onGround = false;
+      b.x += (horizontalMove?.vx ?? b.vx) * dt;
+      b.y += b.vy * dt;
+      b.z += (horizontalMove?.vz ?? b.vz) * dt;
+      b.onGround = false;
     } else {
       moveBody(this.world, b, dt, this.sneaking, horizontalMove ?? undefined);
     }
@@ -3816,6 +3904,23 @@ class Game {
       if (b.vz === 0) horizontalMove.vz = 0;
     }
     this.playerMoveSpeed = Math.hypot(horizontalMove?.vx ?? b.vx, horizontalMove?.vz ?? b.vz);
+    if (fluidTravel) {
+      b.vx *= fluidTravel.horizontalDrag;
+      b.vz *= fluidTravel.horizontalDrag;
+      b.vy *= fluidTravel.verticalDrag;
+      if (fluidTravel.gravityMode === "direct") {
+        b.vy -= fluidTravel.gravityPerSecond;
+      } else if (!sprint) {
+        const gravityPerTick = fluidTravel.gravityPerSecond / 20;
+        const verticalPerTick = b.vy / 20;
+        if (fluidTravel.falling && Math.abs(verticalPerTick - 0.005) < 0.003
+          && Math.abs(verticalPerTick - gravityPerTick) < 0.003) {
+          b.vy = -0.003 * 20;
+        } else {
+          b.vy -= fluidTravel.gravityPerSecond;
+        }
+      }
+    }
     if (applyVanillaGravityAfterMove) {
       const levitation = this.effectAmp("levitation");
       if (levitation >= 0) {
@@ -3827,7 +3932,8 @@ class Game {
         b.vy = (b.vy - gravityPerTick * 20 * ticks) * Math.pow(0.98, ticks);
       }
     }
-    this.movementSounds(dt, wasOnGround, impactVy, feetWater, this.playerMoveSpeed);
+    if (applyFlyingVerticalScale) b.vy *= 0.6;
+    this.movementSounds(dt, wasOnGround, impactVy, inFeetFluid, this.playerMoveSpeed);
     if(b.onGround && this.fallFlying) this.fallFlying=false;
     if (b.y < -30) {
       if (this.survival) this.die();
@@ -3842,13 +3948,31 @@ class Game {
       if (this.mouseR && !this.foodUseSlotKey && now - this.lastPlace > 220) { this.doPlace(); this.lastPlace = now; }
     } else if (this.survival) this.stopDig();
 
-    // カメラ: Vキーで一人称 → 三人称 → 三人称（前）を循環する。
-    const cx = b.x, cy = b.y + this.eyeH, cz = b.z;
+  }
+
+  private interpolatedBodyPosition() {
+    const b = this.body, previous = this.previousBodyPosition;
+    const dx = b.x - previous.x, dy = b.y - previous.y, dz = b.z - previous.z;
+    if (Math.hypot(dx, dy, dz) > 2) {
+      this.previousBodyPosition = { x: b.x, y: b.y, z: b.z };
+      return { x: b.x, y: b.y, z: b.z };
+    }
+    const alpha = this.playerTickClock.interpolationAlpha;
+    return {
+      x: previous.x + dx * alpha,
+      y: previous.y + dy * alpha,
+      z: previous.z + dz * alpha,
+    };
+  }
+
+  /** Camera and player model interpolate between fixed 20 TPS simulation states. */
+  private updateCameraPosition() {
+    const p = this.interpolatedBodyPosition();
+    const cx = p.x, cy = p.y + this.eyeH, cz = p.z;
     if (this.thirdPerson) {
       const dx = Math.sin(this.yaw) * Math.cos(this.pitch), dy = -Math.sin(this.pitch), dz = Math.cos(this.yaw) * Math.cos(this.pitch);
       const side = this.thirdPersonFront ? -1 : 1;
       const ox = dx * side, oy = dy * side, oz = dz * side;
-      // カメラとプレイヤーの間に壁がある場合は、壁の手前まで距離を短縮する。
       const h = raycast(this.world, cx, cy, cz, ox, oy, oz, 4);
       const dist = h ? Math.max(0.5, Math.hypot(h.x + 0.5 - cx, h.y + 0.5 - cy, h.z + 0.5 - cz) - 0.9) : 4;
       this.camera.rotation.set(this.thirdPersonFront ? -this.pitch : this.pitch, this.yaw + (this.thirdPersonFront ? Math.PI : 0), 0);
@@ -3856,6 +3980,17 @@ class Game {
     } else {
       this.camera.rotation.set(this.pitch, this.yaw, 0);
       this.camera.position.set(cx, cy, cz);
+    }
+  }
+
+  /** Vanilla Camera#tickFov smoothing and Camera#calculateFov interpolation. */
+  private updateCameraFov() {
+    const alpha = this.playerTickClock.interpolationAlpha;
+    const modifier = this.previousFovModifier + (this.fovModifier - this.previousFovModifier) * alpha;
+    const nextFov = Math.max(30, Math.min(165, this.settings.fov * modifier));
+    if (Math.abs(this.camera.fov - nextFov) > 0.001) {
+      this.camera.fov = nextFov;
+      this.camera.updateProjectionMatrix();
     }
   }
 
@@ -3884,7 +4019,8 @@ class Game {
     const m = this.ownModel;
     m.root.visible = this.thirdPerson && this.ready;
     if (!m.root.visible) return;
-    m.root.position.set(this.body.x, this.body.y, this.body.z);
+    const p = this.interpolatedBodyPosition();
+    m.root.position.set(p.x, p.y, p.z);
     m.root.rotation.y = this.yaw + Math.PI;
     m.setSneak(this.sneaking);
     m.animate(dt, this.playerMoveSpeed);
@@ -3892,18 +4028,29 @@ class Game {
   }
 
   sendPos(now: number) {
-    if (!this.net.connected || now - this.lastSend < 100) return;
+    if (!this.net.connected) return;
+    this.positionReminderTicks++;
     const b = this.body, l = this.lastSent;
-    const moved = Math.abs(b.x - l.x) + Math.abs(b.y - l.y) + Math.abs(b.z - l.z) > 0.01 || Math.abs(this.yaw - l.yaw) > 0.01 || Math.abs(this.pitch - l.pitch) > 0.01 || this.sneaking !== this.lastSentSneak || this.fallFlying !== this.lastSentFallFlying;
-    if (!moved && now - this.lastSend < 1000) return;
+    const dx = b.x - l.x, dy = b.y - l.y, dz = b.z - l.z;
+    const moved = dx * dx + dy * dy + dz * dz > 4e-8;
+    const rotated = this.yaw !== l.yaw || this.pitch !== l.pitch;
+    const swimming = inLiquid(this.world, b.x, b.y + 0.3, b.z);
+    const flagsChanged = this.sneaking !== this.lastSentSneak || this.isSprinting !== this.lastSentSprint
+      || swimming !== this.lastSentSwimming || this.fallFlying !== this.lastSentFallFlying;
+    if (!moved && !rotated && !flagsChanged && this.positionReminderTicks < PLAYER_TICK_RATE) return;
+    this.positionReminderTicks = 0;
     this.lastSend = now;
     this.lastSent = { x: b.x, y: b.y, z: b.z, yaw: this.yaw, pitch: this.pitch };
-    this.lastSentSneak = this.sneaking; this.lastSentFallFlying = this.fallFlying;
-    const r2 = (n: number) => Math.round(n * 100) / 100;
-    // ダッシュのサーバー通知も updatePlayer と同じ「前進入力あり」条件に合わせる
-    // (Shiftだけで静止していても、サーバー側がダッシュ扱いで満腹度を消費しないように)。
-    const sprintFlag = !this.sneaking && (this.keys.has("ShiftLeft") || this.keys.has("ShiftRight")) && this.keys.has("KeyW");
-    this.net.send({ t: "pos", p: [r2(b.x), r2(b.y), r2(b.z)], r: [r2(this.yaw), r2(this.pitch)], sprint: sprintFlag, sneak: this.sneaking || undefined, swimming: inLiquid(this.world,b.x,b.y+0.3,b.z), fallFlying: this.fallFlying || undefined, flightStrafe: this.fallFlying ? ((this.keys.has("KeyD")?1:0)-(this.keys.has("KeyA")?1:0)) : 0 });
+    this.lastSentSneak = this.sneaking; this.lastSentSprint = this.isSprinting;
+    this.lastSentSwimming = swimming; this.lastSentFallFlying = this.fallFlying;
+    // Preserve full-precision world coordinates and rotation, like the Java movement packet.
+    this.net.send({
+      t: "pos", p: [b.x, b.y, b.z], r: [this.yaw, this.pitch],
+      sprint: this.isSprinting, sneak: this.sneaking || undefined,
+      swimming,
+      fallFlying: this.fallFlying || undefined,
+      flightStrafe: this.fallFlying ? ((this.keys.has("KeyD") ? 1 : 0) - (this.keys.has("KeyA") ? 1 : 0)) : 0,
+    });
   }
 
   updateInfo() {

@@ -1,5 +1,5 @@
 import { World } from "../src/client/world";
-import { applyVanillaHorizontalMovement, sprintJumpImpulse, collides, moveBody, raycast, type Body } from "../src/client/physics";
+import { FixedStepClock, PLAYER_TICK_RATE, PLAYER_TICK_SECONDS, applyVanillaHorizontalMovement, sprintJumpImpulse, vanillaPlayerFovModifier, vanillaWaterMovementParameters, collides, moveBody, raycast, type Body } from "../src/client/physics";
 import { getModelCollisionMask, modelCollisionCellIsSolid } from "../src/client/model-collision";
 import { B, BLOCK_COUNT, BLOCKS, MINECRAFT_BLOCK_TO_ID, MINECRAFT_ITEM_TO_RUNTIME_ID, blockHasPartialModelShape, blockPlacementId } from "../shared/blocks";
 import { canPlaceBlockAt } from "../shared/block-behavior.js";
@@ -191,6 +191,67 @@ ok(sneaking.x < 1.36, `スニーク中は足場の端で止まる x=${sneaking.x
   ok(Math.abs(mover.x - (8.5 + 1.96 * 0.05)) < 1e-6,
     `moveBody uses the pre-drag displacement velocity x=${mover.x}`);
   ok(Math.abs(mover.vx - 1.07016) < 1e-9, `body retains post-drag velocity after moving vx=${mover.vx}`);
+}
+
+
+{
+  // Render-frame rate is independent from the 20 TPS player simulation clock.
+  for (const hz of [20, 30, 60, 90, 120, 144]) {
+    const clock = new FixedStepClock();
+    let ticks = 0;
+    for (let frame = 0; frame < hz; frame++) ticks += clock.consume(1 / hz);
+    ok(ticks === PLAYER_TICK_RATE, `fixed player tick rate remains 20 TPS at ${hz} FPS (ticks=${ticks})`);
+    ok(clock.interpolationAlpha >= 0 && clock.interpolationAlpha < 1, `interpolation remainder is bounded at ${hz} FPS`);
+  }
+
+  const clock = new FixedStepClock();
+  ok(clock.consume(PLAYER_TICK_SECONDS * 0.5) === 0, "half a player tick does not update the player");
+  ok(clock.consume(PLAYER_TICK_SECONDS * 0.5) === 1, "two half ticks produce one player update");
+  ok(clock.consume(1) === 5, "long render stalls are capped to five catch-up ticks");
+  clock.reset();
+  ok(clock.interpolationAlpha === 0 && clock.consume(PLAYER_TICK_SECONDS) === 1,
+    "reset clears accumulated fractional player time");
+}
+
+{
+  const normal = vanillaPlayerFovModifier(false, false);
+  const sprint = vanillaPlayerFovModifier(true, false);
+  const flying = vanillaPlayerFovModifier(false, true);
+  const speed = vanillaPlayerFovModifier(false, false, 0);
+  const slowness = vanillaPlayerFovModifier(false, false, -1, 0);
+  ok(normal === 1, `normal FOV modifier is 1 (${normal})`);
+  ok(Math.abs(sprint - 1.15) < 1e-9, `sprinting FOV follows vanilla movement-speed ratio (${sprint})`);
+  ok(Math.abs(flying - 1.1) < 1e-9, `flying FOV modifier matches vanilla (${flying})`);
+  ok(Math.abs(speed - 1.1) < 1e-9, `Speed I affects FOV modifier (${speed})`);
+  ok(Math.abs(slowness - 0.925) < 1e-9, `Slowness I affects FOV modifier (${slowness})`);
+}
+
+
+{
+  const ordinaryWater = vanillaWaterMovementParameters(0.1, false, 0, false);
+  ok(Math.abs(ordinaryWater.movementSpeedPerTick - 0.02) < 1e-9, "vanilla water input starts at 0.02 blocks/tick");
+  ok(Math.abs(ordinaryWater.horizontalDrag - 0.8) < 1e-9 && ordinaryWater.verticalDrag === 0.8,
+    "vanilla water drag is 0.8 on all axes");
+  ok(Math.abs(ordinaryWater.gravityPerSecond - 0.1) < 1e-9, "water gravity adjustment converts 0.08/16 per tick to blocks/second");
+
+  const sprintWater = vanillaWaterMovementParameters(0.13, true, 0, false);
+  ok(Math.abs(sprintWater.horizontalDrag - 0.9) < 1e-9, "sprinting water slowdown is 0.9");
+  const depthStriderIII = vanillaWaterMovementParameters(0.1, false, 1, false);
+  ok(Math.abs(depthStriderIII.movementSpeedPerTick - 0.1) < 1e-9
+    && Math.abs(depthStriderIII.horizontalDrag - 0.54600006) < 1e-9,
+    "Depth Strider III applies full water movement efficiency");
+  const dolphinsGrace = vanillaWaterMovementParameters(0.1, false, 1, true);
+  ok(Math.abs(dolphinsGrace.horizontalDrag - 0.96) < 1e-9,
+    "Dolphin's Grace overrides water drag to 0.96");
+
+  const flying: Body = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, onGround: false };
+  const flyingMove = applyVanillaHorizontalMovement(flying, 1, 0, 0.1, 0.6, false, 0.05, 0.05);
+  ok(Math.abs(flyingMove.vx - 0.98) < 1e-9 && Math.abs(flying.vx - 0.8918) < 1e-9,
+    "creative flight uses the vanilla 0.05 blocks/tick air acceleration");
+  const sprintFlying: Body = { ...flying, vx: 0, vz: 0 };
+  const sprintFlyingMove = applyVanillaHorizontalMovement(sprintFlying, 1, 0, 0.1, 0.6, true, 0.05, 0.1);
+  ok(Math.abs(sprintFlyingMove.vx - 1.96) < 1e-9 && Math.abs(sprintFlying.vx - 1.7836) < 1e-9,
+    "sprinting creative flight doubles the vanilla flying speed");
 }
 
 console.log(fail ? "FAILED" : "ALL PASSED"); process.exit(fail ? 1 : 0);

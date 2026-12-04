@@ -1,5 +1,5 @@
 import { World } from "../src/client/world";
-import { applyVanillaHorizontalMovement, collides, moveBody, raycast, type Body } from "../src/client/physics";
+import { applyVanillaHorizontalMovement, sprintJumpImpulse, collides, moveBody, raycast, type Body } from "../src/client/physics";
 import { getModelCollisionMask, modelCollisionCellIsSolid } from "../src/client/model-collision";
 import { B, BLOCK_COUNT, BLOCKS, MINECRAFT_BLOCK_TO_ID, MINECRAFT_ITEM_TO_RUNTIME_ID, blockHasPartialModelShape, blockPlacementId } from "../shared/blocks";
 import { canPlaceBlockAt } from "../shared/block-behavior.js";
@@ -119,6 +119,32 @@ shaped.setBlock(0, 1, 0, B.STONE);
 const sneaking: Body = { x: 0.5, y: 2, z: 0.5, vx: 8, vy: -0.01, vz: 0, onGround: true };
 for (let i = 0; i < 12; i++) moveBody(shaped, sneaking, 0.025, true);
 ok(sneaking.x < 1.36, `スニーク中は足場の端で止まる x=${sneaking.x.toFixed(3)}`);
+
+{
+  // Sprint-jump impulse must always point along Koruva's actual camera-forward vector.
+  // In particular, yaw=0 looks toward -Z; a +Z impulse cancels forward running.
+  for (const yaw of [0, Math.PI / 2, Math.PI, -Math.PI / 2, Math.PI / 4]) {
+    const impulse = sprintJumpImpulse(yaw);
+    const forwardX = -Math.sin(yaw);
+    const forwardZ = -Math.cos(yaw);
+    const forwardProjection = impulse.vx * forwardX + impulse.vz * forwardZ;
+    ok(Math.abs(forwardProjection - 4) < 1e-9,
+      `sprint-jump impulse points forward at yaw=${yaw.toFixed(3)} projection=${forwardProjection.toFixed(3)}`);
+
+    // Apply the normal ground travel update on the launch tick and ensure
+    // acceleration does not reverse the player away from the look direction.
+    const jumping: Body = { x: 0, y: 1, z: 0, vx: impulse.vx, vy: 8.4, vz: impulse.vz, onGround: true };
+    const displacementVelocity = applyVanillaHorizontalMovement(
+      jumping, forwardX, forwardZ, 0.13, 0.6, true, 0.05,
+    );
+    const launchProjection = displacementVelocity.vx * forwardX + displacementVelocity.vz * forwardZ;
+    ok(launchProjection > 4,
+      `sprint-jump launch keeps forward momentum at yaw=${yaw.toFixed(3)} speed=${launchProjection.toFixed(3)}`);
+  }
+
+  const invalidImpulse = sprintJumpImpulse(Number.NaN);
+  ok(invalidImpulse.vx === 0 && invalidImpulse.vz === 0, "invalid yaw cannot inject sprint-jump velocity");
+}
 
 {
   const grounded: Body = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, onGround: true };

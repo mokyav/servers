@@ -8,6 +8,53 @@ export const EYE_H = 1.62;
 const HW = PLAYER_W / 2;
 const EPS = 1e-4;
 
+export const PLAYER_TICK_RATE = 20;
+export const PLAYER_TICK_SECONDS = 1 / PLAYER_TICK_RATE;
+
+/**
+ * Fixed 20 TPS simulation clock. Rendering may run at any rate; callers consume
+ * zero or more complete player ticks and interpolate the remainder.
+ */
+export class FixedStepClock {
+  private accumulator = 0;
+
+  consume(elapsedSeconds: number, maxSteps = 5): number {
+    if (!Number.isFinite(elapsedSeconds) || elapsedSeconds <= 0 || !Number.isFinite(maxSteps) || maxSteps < 1) return 0;
+    const maxBacklog = PLAYER_TICK_SECONDS * Math.max(1, Math.floor(maxSteps));
+    this.accumulator = Math.min(maxBacklog, this.accumulator + Math.min(elapsedSeconds, maxBacklog));
+    let steps = 0;
+    while (this.accumulator + 1e-10 >= PLAYER_TICK_SECONDS && steps < maxSteps) {
+      this.accumulator -= PLAYER_TICK_SECONDS;
+      steps++;
+    }
+    if (Math.abs(this.accumulator) < 1e-10) this.accumulator = 0;
+    return steps;
+  }
+
+  get interpolationAlpha(): number {
+    return Math.max(0, Math.min(1, this.accumulator / PLAYER_TICK_SECONDS));
+  }
+
+  reset(): void {
+    this.accumulator = 0;
+  }
+}
+
+/** Java 26.3 AbstractClientPlayer#getFieldOfViewModifier movement multiplier. */
+export function vanillaPlayerFovModifier(
+  sprinting: boolean,
+  flying: boolean,
+  speedAmplifier = -1,
+  slownessAmplifier = -1,
+): number {
+  let modifier = 1;
+  if (sprinting) modifier *= 1.3;
+  if (speedAmplifier >= 0) modifier *= 1 + 0.2 * (speedAmplifier + 1);
+  if (slownessAmplifier >= 0) modifier *= Math.max(0.05, 1 - 0.15 * (slownessAmplifier + 1));
+  const fov = (flying ? 1.1 : 1) * (modifier + 1) / 2;
+  return Math.max(0.1, Math.min(1.5, fov));
+}
+
 export interface Body {
   x: number; y: number; z: number;
   vx: number; vy: number; vz: number;

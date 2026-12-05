@@ -70,6 +70,7 @@ export function parseBlockStateSpec(input: string): BlockStateParseResult {
       const pair = /^\s*([a-z0-9_]+)\s*=\s*([a-z0-9_./-]+)\s*$/i.exec(part);
       if (!pair) return { ok: false, error: `ブロック状態の書式が正しくありません: ${part}` };
       const property = pair[1].toLowerCase(), value = pair[2].toLowerCase();
+      if (property === "connections") return { ok: false, error: "connections は内部表現です。north/east/south/west を指定してください" };
       if (Object.prototype.hasOwnProperty.call(requested, property)) return { ok: false, error: `ブロック状態が重複しています: ${property}` };
       if (isDirectionalFence(token) && (FENCE_DIRECTIONS as readonly string[]).includes(property)) {
         if (value !== "true" && value !== "false") return { ok: false, error: `${property} は true または false を指定してください` };

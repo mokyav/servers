@@ -2,7 +2,7 @@ import test from "node:test"; import assert from "node:assert/strict"; import {c
 import {minecraftBlockVariantId, MINECRAFT_BLOCK_STATE_BY_RUNTIME_ID, MINECRAFT_BLOCK_TO_RUNTIME_ID} from "../shared/minecraft-block-runtime.js";
 import {DIMENSION_IDS, END_CENTER_SURFACE_Y, END_CONTINENT_RADIUS, mapDimensionCoordinates} from "../shared/dimensions.js"; import {MINECRAFT_BIOME_IDS,MINECRAFT_STRUCTURE_IDS,MINECRAFT_WORLDGEN_REGISTRY_COUNTS} from "../shared/minecraft-worldgen-catalog.js";
 const B={AIR:0,GRASS:1,DIRT:2,STONE:3,SAND:4,LOG:5,LEAVES:6,PLANKS:7,GLASS:8,COBBLE:9,BRICK:10,SNOW:11,WATER:12,LAMP:13,BEDROCK:14,GRAVEL:15,ORE:16,RED:17,BLUE:18,YELLOW:19,WHITE:20,OAK_PLANKS:21,SPRUCE_PLANKS:22,BIRCH_PLANKS:23,OAK_SLAB:24,STONE_SLAB:25,COBBLE_SLAB:26,BRICK_SLAB:27,SANDSTONE:28,COAL_ORE:29,IRON_ORE:30,GOLD_ORE:31,OAK_STAIRS:32,STONE_STAIRS:36,COBBLE_STAIRS:40,BRICK_STAIRS:44,SANDSTONE_STAIRS:48,SPRUCE_STAIRS:52,BIRCH_STAIRS:56,END_STONE:64};
-const S=16,H=64,gen=createWorldgen({blocks:B,chunkSize:S,chunkVolume:S*S*H,seaLevel:22,worldHeight:H}),genV4=createWorldgen({blocks:B,blockIds:MINECRAFT_BLOCK_TO_RUNTIME_ID,chunkSize:S,chunkVolume:S*S*H,seaLevel:22,worldHeight:H}),genV5=createWorldgen({blocks:B,blockIds:MINECRAFT_BLOCK_TO_RUNTIME_ID,chunkSize:S,chunkVolume:S*S*H,seaLevel:22,worldHeight:H}),genV7=createWorldgen({blocks:B,blockIds:MINECRAFT_BLOCK_TO_RUNTIME_ID,chunkSize:S,chunkVolume:S*S*H,seaLevel:22,worldHeight:H}),idx=(x,y,z)=>(y*S+z)*S+x,sha=a=>createHash('sha256').update(Uint8Array.from(a)).digest('hex');
+const S=16,H=64,H128=128,gen=createWorldgen({blocks:B,chunkSize:S,chunkVolume:S*S*H,seaLevel:22,worldHeight:H}),genV4=createWorldgen({blocks:B,blockIds:MINECRAFT_BLOCK_TO_RUNTIME_ID,chunkSize:S,chunkVolume:S*S*H,seaLevel:22,worldHeight:H}),genV5=createWorldgen({blocks:B,blockIds:MINECRAFT_BLOCK_TO_RUNTIME_ID,chunkSize:S,chunkVolume:S*S*H,seaLevel:22,worldHeight:H}),genV7=createWorldgen({blocks:B,blockIds:MINECRAFT_BLOCK_TO_RUNTIME_ID,chunkSize:S,chunkVolume:S*S*H,seaLevel:22,worldHeight:H}),genV6_128=createWorldgen({blocks:B,blockIds:MINECRAFT_BLOCK_TO_RUNTIME_ID,chunkSize:S,chunkVolume:S*S*H128,seaLevel:22,worldHeight:H128}),genV7_128=createWorldgen({blocks:B,blockIds:MINECRAFT_BLOCK_TO_RUNTIME_ID,chunkSize:S,chunkVolume:S*S*H128,seaLevel:22,worldHeight:H128}),idx=(x,y,z)=>(y*S+z)*S+x,idx128=(x,y,z)=>(y*S+z)*S+x,sha=a=>createHash('sha256').update(Uint8Array.from(a)).digest('hex');
 test('legacy v1 chunk is byte-for-byte compatible with the previous generator',()=>assert.equal(sha(gen.generateChunk(123456789,-2,3,1)),'ef13bceb8ac520e1d8d54842ee075d7c4785b70f8845b47097807668c14905ed'));
 test('v2 is seeded, deterministic, bounded, and keeps bedrock',()=>{const a=gen.generateChunk(918273,-2,3,2),b=gen.generateChunk(918273,-2,3,2),c=gen.generateChunk(918274,-2,3,2);assert.equal(sha(a),sha(b));assert.notEqual(sha(a),sha(c));assert.ok(a instanceof Uint16Array);assert.equal(a.length,S*S*H);for(let z=0;z<S;z++)for(let x=0;x<S;x++)assert.equal(a[idx(x,0,z)],B.BEDROCK);for(const q of a)assert.ok(Number.isInteger(q)&&q>=0&&q<=56);});
 test('climate makes all five deterministic biomes',()=>{const seen=new Set();for(let z=-2048;z<=2048;z+=128)for(let x=-2048;x<=2048;x+=128)seen.add(gen.biomeAt(404,x,z,2));assert.deepEqual([...seen].sort(),['desert','forest','plains','snowy','taiga']);assert.equal(gen.biomeAt(404,123,-456,1),'legacy');});
@@ -278,26 +278,27 @@ test("v7 imports the exact Minecraft 26.3 cave and canyon carver data settings",
   assert.equal(MINECRAFT_263_CARVER_SETTINGS.canyon.yScale, 3.0);
 });
 
-test("v7 creates broader connected caves with 26.3 carvers and decorates them with cave blocks", () => {
+test("v7 creates broader connected caves in Koruva's production 128-block world and decorates them with cave blocks", () => {
   const seed = 20261205;
   let v6Air = 0, v7Air = 0, v7Adjacent = 0;
   const decorationCounts = new Map([
     ["moss_block", 0], ["moss_carpet", 0], ["glow_lichen", 0],
     ["pointed_dripstone", 0], ["hanging_roots", 0], ["spore_blossom", 0],
-    ["sculk", 0], ["sulfur_spike", 0],
+    ["sculk", 0], ["sulfur_spike", 0], ["calcite", 0],
+    ["amethyst_block", 0], ["budding_amethyst", 0],
   ]);
   for (let cz = -1; cz <= 1; cz++) for (let cx = -1; cx <= 1; cx++) {
-    const oldChunk = genV5.generateChunk(seed, cx, cz, 6);
-    const chunk = genV7.generateChunk(seed, cx, cz, 7);
+    const oldChunk = genV6_128.generateChunk(seed, cx, cz, 6);
+    const chunk = genV7_128.generateChunk(seed, cx, cz, 7);
     for (let z = 0; z < S; z++) for (let x = 0; x < S; x++) {
-      const h = genV7.heightAt(seed, cx * S + x, cz * S + z);
+      const h = genV7_128.heightAt(seed, cx * S + x, cz * S + z);
       for (let y = 2; y < h - 2; y++) {
-        if (oldChunk[idx(x,y,z)] === B.AIR) v6Air++;
-        if (chunk[idx(x,y,z)] === B.AIR) {
+        if (oldChunk[idx128(x,y,z)] === B.AIR) v6Air++;
+        if (chunk[idx128(x,y,z)] === B.AIR) {
           v7Air++;
-          if ((x+1<S && chunk[idx(x+1,y,z)]===B.AIR)
-            || (y+1<h && chunk[idx(x,y+1,z)]===B.AIR)
-            || (z+1<S && chunk[idx(x,y,z+1)]===B.AIR)) v7Adjacent++;
+          if ((x+1<S && chunk[idx128(x+1,y,z)]===B.AIR)
+            || (y+1<h && chunk[idx128(x,y+1,z)]===B.AIR)
+            || (z+1<S && chunk[idx128(x,y,z+1)]===B.AIR)) v7Adjacent++;
         }
       }
     }
@@ -305,15 +306,14 @@ test("v7 creates broader connected caves with 26.3 carvers and decorates them wi
       const token = MINECRAFT_BLOCK_STATE_BY_RUNTIME_ID[value]?.token;
       if (token && decorationCounts.has(token)) decorationCounts.set(token, decorationCounts.get(token)+1);
     }
-    assert.equal(sha(chunk), sha(genV7.generateChunk(seed,cx,cz,7)), "v7 must be deterministic per chunk");
+    assert.equal(sha(chunk), sha(genV7_128.generateChunk(seed,cx,cz,7)), "v7 must be deterministic per chunk");
   }
-  assert.ok(v7Air > 100, `v7 should carve real cave space, got ${v7Air}`);
-  assert.ok(v7Air > v6Air, `v7 should open more volume than the previous tight cave field, v6=${v6Air}, v7=${v7Air}`);
+  assert.ok(v7Air > 100, `v7 should carve real cave space in 128-block terrain, got ${v7Air}`);
+  assert.ok(v7Air > v6Air, `v7 should open more volume than v6, v6=${v6Air}, v7=${v7Air}`);
   assert.ok(v7Adjacent > v7Air * 0.5, `v7 caves should be connected, got ${v7Adjacent}/${v7Air}`);
   const decorated = [...decorationCounts.values()].reduce((sum,count)=>sum+count,0);
   assert.ok(decorated > 0, "the cave carvers must feed the existing custom cave-block decoration pass");
 });
-
 test("v7 leaves v1-v6 saved chunks byte-identical", () => {
   const seed = 20261123;
   assert.equal(sha(genV7.generateChunk(seed,-2,1,4)), "f8bde7b17fc466efb762d4cf1b38e23e7a331a0311ec963dedc2aee414c631fa");

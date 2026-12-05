@@ -2,7 +2,7 @@
 export const SELECTORS = ["@a", "@r", "@s", "@p"] as const;
 export const GAMERULES = ["keepInventory", "pvp"] as const;
 export type GameRuleName = (typeof GAMERULES)[number];
-export const COMMANDS = ["clear", "claer", "difficulty", "dimension", "effect", "gamemode", "give", "kill", "summon", "tp"] as const;
+export const COMMANDS = ["clear", "claer", "difficulty", "dimension", "effect", "gamemode", "give", "kill", "setblock", "summon", "tp"] as const;
 
 export interface SuggestContext {
   players: string[];
@@ -10,6 +10,7 @@ export interface SuggestContext {
   foods: string[];
   effects: string[];
   mobs: string[];
+  blocks?: string[];
 }
 export interface Suggestion {
   /** 置き換える範囲(text 上の添字) */
@@ -23,7 +24,7 @@ export interface Suggestion {
 const MODES = ["survival", "creative", "adventure", "spectator"];
 const DIFFICULTIES = ["easy", "normal", "hard"];
 
-type ArgKind = "target" | "targetClear" | "targetOrCoord" | "targetOrMob" | "item" | "food" | "itemOrFood" | "effect" | "mob" | "coord" | string[] | null;
+type ArgKind = "target" | "targetClear" | "targetOrCoord" | "targetOrMob" | "item" | "food" | "itemOrFood" | "effect" | "mob" | "coord" | "block" | string[] | null;
 
 /** index = コマンド名の次を 0 とした引数の位置。prev = それより前の引数 */
 function argKind(cmd: string, index: number, prev: string[]): { kind: ArgKind; more: boolean } {
@@ -37,6 +38,11 @@ function argKind(cmd: string, index: number, prev: string[]): { kind: ArgKind; m
       if (index === 0) return { kind: [...GAMERULES], more: true };
       return { kind: index === 1 ? ["true", "false"] : null, more: false };
     case "summon": return { kind: index === 0 ? "mob" : null, more: false };
+    case "setblock":
+      if (index < 3) return { kind: "coord", more: true };
+      if (index === 3) return { kind: "block", more: true };
+      if (index === 4) return { kind: ["replace", "keep"], more: false };
+      return { kind: null, more: false };
     case "kill": return { kind: index === 0 ? "targetOrMob" : null, more: false };
     case "clear": case "claer":
       return { kind: index === 0 ? "targetClear" : null, more: false };
@@ -71,6 +77,7 @@ function pool(kind: ArgKind, ctx: SuggestContext, index: number): string[] {
     case "itemOrFood": return [...new Set([...ctx.items, ...ctx.foods])];
     case "effect": return ctx.effects;
     case "mob": return ctx.mobs;
+    case "block": return ctx.blocks ?? ctx.items;
     case "coord": return ["~"];
     default: return [];
   }

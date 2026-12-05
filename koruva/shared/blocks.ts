@@ -366,7 +366,7 @@ export function resolveBlockStateChanges(get: (x: number, y: number, z: number) 
           : neighbor.shape === "fence" || neighbor.shape === "door" || (neighbor.solid && neighbor.shape === "cube");
         if (joins) mask |= d.bit;
       }
-      const next = minecraftBlockVariantId(token, { connections: mask });
+      const next = minecraftBlockVariantId(token, { connections: mask, waterlogged: state.waterlogged === true });
       if (next !== undefined && next !== id) changes.push({ ...pos, id: next });
     } else if (defn.shape === "door" && defn.key.includes("_fence_gate")) {
       const facing = defn.facing;
@@ -391,7 +391,7 @@ export function resolveBlockStateChanges(get: (x: number, y: number, z: number) 
       else if (candidate(frontX, frontZ, rightFacing) && !candidate(backX, backZ, rightFacing)) shape = "outer_right";
       else if (candidate(backX, backZ, leftFacing)) shape = "inner_left";
       else if (candidate(backX, backZ, rightFacing)) shape = "inner_right";
-      const next = minecraftBlockVariantId(token, { facing: ["north", "east", "south", "west"][facing], half, shape });
+      const next = minecraftBlockVariantId(token, { facing: ["north", "east", "south", "west"][facing], half, shape, waterlogged: state.waterlogged === true });
       if (next !== undefined && next !== id) changes.push({ ...pos, id: next });
     }
   }

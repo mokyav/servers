@@ -31,7 +31,9 @@ test("eating slows movement and the breakbar is removed while block crack overla
   const main = read("../src/client/main.ts");
   const html = read("../src/client/index.html");
   const css = read("../src/client/style.css");
-  assert.match(main, /this\.foodUseSlotKey \|\| this\.localFoodUse\) speed \*= 0\.2/);
+  assert.match(main, /const usingItem = !!\(this\.foodUseSlotKey \|\| this\.localFoodUse\);/);
+  assert.match(main, /if \(usingItem\) speed \*= 0\.2;/);
+  assert.match(main, /const airMovementSpeedPerTick = \(sprint \? 0\.026 : 0\.02\) \* \(usingItem \? 0\.2 : 1\);/);
   assert.doesNotMatch(main, /breakbar/);
   assert.doesNotMatch(html, /id="breakbar"/);
   assert.doesNotMatch(css, /#breakbar/);

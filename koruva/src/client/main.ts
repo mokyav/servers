@@ -2258,6 +2258,7 @@ class Game {
     let gotInit = false;
     let roomEntryPosition: [number, number, number] | null = null;
     let roomEntryRotation: [number, number] | null = null;
+    let roomEntrySpawn: [number, number, number] | null = null;
     const syncWait: { reject: ((error: Error) => void) | null } = { reject: null };
     let cancelSyncWatchdog = () => {};
     const done = new Promise<{
@@ -2309,6 +2310,7 @@ class Game {
           const initDimensionId = typeof m.dimensionId === "string" ? m.dimensionId : DIMENSION_IDS.OVERWORLD;
           roomEntryPosition = m.p && m.p.every((value) => Number.isFinite(value)) ? [...m.p] : null;
           roomEntryRotation = m.r && m.r.every((value) => Number.isFinite(value)) ? [...m.r] : null;
+          roomEntrySpawn = m.spawn && m.spawn.every((value) => Number.isFinite(value)) ? [...m.spawn] : null;
           this.world.reset(m.seed, normalizeWorldgenVersion(m.worldgenVersion ?? LEGACY_WORLDGEN_VERSION), initDimensionId);
           this.view.clear();
           this.remotes.clear();
@@ -2390,6 +2392,7 @@ class Game {
       this.body = { x, y, z, vx: 0, vy: 0, vz: 0, onGround: false };
       if (roomEntry.rotation) { this.yaw = roomEntry.rotation[0]; this.pitch = roomEntry.rotation[1]; }
     }
+    if (roomEntrySpawn) this.spawn = [...roomEntrySpawn];
     this.sendStackData();
     this.time = this.roomTime();
     history.replaceState(null, "", `#${code}`);
@@ -2639,7 +2642,7 @@ class Game {
         break;
       }
       case "mode": this.applyGameMode(m.mode); break;
-      case "stats": if (m.id === this.myId) this.applyVitals(m.vitals, m.event); break;
+      case "stats": if (m.id === this.myId) this.applyVitals(m.vitals, m.event, m.p); break;
       case "set": {
         const key = m.x + "," + m.y + "," + m.z;
         const previous = this.world.get(m.x, m.y, m.z);
@@ -3062,7 +3065,7 @@ class Game {
   }
 
   effectAmp(id: EffectId): number { return this.vitals.activeEffects.find(e => e.effectId === id)?.amplifier ?? -1; }
-  applyVitals(v: PlayerVitals, event?: "death" | "respawn") {
+  applyVitals(v: PlayerVitals, event?: "death" | "respawn", respawnPosition?: [number, number, number]) {
     this.vitalsSound(this.vitals, v, event);
     const previousMode = this.gameMode;
     const wasDead=this.vitals.dead; this.vitals=v; this.health=v.health; this.hunger=v.foodLevel;
@@ -3080,8 +3083,30 @@ class Game {
     const vision=$("visionfx"); vision.className=["blindness","darkness","nausea"].filter(id=>this.effectAmp(id as EffectId)>=0).join(" ");
     this.canvas.classList.toggle("nightvision", this.effectAmp("night_vision") >= 0 || this.effectAmp("conduit_power") >= 0);
     this.updateAirHud(this.wasUnder);
-    if(event==="death"||(!wasDead&&v.dead)){this.body.vx=this.body.vy=this.body.vz=0;toast("死亡しました",2500);}
-    if(event==="respawn"||(wasDead&&!v.dead)){this.body.x=this.spawn[0];this.body.y=this.spawn[1]+2;this.body.z=this.spawn[2];this.body.vx=this.body.vy=this.body.vz=0;toast("リスポーンしました",1800);}
+    if(event==="death"||(!wasDead&&v.dead)){
+      this.body.vx=this.body.vy=this.body.vz=0;
+      this.fallFlying=false; this.isSprinting=false;
+      this.keys.clear(); this.mouseL=this.mouseR=false;
+      this.target=null; this.digKey=""; this.digT=0; this.digReady=false;
+      this.foodUseSlotKey=null; this.localFoodUse=null;
+      this.jumpDelayTicks=0; this.playerTickClock.reset();
+      toast("死亡しました",2500);
+    }
+    if(event==="respawn"||(wasDead&&!v.dead)){
+      const p = respawnPosition && respawnPosition.length === 3 && respawnPosition.every(Number.isFinite)
+        ? respawnPosition : this.spawn;
+      this.spawn = [...p];
+      this.body = { x:p[0], y:p[1], z:p[2], vx:0, vy:0, vz:0, onGround:false };
+      this.fallFlying=false; this.isSprinting=false; this.sneaking=false;
+      this.keys.clear(); this.mouseL=this.mouseR=false;
+      this.target=null; this.digKey=""; this.digT=0; this.digReady=false;
+      this.foodUseSlotKey=null; this.localFoodUse=null;
+      this.jumpDelayTicks=0; this.playerTickClock.reset();
+      this.soloFallDistance=this.soloDrowningTicks=this.soloSuffocationTicks=this.soloLavaTicks=this.soloFireTicks=0;
+      this.wasUnder=false;
+      this.updateAirHud(false);
+      toast("リスポーンしました",1800);
+    }
   }
 
 
@@ -3294,13 +3319,17 @@ class Game {
     else toast(`ダメージ -${n / 2}♥`);
   }
   die() {
-    const b = this.body;
     this.vitals = createVitals(this.gameMode);
     this.health = MAX_HP; renderHearts(this.health);
     this.hunger = MAX_HUNGER; this.exhaustion = 0; this.starveT = 0; renderHunger(this.hunger);
     this.soloFallDistance = this.soloDrowningTicks = this.soloSuffocationTicks = this.soloLavaTicks = this.soloFireTicks = 0;
-    b.x = this.spawn[0]; b.y = this.spawn[1] + 3; b.z = this.spawn[2]; b.vx = b.vy = b.vz = 0;
-    this.peakY = b.y; this.wasGround = false;
+    this.body = { x:this.spawn[0], y:this.spawn[1], z:this.spawn[2], vx:0, vy:0, vz:0, onGround:false };
+    this.fallFlying=false; this.isSprinting=false; this.sneaking=false;
+    this.keys.clear(); this.mouseL=this.mouseR=false;
+    this.foodUseSlotKey=null; this.localFoodUse=null;
+    this.jumpDelayTicks=0; this.playerTickClock.reset();
+    this.target=null; this.digKey=""; this.digT=0; this.digReady=false;
+    this.peakY = this.body.y; this.wasGround = false;
     toast("倒れました… リスポーンします");
     this.chat.add("あなたは倒れました");
   }
@@ -3999,6 +4028,12 @@ class Game {
 
   updatePlayer(dt: number, now: number) {
     const b = this.body;
+    if (this.vitals.dead) {
+      b.vx = b.vy = b.vz = 0;
+      this.fallFlying = false;
+      this.isSprinting = false;
+      return;
+    }
     const wasFallFlying = this.fallFlying;
     if (shouldResetFlightForMode(this.gameMode, this.fly)) {
       this.fly = false;
@@ -4064,8 +4099,13 @@ class Game {
         if (belowKey.endsWith("soul_sand") || belowKey.endsWith("soul_soil")) speed *= 1 + 0.3 * soulSpeed;
       }
     }
-    if (this.foodUseSlotKey || this.localFoodUse) speed *= 0.2;
+    const usingItem = !!(this.foodUseSlotKey || this.localFoodUse);
+    if (usingItem) speed *= 0.2;
     const movementSpeedAttribute = Math.max(0, 0.1 * (speed / WALK_SPEED));
+    // LocalPlayer#modifyInput scales both ground and air input while using an item.
+    // The ground attribute already includes 0.2 above; air acceleration needs the
+    // same multiplier explicitly because its vanilla base is otherwise hard-coded.
+    const airMovementSpeedPerTick = (sprint ? 0.026 : 0.02) * (usingItem ? 0.2 : 1);
 
     const elytraId=MINECRAFT_ITEM_TO_RUNTIME_ID["minecraft:elytra"]??0;
     const wearingElytra=this.armorSlots[1]===elytraId && this.elytraDamage<432;
@@ -4166,7 +4206,7 @@ class Game {
           }
           if (this.mode === "room" && this.survival) this.net.send({ t: "jump" });
         }
-        horizontalMove = applyVanillaHorizontalMovement(b, wx, wz, movementSpeedAttribute, blockFriction, sprint, dt);
+        horizontalMove = applyVanillaHorizontalMovement(b, wx, wz, movementSpeedAttribute, blockFriction, sprint, dt, airMovementSpeedPerTick);
         applyVanillaGravityAfterMove = true;
       }
     }

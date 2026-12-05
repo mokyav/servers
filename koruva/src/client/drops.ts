@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { BLOCKS } from "../../shared/blocks";
 import { MAX_EXPERIENCE } from "../../shared/experience";
 import { itemDropTexturePath } from "../../shared/drop-item-texture.js";
+import { getItemRenderCopies } from "../../shared/item-drop.js";
 import { ATLAS_READY_EVENT, tileUV } from "./atlas";
 import type { World } from "./world";
 
@@ -9,7 +10,7 @@ export const DROP_TTL_MS = 5 * 60 * 1000;
 const PICKUP_DELAY = 0.6; // 出現してから回収できるまで(秒)
 const PICKUP_RANGE = 1.6; // プレイヤー中心からの距離
 const SIZE = 0.3;
-const GRAVITY = 22;
+const GRAVITY = 16; // ItemEntity.getDefaultGravity() = 0.04 blocks/tick^2 at 20 TPS
 
 interface Drop {
   eid: string;
@@ -59,6 +60,9 @@ export class DropEntities {
   private itemSpriteMaterials = new Map<number, THREE.MeshBasicMaterial>();
   private itemSpriteLoading = new Set<number>();
   private itemSpriteFailed = new Set<number>();
+  private itemSpriteFallbackMaterial = new THREE.MeshBasicMaterial({
+    color: 0xb8b8b8, transparent: true, alphaTest: 0.18, side: THREE.DoubleSide, toneMapped: false,
+  });
 
   constructor(atlas: HTMLCanvasElement) {
     const tex = new THREE.CanvasTexture(atlas);
@@ -71,34 +75,78 @@ export class DropEntities {
     this.xpMat = new THREE.MeshBasicMaterial({ color: 0x80ff52, toneMapped: false });
   }
 
-  private createItemSprite(material: THREE.MeshBasicMaterial): THREE.Group {
+  private createItemSprite(material: THREE.MeshBasicMaterial, count = 1, seed = ""): THREE.Group {
     if (!this.itemSpriteGeo) this.itemSpriteGeo = new THREE.PlaneGeometry(SIZE * 0.86, SIZE * 0.86);
     const sprite = new THREE.Group();
-    const front = new THREE.Mesh(this.itemSpriteGeo, material);
-    const cross = new THREE.Mesh(this.itemSpriteGeo, material);
-    cross.rotation.y = Math.PI / 2;
-    sprite.add(front, cross);
+    let state = Array.from(seed).reduce((value, char) => (Math.imul(value ^ char.charCodeAt(0), 16777619) >>> 0), 2166136261);
+    const random = () => {
+      state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+      return state / 0x100000000;
+    };
+    for (let i = 0; i < getItemRenderCopies(count); i++) {
+      const layer = new THREE.Group();
+      if (i > 0) layer.position.set((random() * 2 - 1) * 0.15, (random() * 2 - 1) * 0.15, (random() * 2 - 1) * 0.15);
+      const front = new THREE.Mesh(this.itemSpriteGeo, material);
+      const cross = new THREE.Mesh(this.itemSpriteGeo, material);
+      cross.rotation.y = Math.PI / 2;
+      layer.add(front, cross);
+      sprite.add(layer);
+    }
     return sprite;
+  }
+
+  private createBlockItemStack(itemId: number, count = 1, seed = ""): THREE.Group {
+    let geometry = this.geos.get(itemId);
+    if (!geometry) this.geos.set(itemId, (geometry = makeGeometry(itemId)));
+    const stack = new THREE.Group();
+    let state = Array.from(seed).reduce((value, char) => (Math.imul(value ^ char.charCodeAt(0), 16777619) >>> 0), 2166136261);
+    const random = () => {
+      state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+      return state / 0x100000000;
+    };
+    for (let i = 0; i < getItemRenderCopies(count); i++) {
+      const mesh = new THREE.Mesh(geometry, this.mat);
+      if (i > 0) mesh.position.set((random() * 2 - 1) * 0.15, (random() * 2 - 1) * 0.15, (random() * 2 - 1) * 0.15);
+      stack.add(mesh);
+    }
+    return stack;
+  }
+
+  private createItemMesh(drop: Drop): THREE.Object3D {
+    const itemId = drop.itemId!;
+    if (itemDropTexturePath(BLOCKS[itemId])) {
+      const material = this.itemSpriteMaterial(itemId);
+      if (material) return this.createItemSprite(material, drop.count, drop.eid);
+      // Never borrow the block atlas while an item's own texture is loading.
+      const pending = new THREE.Group();
+      pending.visible = false;
+      return pending;
+    }
+    return this.createBlockItemStack(itemId, drop.count, drop.eid);
+  }
+
+  private replaceDropMesh(drop: Drop, replacement: THREE.Object3D) {
+    const previous = drop.mesh;
+    replacement.position.copy(previous.position);
+    replacement.rotation.copy(previous.rotation);
+    replacement.scale.copy(previous.scale);
+    this.group.remove(previous);
+    this.group.add(replacement);
+    drop.mesh = replacement;
   }
 
   private replaceWithItemSprites(itemId: number, material: THREE.MeshBasicMaterial) {
     for (const drop of this.map.values()) {
       if (drop.itemId !== itemId || drop.xp !== undefined) continue;
-      const previous = drop.mesh;
-      const replacement = this.createItemSprite(material);
-      replacement.position.copy(previous.position);
-      replacement.rotation.copy(previous.rotation);
-      replacement.scale.copy(previous.scale);
-      this.group.remove(previous);
-      this.group.add(replacement);
-      drop.mesh = replacement;
+      this.replaceDropMesh(drop, this.createItemSprite(material, drop.count, drop.eid));
     }
   }
 
   private itemSpriteMaterial(itemId: number): THREE.MeshBasicMaterial | null {
     const cached = this.itemSpriteMaterials.get(itemId);
     if (cached) return cached;
-    if (this.itemSpriteLoading.has(itemId) || this.itemSpriteFailed.has(itemId)) return null;
+    if (this.itemSpriteFailed.has(itemId)) return this.itemSpriteFallbackMaterial;
+    if (this.itemSpriteLoading.has(itemId)) return null;
     const texturePath = itemDropTexturePath(BLOCKS[itemId]);
     if (!texturePath) return null;
     this.itemSpriteLoading.add(itemId);
@@ -121,11 +169,16 @@ export class DropEntities {
         () => {
           this.itemSpriteLoading.delete(itemId);
           this.itemSpriteFailed.add(itemId);
+          this.itemSpriteMaterials.set(itemId, this.itemSpriteFallbackMaterial);
+          this.replaceWithItemSprites(itemId, this.itemSpriteFallbackMaterial);
         },
       );
     } catch {
       this.itemSpriteLoading.delete(itemId);
       this.itemSpriteFailed.add(itemId);
+      this.itemSpriteMaterials.set(itemId, this.itemSpriteFallbackMaterial);
+      this.replaceWithItemSprites(itemId, this.itemSpriteFallbackMaterial);
+      return this.itemSpriteFallbackMaterial;
     }
     return null;
   }
@@ -140,28 +193,27 @@ export class DropEntities {
     const next = Number.isSafeInteger(count) ? Math.max(1, Math.min(64, count)) : 1;
     drop.count = next;
     drop.claimedAt = 0;
+    if (drop.itemId !== undefined) this.replaceDropMesh(drop, this.createItemMesh(drop));
   }
 
   add(eid: string, x: number, y: number, z: number, itemId: number, count = 1) {
     const normalizedCount = Number.isSafeInteger(count) ? Math.max(1, Math.min(64, count)) : 1;
     const existing = this.map.get(eid);
-    if (existing) { if (existing.itemId !== undefined) existing.count = normalizedCount; return; }
-    if (!Number.isSafeInteger(itemId) || itemId < 1 || itemId >= BLOCKS.length || !BLOCKS[itemId]) return;
-    const spriteMaterial = itemDropTexturePath(BLOCKS[itemId]) ? this.itemSpriteMaterial(itemId) : null;
-    let mesh: THREE.Object3D;
-    if (spriteMaterial) {
-      mesh = this.createItemSprite(spriteMaterial);
-    } else {
-      let g = this.geos.get(itemId);
-      if (!g) this.geos.set(itemId, (g = makeGeometry(itemId)));
-      mesh = new THREE.Mesh(g, this.mat);
+    if (existing) {
+      if (existing.itemId !== undefined) {
+        existing.count = normalizedCount;
+        this.replaceDropMesh(existing, this.createItemMesh(existing));
+      }
+      return;
     }
+    if (!Number.isSafeInteger(itemId) || itemId < 1 || itemId >= BLOCKS.length || !BLOCKS[itemId]) return;
     const d: Drop = {
-      eid, itemId, count: normalizedCount, mesh, x: x + 0.5, y: y + SIZE / 2 + 0.05, z: z + 0.5, vy: 0, age: 0,
+      eid, itemId, count: normalizedCount, mesh: new THREE.Group(), x: x + 0.5, y: y + SIZE / 2 + 0.05, z: z + 0.5, vy: 0, age: 0,
       phase: Math.random() * Math.PI * 2, landed: false, claimedAt: 0, born: performance.now(),
     };
-    mesh.position.set(d.x, d.y, d.z);
-    this.group.add(mesh);
+    d.mesh = this.createItemMesh(d);
+    d.mesh.position.set(d.x, d.y, d.z);
+    this.group.add(d.mesh);
     this.map.set(eid, d);
   }
 
@@ -196,6 +248,7 @@ export class DropEntities {
     this.mat.color.setScalar(v);
     this.xpMat.color.setScalar(v);
     for (const material of this.itemSpriteMaterials.values()) material.color.setScalar(v);
+    this.itemSpriteFallbackMaterial.color.setScalar(v);
   }
 
   /**
@@ -231,9 +284,11 @@ export class DropEntities {
         else if (world.isSolid(bx, Math.floor(d.y), bz) && d.y < 62) d.y += 1;
       }
 
-      const bob = d.landed ? Math.sin(d.age * 2.4 + d.phase) * 0.06 + 0.1 : 0;
+      // ItemEntityRenderer: sin(ageInTicks / 10 + bobOffs) * 0.1 + 0.1.
+      // At 20 TPS the bob frequency is 2 radians/second; getSpin() is ageInTicks / 20 + bobOffs.
+      const bob = Math.sin(d.age * 2 + d.phase) * 0.1 + 0.1;
       d.mesh.position.set(d.x, d.y + bob, d.z);
-      d.mesh.rotation.y = d.age * 1.6 + d.phase;
+      d.mesh.rotation.y = d.age + d.phase;
 
       if (canPickup && d.age >= PICKUP_DELAY && (d.claimedAt === 0 || now - d.claimedAt > 1500)) {
         const dx = d.x - px, dy = d.y - cy, dz = d.z - pz;

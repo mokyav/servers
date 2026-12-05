@@ -3,11 +3,12 @@ import assert from "node:assert/strict";
 import { inventoryPanelVisibility, shouldCloseInventoryFromKey } from "../src/client/inventory-ui";
 import { hotbarSlotCount } from "../src/client/ui";
 import { World } from "../src/client/world";
-import { B, BLOCKS, MINECRAFT_BLOCK_TO_ID, blockHasPartialModelShape } from "../shared/blocks";
+import { B, BLOCKS, MINECRAFT_BLOCK_TO_ID, MINECRAFT_ITEM_TO_RUNTIME_ID, blockHasPartialModelShape } from "../shared/blocks";
 import { MINECRAFT_BLOCK_ALPHA_TEST_TEXTURES } from "../shared/minecraft-block-alpha-test-textures.js";
 import { resolveBlockTextureResource } from "../shared/legacy-texture-aliases.js";
 import { canToggleFlight, isSpectatorFlightLocked } from "../shared/flight-mode.js";
 import { itemDropTexturePath } from "../shared/drop-item-texture.js";
+import { getItemRenderCopies } from "../shared/item-drop.js";
 import { blockMaterial, blockSoundFallback } from "../src/client/sound";
 import { applyMobHurtTint, MOB_HURT_FLASH_DURATION_MS, MOB_INTERPOLATION_DELAY_MS, interpolateMobPose, disposeMobResources } from "../src/client/mobs";
 import * as THREE from "three";
@@ -231,6 +232,30 @@ test("spectator flight cannot be toggled off", () => {
   assert.equal(isSpectatorFlightLocked("creative"), false);
   assert.equal(canToggleFlight("survival"), false);
   assert.equal(canToggleFlight("adventure"), false);
+});
+
+test("Java dropped stack visuals use the vanilla five-layer count thresholds", () => {
+  assert.equal(getItemRenderCopies(1), 1);
+  assert.equal(getItemRenderCopies(2), 2);
+  assert.equal(getItemRenderCopies(16), 2);
+  assert.equal(getItemRenderCopies(17), 3);
+  assert.equal(getItemRenderCopies(32), 3);
+  assert.equal(getItemRenderCopies(33), 4);
+  assert.equal(getItemRenderCopies(48), 4);
+  assert.equal(getItemRenderCopies(49), 5);
+  assert.equal(getItemRenderCopies(64), 5);
+});
+
+test("meat drops resolve to their item sprites instead of block-atlas textures", () => {
+  for (const key of [
+    "minecraft:beef", "minecraft:cooked_beef", "minecraft:porkchop", "minecraft:cooked_porkchop",
+    "minecraft:chicken", "minecraft:cooked_chicken", "minecraft:mutton", "minecraft:cooked_mutton",
+    "minecraft:rabbit", "minecraft:cooked_rabbit",
+  ]) {
+    const id = MINECRAFT_ITEM_TO_RUNTIME_ID[key];
+    assert.ok(id > 0, `missing runtime item ${key}`);
+    assert.ok(itemDropTexturePath(BLOCKS[id]), `${key} must have a direct item texture`);
+  }
 });
 
 test("items with an official item sprite use it even when the item is also a placeable block", () => {

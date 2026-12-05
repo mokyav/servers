@@ -86,6 +86,20 @@ class StatusParticles {
   private geometry = new THREE.BoxGeometry(0.055, 0.055, 0.055);
   private particles: { mesh: THREE.Mesh<THREE.BoxGeometry, THREE.MeshBasicMaterial>; velocity: THREE.Vector3; age: number; life: number }[] = [];
   private accumulator = 0;
+  private renderOriginX = 0;
+  private renderOriginZ = 0;
+
+  setRenderOrigin(x: number, z: number) {
+    const dx = x - this.renderOriginX, dz = z - this.renderOriginZ;
+    if (dx === 0 && dz === 0) return;
+    this.renderOriginX = x;
+    this.renderOriginZ = z;
+    for (const particle of this.particles) {
+      particle.mesh.position.x -= dx;
+      particle.mesh.position.z -= dz;
+    }
+  }
+
   update(dt: number, body: Body, effects: PlayerVitals["activeEffects"]) {
     const live = effects.filter(e => e.durationTicks > 0 && Object.prototype.hasOwnProperty.call(EFFECT_DEFS, e.effectId));
     if (live.length) {
@@ -96,7 +110,7 @@ class StatusParticles {
         const def = EFFECT_DEFS[effect.effectId];
         const material = new THREE.MeshBasicMaterial({ color: def.color, transparent: true, opacity: 0.9, depthWrite: false });
         const mesh = new THREE.Mesh(this.geometry, material);
-        mesh.position.set(body.x + (Math.random() - 0.5) * 0.8, body.y + 0.2 + Math.random() * 1.45, body.z + (Math.random() - 0.5) * 0.8);
+        mesh.position.set(body.x - this.renderOriginX + (Math.random() - 0.5) * 0.8, body.y + 0.2 + Math.random() * 1.45, body.z - this.renderOriginZ + (Math.random() - 0.5) * 0.8);
         this.group.add(mesh);
         this.particles.push({ mesh, velocity: new THREE.Vector3((Math.random() - 0.5) * 0.18, 0.16 + Math.random() * 0.24, (Math.random() - 0.5) * 0.18), age: 0, life: 0.75 + Math.random() * 0.8 });
       }
@@ -118,6 +132,9 @@ class Game {
   // Keep world entities separate from the camera. Rebase this parent near the
   // player so GPU Float32 matrices never receive ±30-million world coordinates.
   worldRoot = new THREE.Group();
+  // Entity transforms are kept local to the render origin. This child cancels
+  // worldRoot's negative offset while preserving the shared world coordinate frame.
+  private entityRoot = new THREE.Group();
   private renderOriginX = 0;
   private renderOriginZ = 0;
   camera = new THREE.PerspectiveCamera(70, 1, 0.05, 400);
@@ -310,8 +327,8 @@ class Game {
     // Sky is camera-centred in camera-local coordinates, so it stays a direct
     // scene child while terrain/entities are shifted by the world render origin.
     this.scene.add(this.sky.group);
-    this.worldRoot.add(this.view.group, this.remotes.group, this.drops.group, this.mobModels.group, this.projectileEntities.group);
-    this.worldRoot.add(this.effectParticles.group);
+    this.worldRoot.add(this.view.group, this.entityRoot);
+    this.entityRoot.add(this.remotes.group, this.drops.group, this.mobModels.group, this.projectileEntities.group, this.effectParticles.group);
     this.camera.rotation.order = "YXZ";
     this.scene.add(this.camera);
     this.highlight = new THREE.LineSegments(
@@ -319,7 +336,7 @@ class Game {
       new THREE.LineBasicMaterial({ color: 0x000000 }),
     );
     this.highlight.visible = false;
-    this.worldRoot.add(this.highlight);
+    this.entityRoot.add(this.highlight);
 
     // Java 26.3 の実テクスチャ（destroy_stage_0..9）を採掘進行に合わせて重ねる。
     const textureLoader = new THREE.TextureLoader();
@@ -338,7 +355,7 @@ class Game {
     this.breakOverlay = new THREE.Mesh(new THREE.BoxGeometry(1.004, 1.004, 1.004), crackMaterials);
     this.breakOverlay.visible = false;
     this.breakOverlay.renderOrder = 5;
-    this.worldRoot.add(this.breakOverlay);
+    this.entityRoot.add(this.breakOverlay);
 
     try {
       const s = JSON.parse(getRaw(K_SETTINGS) || "null");
@@ -3124,7 +3141,7 @@ class Game {
     const bar = $("breakbar");
     bar.hidden = false;
     (bar.firstElementChild as HTMLElement).style.width = `${progress * 100}%`;
-    this.breakOverlay.position.set(t.x + 0.5, t.y + 0.5, t.z + 0.5);
+    this.breakOverlay.position.set(t.x + 0.5 - this.renderOriginX, t.y + 0.5, t.z + 0.5 - this.renderOriginZ);
     const stage = Math.max(0, Math.min(9, Math.floor(progress * 10)));
     for (const material of this.breakOverlay.material) material.map = this.breakTextures[stage];
     this.breakOverlay.visible = true;
@@ -4125,6 +4142,12 @@ class Game {
     this.renderOriginX = nextX;
     this.renderOriginZ = nextZ;
     this.worldRoot.position.set(-nextX, 0, -nextZ);
+    this.entityRoot.position.set(nextX, 0, nextZ);
+    this.remotes.setRenderOrigin(nextX, nextZ);
+    this.drops.setRenderOrigin(nextX, nextZ);
+    this.mobModels.setRenderOrigin(nextX, nextZ);
+    this.projectileEntities.setRenderOrigin(nextX, nextZ);
+    this.effectParticles.setRenderOrigin(nextX, nextZ);
   }
 
   /** Vanilla Camera#tickFov smoothing and Camera#calculateFov interpolation. */
@@ -4148,23 +4171,23 @@ class Game {
     const origin = this.camera.position;
     const direction = this.camera.getWorldDirection(new THREE.Vector3());
     this.target = raycast(this.world, origin.x + this.renderOriginX, origin.y, origin.z + this.renderOriginZ, direction.x, direction.y, direction.z, REACH);
-    if (this.target) { this.highlight.visible = true; this.highlight.position.set(this.target.x + 0.5, this.target.y + 0.5, this.target.z + 0.5); }
+    if (this.target) { this.highlight.visible = true; this.highlight.position.set(this.target.x + 0.5 - this.renderOriginX, this.target.y + 0.5, this.target.z + 0.5 - this.renderOriginZ); }
     else this.highlight.visible = false;
   }
 
   updateOwnModel(dt: number, daylight: number) {
     const skinKey = JSON.stringify(this.profile.skin);
     if (!this.ownModel || this.ownSkinKey !== skinKey) {
-      if (this.ownModel) { this.worldRoot.remove(this.ownModel.root); this.ownModel.dispose(); }
+      if (this.ownModel) { this.entityRoot.remove(this.ownModel.root); this.ownModel.dispose(); }
       this.ownModel = new PlayerModel(this.profile.skin, null);
       this.ownSkinKey = skinKey;
-      this.worldRoot.add(this.ownModel.root);
+      this.entityRoot.add(this.ownModel.root);
     }
     const m = this.ownModel;
     m.root.visible = this.thirdPerson && this.ready;
     if (!m.root.visible) return;
     const p = this.interpolatedBodyPosition();
-    m.root.position.set(p.x, p.y, p.z);
+    m.root.position.set(p.x - this.renderOriginX, p.y, p.z - this.renderOriginZ);
     m.root.rotation.y = this.yaw + Math.PI;
     m.setSneak(this.sneaking);
     m.animate(dt, this.playerMoveSpeed);

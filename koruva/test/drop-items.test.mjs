@@ -21,8 +21,10 @@ test("drop counts reject empty/invalid stacks and clamp to server inventory", ()
 
 test("dropped items render as one rotating double-sided image", () => {
   const source = readFileSync(new URL("../src/client/drops.ts", import.meta.url), "utf8");
-  assert.match(source, /new THREE\\.PlaneGeometry/);
-  assert.match(source, /side:\\s*THREE\\.DoubleSide/);
-  assert.match(source, /d\\.mesh\\.rotation\\.y/);
-  assert.doesNotMatch(source, /createItemSpriteStack|createBlockStack|cross\\.rotation\\.y|getRenderedDropAmount/);
+  assert.ok(source.includes("new THREE.PlaneGeometry"));
+  assert.ok(source.includes("side: THREE.DoubleSide"));
+  assert.ok(source.includes("d.mesh.rotation.y"));
+  for (const removed of ["createItemSpriteStack", "createBlockStack", "cross.rotation.y", "getRenderedDropAmount"]) {
+    assert.ok(!source.includes(removed), `obsolete stacked/crossed drop visual remains: ${removed}`);
+  }
 });

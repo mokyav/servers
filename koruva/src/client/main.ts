@@ -12,6 +12,7 @@ import { FOOD_DEFS, foodIdForItemKey } from "../../shared/food";
 import { DAY_LENGTH_SEC, REACH, WORLD_HEIGHT } from "../../shared/constants";
 import { DEFAULT_SKIN, type BanEntry, type GameMode, type PlayerInfo, type ServerMsg, type Skin } from "../../shared/protocol";
 import { NAME_RULE, validateName } from "../../shared/validate";
+import { parseBlockCoordinate, parseBlockStateSpec } from "../../shared/blockstate.js";
 import { isFuelItem, isSmeltableItem } from "../../shared/smelting.js";
 import type { FurnaceState, FurnaceStation } from "../../shared/smelting.js";
 import { smithingRecipeFor } from "../../shared/processing.js";
@@ -1969,9 +1970,55 @@ class Game {
   }
 
   runSoloCommand(text: string) {
-    const [command, argument, ...extra] = text.trim().split(/\s+/);
+    const [command, ...args] = text.trim().split(/\s+/);
+    if (command === "/setblock") {
+      const [xRaw, yRaw, zRaw, blockRaw, modeRaw = "replace", ...extra] = args;
+      if (!xRaw || !yRaw || !zRaw || !blockRaw || extra.length || (modeRaw !== "replace" && modeRaw !== "keep")) {
+        this.chat.add("使用法: /setblock <x> <y> <z> <block>[properties] [replace|keep]");
+        return;
+      }
+      const x = parseBlockCoordinate(xRaw, this.body.x);
+      const y = parseBlockCoordinate(yRaw, this.body.y);
+      const z = parseBlockCoordinate(zRaw, this.body.z);
+      if (x === null || y === null || z === null || Math.abs(x) > 100000 || Math.abs(z) > 100000 || y < 1 || y >= WORLD_HEIGHT) {
+        this.chat.add("座標が正しくありません（x/z: ±100000, y: 1..127）");
+        return;
+      }
+      const parsed = parseBlockStateSpec(blockRaw);
+      if (!parsed.ok) { this.chat.add(parsed.error); return; }
+      const blockId = parsed.value.id, def = BLOCKS[blockId];
+      if (blockId !== B.AIR && (!def?.placeable || def.itemOnly || blockId === B.BEDROCK || blockId === B.WATER || blockId === B.LAVA ||
+          (def.shape === "door" && !def.key.endsWith("_fence_gate")) || def.key.endsWith("_bed"))) {
+        this.chat.add("このブロックは /setblock の1ブロック配置に未対応です");
+        return;
+      }
+      const cx = Math.floor(x / 16), cz = Math.floor(z / 16);
+      for (const [dx, dz] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]] as const) this.world.ensureChunk(cx + dx, cz + dz);
+      const current = this.world.get(x, y, z);
+      if (modeRaw === "keep" && current !== B.AIR) {
+        this.chat.add("ブロックは変更されませんでした（keep: 空気ではありません）");
+        return;
+      }
+      const get = (bx: number, by: number, bz: number) => this.world.get(bx, by, bz);
+      if (blockId > 0 && requiresBlockSupport(blockId, BLOCKS) && !canBlockStay(get, blockId, x, y, z, BLOCKS)) {
+        this.chat.add("設置に必要な支えブロックがありません");
+        return;
+      }
+      if (current === blockId) {
+        this.chat.add("指定されたブロック状態は既に設置されています");
+        return;
+      }
+      if (!this.setLocal(x, y, z, blockId)) {
+        this.chat.add("ブロックを変更できませんでした");
+        return;
+      }
+      this.autosave(true);
+      this.chat.add(`設置しました: ${parsed.value.key} (${x} ${y} ${z})`);
+      return;
+    }
+    const [argument, ...extra] = args;
     if (command !== "/dimension" || !argument || extra.length) {
-      this.chat.add("使用法: /dimension overworld|nether|end");
+      this.chat.add("使用法: /dimension overworld|nether|end または /setblock <x> <y> <z> <block>[properties]");
       return;
     }
     const aliases: Record<string, string> = {

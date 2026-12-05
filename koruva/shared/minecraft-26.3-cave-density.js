@@ -43,6 +43,10 @@ const HASHED_NOISE_SEEDS = {
   "minecraft:continentalness": ["-8968799236159986078","-5789877984865097555"],
   "minecraft:erosion": ["-3448470997537165352","5157273775208757888"],
   "minecraft:ridge": ["-1168420988404094156","2012804684704589034"],
+  "minecraft:aquifer_barrier": ["-2201981325070759617","1391399305011792652"],
+  "minecraft:aquifer_fluid_level_floodedness": ["1971819648764795038","2506222294934710214"],
+  "minecraft:aquifer_fluid_level_spread": ["644356645385251490","3919847117419490415"],
+  "minecraft:aquifer_lava": ["1031642243090684786","2820617609049802170"],
   "minecraft:offset": ["577895406318539652","4557074653038767061"],
 };
 const HASHED_OCTAVE_SEEDS = {
@@ -95,6 +99,11 @@ const NOISE_PARAMETERS = {
   erosion: [1.063180125160734,-9,5,[1,1,0,1,1]],
   ridge: [0.9147152149950137,-7,6,[1,2,1,0,0,0]],
   offset: [0.9381732587751005,-3,4,[1,1,1,0]],
+  // 26.3 NoiseSettings.overworld.aquifers -> NoiseRouterData.overworldAquifers.
+  aquifer_barrier: [0.955388882960065,-3,1,null],
+  aquifer_fluid_level_floodedness: [0.955388882960065,-7,1,null],
+  aquifer_fluid_level_spread: [0.955388882960065,-5,1,null],
+  aquifer_lava: [0.955388882960065,-1,1,null],
 };
 
 const asU64 = value => BigInt.asUintN(64, value);
@@ -347,6 +356,19 @@ export function createMinecraft263CaveNoises(worldSeed) {
     sampleMainDensity:(x,y,z,terrainDensity)=>mainDensity(x,y,z,terrainDensity),
     sampleNoodleInputs:(x,y,z)=>noodleInputs(x,y,z),
     sampleNoodleDensity:(values)=>values.noodle<0?64:values.thickness+Math.max(Math.abs(values.ridgeA),Math.abs(values.ridgeB))*1.5,
+    // Aquifer density-noise inputs from NoiseSettings.overworld.aquifers.
+    // Coordinates are in the source 26.3 world system (-64..319), before Koruva's Y compression.
+    sampleAquifer:(x,y,z)=>{
+      activeNoiseCache=new Map();
+      try {
+        return {
+          barrier:n("aquifer_barrier",x,y,z,1,0.5),
+          floodedness:n("aquifer_fluid_level_floodedness",x,y,z,1,0.67),
+          spread:n("aquifer_fluid_level_spread",x,y,z,1,0.7142857142857143),
+          lava:n("aquifer_lava",x,y,z,1,1),
+        };
+      } finally { activeNoiseCache=null; }
+    },
     // The 26.3 OverworldBiomeBuilder climate axes used for underground biome
     // parameter selection. Shifted-noise coordinate warping remains separate.
     sampleClimate:(x,z)=>{

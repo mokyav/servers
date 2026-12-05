@@ -8,7 +8,9 @@ test("room wires server-selected initial inventory, shaped craft and mining hand
  assert.match(room,/resolveInitialInventory\(storedCounts, msg\.counts, me\.host\)/);
  assert.match(room,/craftFromGrid\(me\.counts, msg\.recipeId, grid/);
  assert.match(room,/case \"dig-start\"/); assert.match(room,/case \"dig-cancel\"/);
- assert.match(room,/miningTimeSeconds\(brokenBlockId, B, me\.vitals\.activeEffects, brokenToolItemId, BLOCKS, armorEnchantments, me\.armorSlots, me\.swimming\)/);
+ assert.match(room,/const eyeInWater = eyeBlockId > 0 && \(eyeBlockKey === "minecraft:water" \|\| eyeBlockKey === "minecraft:bubble_column"\)/);
+ assert.match(room,/const airborne = !isPlayerGroundedAt\(me\.p,/);
+ assert.match(room,/miningTimeSeconds\(brokenBlockId, B, me\.vitals\.activeEffects, brokenToolItemId, BLOCKS, armorEnchantments, me\.armorSlots, eyeInWater, airborne\)/);
  assert.match(room,/blockItemId\(b\) <= 0/);
  assert.doesNotMatch(room,/private async persistVitals\(st: PlayerState\) \{\s*private async persistInventory/);
  assert.match(main,/t: \"dig-start\"/); assert.match(main,/craftGridForRecipe\(recipe, \{ counts: this\.counts, .*gridWidth: 2 \}\)/);

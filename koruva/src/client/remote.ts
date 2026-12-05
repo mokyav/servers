@@ -273,9 +273,10 @@ export class RemotePlayers {
     if (x === this.renderOriginX && z === this.renderOriginZ) return;
     this.renderOriginX = x;
     this.renderOriginZ = z;
+    const dx = x - this.renderOriginX, dz = z - this.renderOriginZ;
     for (const r of this.map.values()) {
-      r.model.root.position.x = r.target[0] - x;
-      r.model.root.position.z = r.target[2] - z;
+      r.model.root.position.x -= dx;
+      r.model.root.position.z -= dz;
     }
   }
 

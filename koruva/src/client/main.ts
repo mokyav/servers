@@ -3211,6 +3211,59 @@ class Game {
     this.digKey = ""; this.digT = 0; this.digReady = false; this.digToolId = -1; this.digSoundT = 0;
       }
 
+  private updateSoloEnvironmentalHazards(ticks: number, headWater: boolean, headLava: boolean, feetLava: boolean, headBlockId: number, feetBlockId: number) {
+    this.vitals.gameMode = this.gameMode;
+    this.vitals.health = this.health;
+    this.vitals.foodLevel = this.hunger;
+    const elapsed = Math.max(1, Math.min(20, Math.floor(ticks)));
+    const breathing = this.effectAmp("water_breathing") >= 0 || this.effectAmp("conduit_power") >= 0;
+    this.vitals.airSupply = stepAirSupply(this.vitals.airSupply ?? 300, headWater, breathing, elapsed);
+    this.updateAirHud(headWater);
+
+    if (headWater && this.vitals.airSupply <= 0) {
+      this.soloDrowningTicks += elapsed;
+      if (this.soloDrowningTicks >= 20) {
+        this.soloDrowningTicks -= 20;
+        this.hurt(2, "drowning");
+      }
+    } else {
+      this.soloDrowningTicks = 0;
+    }
+
+    const headKey = String(BLOCKS[headBlockId]?.key ?? "").replace(/^minecraft:/, "");
+    const feetKey = String(BLOCKS[feetBlockId]?.key ?? "").replace(/^minecraft:/, "");
+    const suffocating = !!BLOCKS[headBlockId]?.solid && !headWater && !headLava;
+    if (suffocating) {
+      this.soloSuffocationTicks += elapsed;
+      if (this.soloSuffocationTicks >= 10) {
+        this.soloSuffocationTicks -= 10;
+        this.hurt(1, "suffocation");
+      }
+    } else {
+      this.soloSuffocationTicks = 0;
+    }
+
+    if (headLava || feetLava) {
+      this.soloLavaTicks += elapsed;
+      if (this.soloLavaTicks >= 20) {
+        this.soloLavaTicks -= 20;
+        this.hurt(4, "lava");
+      }
+      this.soloFireTicks = 0;
+    } else {
+      this.soloLavaTicks = 0;
+      if (headKey.includes("fire") || feetKey.includes("fire")) {
+        this.soloFireTicks += elapsed;
+        if (this.soloFireTicks >= 20) {
+          this.soloFireTicks -= 20;
+          this.hurt(1, "fire");
+        }
+      } else {
+        this.soloFireTicks = 0;
+      }
+    }
+  }
+
   hurt(n: number, cause: DamageCause = "fall") {
     if (!this.survival || n <= 0 || !this.ready) return;
     this.lastHurtSoundAt = performance.now() + 500;
@@ -3945,6 +3998,7 @@ class Game {
 
   updatePlayer(dt: number, now: number) {
     const b = this.body;
+    const wasFallFlying = this.fallFlying;
     if (shouldResetFlightForMode(this.gameMode, this.fly)) {
       this.fly = false;
       this.fallFlying = false;
@@ -4009,7 +4063,6 @@ class Game {
         if (belowKey.endsWith("soul_sand") || belowKey.endsWith("soul_soil")) speed *= 1 + 0.3 * soulSpeed;
       }
     }
-    if (this.foodUseSlotKey || this.localFoodUse) speed *= 0.2;
     if (this.foodUseSlotKey || this.localFoodUse) speed *= 0.2;
     const movementSpeedAttribute = Math.max(0, 0.1 * (speed / WALK_SPEED));
 
@@ -4116,7 +4169,7 @@ class Game {
         applyVanillaGravityAfterMove = true;
       }
     }
-    const wasOnGround = b.onGround, impactVy = b.vy;
+    const wasOnGround = b.onGround, impactVy = b.vy, previousY = b.y;
     if (this.gameMode === "spectator") {
       b.x += (horizontalMove?.vx ?? b.vx) * dt;
       b.y += b.vy * dt;
@@ -4160,6 +4213,24 @@ class Game {
       }
     }
     if (applyFlyingVerticalScale) b.vy *= 0.6;
+    if (this.mode === "solo" && this.survival) {
+      if (!this.fly && !wasFallFlying && !this.fallFlying) {
+        if (!wasOnGround && b.onGround) {
+          const landingId = this.world.get(Math.floor(b.x), Math.floor(b.y - 0.06), Math.floor(b.z));
+          const landingKey = BLOCKS[landingId]?.key ?? "";
+          const damage = fallDamageFromDistance(this.soloFallDistance, landingKey, this.sneaking, this.effectAmp("slow_falling") >= 0);
+          if (!inFeetFluid && damage > 0) this.hurt(damage, "fall");
+          this.soloFallDistance = 0;
+        } else if (!b.onGround && b.y < previousY) {
+          this.soloFallDistance = Math.min(120, this.soloFallDistance + previousY - b.y);
+        } else if (b.onGround) {
+          this.soloFallDistance = 0;
+        }
+      } else {
+        this.soloFallDistance = 0;
+      }
+      this.updateSoloEnvironmentalHazards(ticks, headWater, headLava, feetLava, headFluidId, feetFluidId);
+    }
     this.movementSounds(dt, wasOnGround, impactVy, inFeetFluid, this.playerMoveSpeed);
     if(b.onGround && this.fallFlying) this.fallFlying=false;
     if (b.y < -30) {

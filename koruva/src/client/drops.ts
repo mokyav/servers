@@ -199,7 +199,13 @@ export class DropEntities {
   add(eid: string, x: number, y: number, z: number, itemId: number, count = 1) {
     const normalizedCount = Number.isSafeInteger(count) ? Math.max(1, Math.min(64, count)) : 1;
     const existing = this.map.get(eid);
-    if (existing) { if (existing.itemId !== undefined) existing.count = normalizedCount; return; }
+    if (existing) {
+      if (existing.itemId !== undefined) {
+        existing.count = normalizedCount;
+        this.replaceDropMesh(existing, this.createItemMesh(existing));
+      }
+      return;
+    }
     if (!Number.isSafeInteger(itemId) || itemId < 1 || itemId >= BLOCKS.length || !BLOCKS[itemId]) return;
     const d: Drop = {
       eid, itemId, count: normalizedCount, mesh: new THREE.Group(), x: x + 0.5, y: y + SIZE / 2 + 0.05, z: z + 0.5, vy: 0, age: 0,
@@ -207,7 +213,7 @@ export class DropEntities {
     };
     d.mesh = this.createItemMesh(d);
     d.mesh.position.set(d.x, d.y, d.z);
-    this.group.add(mesh);
+    this.group.add(d.mesh);
     this.map.set(eid, d);
   }
 

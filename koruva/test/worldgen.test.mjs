@@ -346,6 +346,24 @@ test("v8 imports deterministic 26.3 Xoroshiro/NormalNoise cave fields", () => {
   assert.ok(a.sampleNoodleDensity({noodle:-0.25,thickness:0,ridgeA:0,ridgeB:0})===64);
 });
 
+test("v8 selects the 26.3 underground biomes from their climate parameter ranges", () => {
+  const seed = 20261205;
+  const found = new Set();
+  const allowed = new Set(["cave","lush_caves","dripstone_caves","sulfur_caves","deep_dark"]);
+  for (const sampleSeed of [seed, seed + 17, seed + 101]) {
+    for (let z = -512; z <= 512; z += 64) for (let x = -512; x <= 512; x += 64) {
+      for (const y of [8, 16, 24, 32, 40]) {
+        const biome = genV8_128.caveBiomeAt(sampleSeed, x, y, z, 8);
+        assert.ok(allowed.has(biome), "cave selector must return a registered 26.3 underground biome");
+        assert.equal(biome, genV8_128.caveBiomeAt(sampleSeed, x, y, z, 8), "same climate sample is stable");
+        found.add(biome);
+      }
+    }
+  }
+  assert.ok(found.has("deep_dark"), "bottom depth point should select the deep dark");
+  assert.ok(found.has("lush_caves") || found.has("dripstone_caves"), "humidity ranges should select lush or dripstone caves");
+});
+
 test("v8 uses the 26.3 cave density field plus carvers in the 128-block Koruva world", () => {
   const seed = 20261205;
   let v7Air = 0, v8Air = 0, v8Adjacent = 0;

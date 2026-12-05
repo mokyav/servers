@@ -124,9 +124,6 @@ button.admin:hover { background: rgba(250,204,21,.26); }
   display: flex; gap: 2px; font-size: 17px; line-height: 1; text-shadow: 0 1px 2px #000; }
 #hearts span { width: 18px; text-align: center; }
 #hearts .full { color: #ef4444; } #hearts .half { color: #f59e0b; } #hearts .empty { color: rgba(255,255,255,.25); }
-#breakbar { position: absolute; left: 50%; top: calc(50% + 22px); width: 64px; height: 6px; transform: translateX(-50%);
-  background: rgba(0,0,0,.55); border-radius: 99px; overflow: hidden; }
-#breakbar i { display: block; height: 100%; width: 0; background: #fff; }
 .slot .c { position: absolute; right: 3px; bottom: 1px; font-size: 12px; font-weight: 700; color: #fff; text-shadow: 0 1px 2px #000, 0 0 3px #000; }
 .slot.none { opacity: .4; }
 #invgrid .empty { grid-column: 1 / -1; color: var(--muted); font-size: 13px; padding: 12px 4px; text-align: center; }
@@ -135,6 +132,9 @@ button.admin:hover { background: rgba(250,204,21,.26); }
 #hunger { position: absolute; right: max(8px, calc(50% - 236px)); bottom: calc(64px + env(safe-area-inset-bottom, 0px));
   display: flex; flex-direction: row-reverse; gap: 2px; font-size: 15px; line-height: 1; text-shadow: 0 1px 2px #000; }
 #hunger span { width: 18px; text-align: center; }
+#air { position: absolute; right: max(8px, calc(50% - 236px)); bottom: calc(84px + env(safe-area-inset-bottom, 0px)); display: flex; flex-direction: row-reverse; gap: 3px; font-size: 14px; line-height: 1; text-shadow: 0 1px 2px #000; }
+#air span { color: #dbeafe; opacity: .22; }
+#air span.filled { opacity: 1; color: #e0f2fe; }
 #hunger .half { opacity: .6; } #hunger .empty { opacity: .2; filter: grayscale(1); }
 #experience-hud { position: absolute; left: 50%; bottom: calc(45px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); display: flex; align-items: center; gap: 7px; color: #facc15; font-size: 12px; font-weight: 700; text-shadow: 0 1px 2px #000; }
 #experience-bar { width: min(34vw, 190px); height: 6px; border: 1px solid rgba(0,0,0,.9); border-radius: 2px; overflow: hidden; background: rgba(0,0,0,.65); }

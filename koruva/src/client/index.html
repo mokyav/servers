@@ -23,8 +23,8 @@
   <div id="chatsuggest" hidden></div>
   <div id="playerlist" hidden></div>
   <div id="toast"></div>
-  <div id="breakbar" hidden><i></i></div>
   <div id="hearts" hidden></div>
+  <div id="air" hidden aria-label="残り空気"></div>
   <div id="hunger" hidden></div>
   <div id="experience-hud" hidden aria-label="経験値">
     <span>Lv <b id="experience-level">0</b></span>
@@ -142,6 +142,16 @@
       <button id="btn-solo" class="primary">ソロで遊ぶ</button>
       <button id="btn-solo-new" class="ghost" hidden>新しいワールド</button>
     </div>
+    <div class="modesel" id="solo-modesel">
+      <span>個人ワールドのゲームモード（新規作成時）</span>
+      <div class="seg">
+        <button type="button" data-solo-mode="creative" class="on">クリエイティブ</button>
+        <button type="button" data-solo-mode="survival">サバイバル</button>
+        <button type="button" data-solo-mode="adventure">アドベンチャー</button>
+        <button type="button" data-solo-mode="spectator">スペクテイター</button>
+      </div>
+      <small id="solo-modedesc">飛行OK・ブロック無限・すぐ壊せる</small>
+    </div>
     <div class="modesel" id="modesel">
       <span>ルームのゲームモード</span>
       <div class="seg">
@@ -184,6 +194,12 @@
     </label>
     <label class="auto-optimize"><input id="auto-optimize" type="checkbox"> FPSに応じて自動調整（描画距離のみ）</label>
     <small id="quality-note">プリセットは描画距離、Mob描画距離、クライアント側チャンク処理を調整します。Mob AIなどサーバーシミュレーションには影響しません。</small>
+    <details id="keybind-settings" class="keybind-settings">
+      <summary>キー配置変更</summary>
+      <div id="keybind-list" class="keybind-list"></div>
+      <small id="keybind-status" aria-live="polite">ボタンを押してから割り当てたいキーを押してください。</small>
+      <button id="btn-keybind-reset" class="ghost">初期配置に戻す</button>
+    </details>
     <div class="mobile-control-settings" aria-label="モバイル操作設定">
       <label for="mobile-look-sensitivity">タッチ視点感度 <output id="mobile-look-sensitivity-value">1.0×</output>
         <input id="mobile-look-sensitivity" type="range" min="0.5" max="2.5" step="0.1" value="1" aria-describedby="mobile-look-sensitivity-help">

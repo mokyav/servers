@@ -7,7 +7,8 @@ import { craftFromGrid, craftGridForRecipe, craftRecipeFitsGrid, createCraftReci
 import { shouldUseTouchControls, clampJoystickDisplacement, joystickKeyCodes, wrapHotbarIndex, normalizeMobileControlPreferences, loadMobileControlPreferences, saveMobileControlPreferences } from "./mobile-controls.js";
 import { defaultPerformanceSettings, normalizePerformanceSettings, applyPerformanceLevel, AdaptiveRenderDistanceTuner } from "./performance.js";
 import type { PerformanceSettings } from "./performance.js";
-import { addEffect, applyFood, createVitals, EFFECT_DEFS, type EffectId, type PlayerVitals, canSprint } from "../../shared/vitals";
+import { addEffect, applyDamage, applyFood, createVitals, EFFECT_DEFS, type DamageCause, type EffectId, type PlayerVitals, canSprint } from "../../shared/vitals";
+import { fallDamageFromDistance, stepAirSupply } from "../../shared/survival-hazards.js";
 import { FOOD_DEFS, foodIdForItemKey } from "../../shared/food";
 import { DAY_LENGTH_SEC, REACH, WORLD_HEIGHT } from "../../shared/constants";
 import { DEFAULT_SKIN, type BanEntry, type GameMode, type PlayerInfo, type ServerMsg, type Skin } from "../../shared/protocol";
@@ -30,6 +31,7 @@ import { potionSpecForItemId } from "../../shared/potions.js";
 import { maxStackSizeForItemKey, maxInventoryCountForItemKey, inventoryStorageCapacity, stackComponentsEqual as inventoryStackComponentsEqual, mergeStackAmounts, splitStackInHalf } from "../../shared/inventory-stacks.js";
 import { consumePlayerCraftGrid, playerCraftGridToRecipeGrid } from "../../shared/inventory-crafting.js";
 import { ChunkView, INITIAL_WORLD_LOAD_RADIUS } from "./chunkview";
+import { CONTROL_ACTIONS, DEFAULT_KEYBINDS, isBindableKeyCode, keybindLabel, normalizeKeybinds, type ControlAction, type Keybinds } from "./controls.js";
 import { isFullOpaqueCubeBlock } from "./mesher";
 import { DropEntities } from "./drops";
 import { MobModels } from "./mobs";
@@ -214,6 +216,9 @@ class Game {
   // ゲームモード / ホスト
   gameMode: GameMode = "creative";
   selMode: GameMode = "creative"; // タイトル画面で選択中(ルーム作成用)
+  selSoloMode: GameMode = "creative"; // 新規の個人ワールド用
+  private keybinds: Keybinds = (() => { try { return normalizeKeybinds(JSON.parse(getRaw("koruva:keybinds") ?? "null")); } catch { return normalizeKeybinds(null); } })();
+  private rebindingAction: ControlAction | null = null;
   isHost = false;
   kickMsg = "";
   bans: BanEntry[] = [];
@@ -247,6 +252,11 @@ class Game {
   private lastArmorSig = "";
   private wasUnder = false;
   private nextUnderAt = 0;
+  private soloFallDistance = 0;
+  private soloDrowningTicks = 0;
+  private soloSuffocationTicks = 0;
+  private soloLavaTicks = 0;
+  private soloFireTicks = 0;
   private nextNetherAt = 0;
   private furnaceSoundT = 0;
   lastDeny = 0;
@@ -365,8 +375,8 @@ class Game {
     this.camera.updateProjectionMatrix();
   }
 
-  /** サバイバルはルーム作成時にモードを選んだ場合のみ(ソロは常にクリエイティブ) */
-  get survival() { return this.mode === "room" && (this.gameMode === "survival" || this.gameMode === "adventure"); }
+  /** サバイバル系モードは個人ワールドとルームの両方で有効。 */
+  get survival() { return (this.mode === "room" || this.mode === "solo") && (this.gameMode === "survival" || this.gameMode === "adventure"); }
   /** ブロックの所持数。null = 無限(クリエイティブ) */
   countOf(id: number): number | null { return this.survival ? this.counts[id] ?? 0 : null; }
 
@@ -448,6 +458,14 @@ class Game {
       if (!prep()) return;
       if (confirm("保存済みのソロワールドを破棄して新しく始めますか？")) { deleteSolo(); this.startSolo(true); }
     });
+    const soloModeBtns = Array.from(document.querySelectorAll<HTMLButtonElement>("#solo-modesel .seg button"));
+    for (const btn of soloModeBtns) {
+      btn.addEventListener("click", () => {
+        this.selSoloMode = (btn.dataset.soloMode as GameMode) || "creative";
+        for (const b of soloModeBtns) b.classList.toggle("on", b === btn);
+        $("solo-modedesc").textContent = MODE_DESC[this.selSoloMode];
+      });
+    }
     const modeBtns = Array.from(document.querySelectorAll<HTMLButtonElement>("#modesel .seg button"));
     for (const btn of modeBtns) {
       btn.addEventListener("click", () => {
@@ -579,6 +597,14 @@ class Game {
       syncSettings(false);
     });
     syncSettings(false);
+    $("btn-keybind-reset").addEventListener("click", () => {
+      this.keybinds = normalizeKeybinds(null);
+      this.rebindingAction = null;
+      this.persistKeybinds();
+      this.renderKeybindSettings();
+      $("keybind-status").textContent = "初期配置に戻しました";
+    });
+    this.renderKeybindSettings();
 
     // チャット入力
     const ci = $<HTMLInputElement>("chatinput");
@@ -595,6 +621,66 @@ class Game {
         this.closeChat(true);
       } else if (e.key === "Escape") { e.preventDefault(); this.closeChat(true); }
     });
+  }
+
+
+  private persistKeybinds() {
+    try { localStorage.setItem("koruva:keybinds", JSON.stringify(this.keybinds)); } catch { /* storage may be unavailable */ }
+  }
+
+  private renderKeybindSettings() {
+    const list = $("keybind-list");
+    list.textContent = "";
+    for (const action of CONTROL_ACTIONS) {
+      const row = document.createElement("div");
+      row.className = "keybind-row";
+      const label = document.createElement("span");
+      label.textContent = action.label;
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = this.rebindingAction === action.id ? "primary" : "ghost";
+      button.textContent = this.rebindingAction === action.id ? "キーを入力…" : keybindLabel(this.keybinds[action.id]);
+      button.addEventListener("click", () => {
+        this.rebindingAction = action.id;
+        $("keybind-status").textContent = `${action.label} の新しいキーを押してください（Escでキャンセル）`;
+        this.renderKeybindSettings();
+      });
+      row.append(label, button);
+      list.appendChild(row);
+    }
+  }
+
+  private isActionDown(action: ControlAction): boolean {
+    return this.physicalKeys.has(this.keybinds[action]) || this.mobileKeys.has(DEFAULT_KEYBINDS[action]);
+  }
+
+  private handleKeybindCapture(e: KeyboardEvent): boolean {
+    const action = this.rebindingAction;
+    if (!action) return false;
+    e.preventDefault();
+    e.stopPropagation();
+    if (e.code === "Escape") {
+      this.rebindingAction = null;
+      $("keybind-status").textContent = "キー変更をキャンセルしました";
+      this.renderKeybindSettings();
+      return true;
+    }
+    if (!isBindableKeyCode(e.code)) {
+      $("keybind-status").textContent = "そのキーは割り当てできません。別のキーを押してください";
+      return true;
+    }
+    const conflict = Object.entries(this.keybinds).find(([other, code]) => other !== action && code === e.code);
+    if (conflict) {
+      const label = CONTROL_ACTIONS.find(item => item.id === conflict[0])?.label ?? conflict[0];
+      $("keybind-status").textContent = `そのキーは「${label}」で使用中です`;
+      return true;
+    }
+    this.keybinds = { ...this.keybinds, [action]: e.code };
+    this.rebindingAction = null;
+    this.persistKeybinds();
+    this.renderKeybindSettings();
+    $("keybind-status").textContent = "キー配置を保存しました";
+    return true;
   }
 
   copyLink() {
@@ -716,6 +802,7 @@ class Game {
     document.addEventListener("visibilitychange", () => { if (document.hidden) clearTransientInput(); });
 
     addEventListener("keydown", (e) => {
+      if (this.handleKeybindCapture(e)) return;
       if (this.enchantUi) { if (e.code === "Escape") { e.preventDefault(); this.closeEnchantingTable(); } return; }
       if (this.state === "title" || this.state === "loading") return;
       if (this.state === "chat") return;
@@ -729,60 +816,43 @@ class Game {
         const isTextEntry = target instanceof HTMLInputElement
           || target instanceof HTMLTextAreaElement
           || (target instanceof HTMLElement && target.isContentEditable);
-        if (shouldCloseInventoryFromKey(e.code, isTextEntry)) {
-          e.preventDefault();
-          this.closeInventory();
-        }
+        if (shouldCloseInventoryFromKey(e.code, isTextEntry)) { e.preventDefault(); this.closeInventory(); }
         return;
       }
       if (this.state === "paused") {
         if (e.code === "Escape" && !e.repeat) {
           e.preventDefault();
           if (!$("admin").hidden) this.closeAdmin();
-          else { this.lockReqAt = 0; this.tryLock(); } // Esc はユーザー操作扱いにならない場合がある → 失敗したらクリックを案内
+          else { this.lockReqAt = 0; this.tryLock(); }
         }
         return;
       }
       if (this.state !== "playing") return;
-      // Space is a gameplay control. Prevent the browser from scrolling the page
-      // or stealing keyboard focus while jumping (especially during sprint-jumps).
-      if (e.code === "Space") e.preventDefault();
-      // 通常は Esc でポインタロックが解除され pointerlockchange からメニューが開く。
-      // ロックを持っていない状態で Esc が届いた場合のフォールバック。
+      const action = CONTROL_ACTIONS.find(item => this.keybinds[item.id] === e.code)?.id ?? null;
+      if (action === "jump") e.preventDefault();
       if (e.code === "Escape") { e.preventDefault(); this.openPause("一時停止"); return; }
       if (e.repeat) { this.physicalKeys.add(e.code); this.keys.add(e.code); return; }
       this.physicalKeys.add(e.code); this.keys.add(e.code);
-      if (/^Digit[1-9]$/.test(e.code)) { if (this.foodUseSlotKey) this.stopFoodUse(); this.sel = +e.code.slice(5) - 1; this.hotbarUI.refresh(); this.showHeld(); }
-      else if (e.code === "KeyE") { e.preventDefault(); this.openInventory(); }
-      else if (e.code === "KeyQ") { e.preventDefault(); this.dropSelectedItem(e.ctrlKey); }
-      else if (e.code === "KeyT" || e.code === "Enter" || e.code === "NumpadEnter") { e.preventDefault(); this.openChat(); }
-      else if (e.code === "KeyV") {
-        if (!this.thirdPerson) {
-          this.thirdPerson = true;
-          this.thirdPersonFront = false;
-          toast("三人称視点");
-        } else if (!this.thirdPersonFront) {
-          this.thirdPersonFront = true;
-          toast("三人称視点（前）");
-        } else {
-          this.thirdPerson = false;
-          this.thirdPersonFront = false;
-          toast("一人称視点");
-        }
-      }
-      else if (e.code === "Space") {
+      const hotbar = action?.startsWith("hotbar") ? Number(action.slice(6)) - 1 : -1;
+      if (hotbar >= 0 && hotbar < 9) {
+        if (this.foodUseSlotKey) this.stopFoodUse();
+        this.sel = hotbar; this.hotbarUI.refresh(); this.showHeld();
+      } else if (action === "inventory") { e.preventDefault(); this.openInventory(); }
+      else if (action === "drop") { e.preventDefault(); this.dropSelectedItem(e.ctrlKey); }
+      else if (action === "chat" || e.code === "Enter" || e.code === "NumpadEnter") { e.preventDefault(); this.openChat(); }
+      else if (action === "perspective") {
+        if (!this.thirdPerson) { this.thirdPerson = true; this.thirdPersonFront = false; toast("三人称視点"); }
+        else if (!this.thirdPersonFront) { this.thirdPersonFront = true; toast("三人称視点（前）"); }
+        else { this.thirdPerson = false; this.thirdPersonFront = false; toast("一人称視点"); }
+      } else if (action === "jump") {
         const elytraId = MINECRAFT_ITEM_TO_RUNTIME_ID["minecraft:elytra"] ?? 0;
         if (!this.body.onGround && this.body.vy < -0.05 && this.armorSlots[1] === elytraId && this.elytraDamage < 432 && !this.fallFlying) {
-          this.fallFlying = true;
-          this.body.vy = Math.max(this.body.vy, -2.5);
-          toast("エリトラ滑空開始");
+          this.fallFlying = true; this.body.vy = Math.max(this.body.vy, -2.5); toast("エリトラ滑空開始");
         } else {
           const now = performance.now();
           if (now - this.lastSpace < 300) {
-            if (isSpectatorFlightLocked(this.gameMode)) {
-              this.fly = true; this.fallFlying = false; this.body.vy = 0;
-              toast("スペクテイターは常に飛行状態です");
-            } else if (!canToggleFlight(this.gameMode)) toast("サバイバルでは飛べません");
+            if (isSpectatorFlightLocked(this.gameMode)) { this.fly = true; this.fallFlying = false; this.body.vy = 0; toast("スペクテイターは常に飛行状態です"); }
+            else if (!canToggleFlight(this.gameMode)) toast("サバイバルでは飛べません");
             else { this.fly = !this.fly; this.fallFlying = false; this.body.vy = 0; toast(this.fly ? "飛行モード ON" : "飛行モード OFF"); }
           }
           this.lastSpace = now;
@@ -2084,8 +2154,7 @@ class Game {
     $("hud").hidden = true;
     $("pause").hidden = true;
     $("admin").hidden = true;
-    $("breakbar").hidden = true;
-    $("loading").hidden = true;
+        $("loading").hidden = true;
     $("inventory").hidden = true;
     this.isHost = false;
     this.digKey = ""; this.digT = 0;
@@ -2107,13 +2176,15 @@ class Game {
   startSolo(fresh: boolean) {
     this.mode = "solo";
     this.soundMobs.clear();
-    this.gameMode = "creative"; // ソロは常にクリエイティブ
     this.isHost = false;
     this.fly = false;
     this.roomCode = "";
     this.chat.setScope("solo");
     this.drops.clear();
     const save = fresh ? null : loadSolo();
+    this.gameMode = save?.gameMode ?? (save ? "creative" : this.selSoloMode);
+    this.vitals = createVitals(this.gameMode);
+    this.soloFallDistance = this.soloDrowningTicks = this.soloSuffocationTicks = this.soloLavaTicks = this.soloFireTicks = 0;
     const seed = save?.seed ?? (Math.random() * 2 ** 31) >>> 0;
     const version = save ? normalizeWorldgenVersion(save.worldgenVersion ?? LEGACY_WORLDGEN_VERSION) : WORLDGEN_VERSION;
     this.world.reset(seed, version, save?.dimensionId ?? DIMENSION_IDS.OVERWORLD);
@@ -2386,6 +2457,10 @@ class Game {
     if (this.cursorCount <= 0) this.cursorItem = 0;
     this.health = typeof p.health === "number" ? Math.min(MAX_HP, Math.max(1, Math.round(p.health))) : MAX_HP;
     this.hunger = typeof p.hunger === "number" ? Math.min(MAX_HUNGER, Math.max(0, Math.round(p.hunger))) : MAX_HUNGER;
+    this.vitals.gameMode = this.gameMode;
+    this.vitals.health = this.health;
+    this.vitals.foodLevel = this.hunger;
+    this.vitals.airSupply = Math.max(0, Math.min(300, Math.floor(Number(p.airSupply ?? 300) || 0)));
     this.exhaustion = 0; this.starveT = 0;
     this.pruneHotbar(); this.syncInventorySlots();
     if (!Object.keys(this.stackData).length) this.normalizeCurrentStackData(p.stackData);
@@ -2687,6 +2762,7 @@ class Game {
     const under = this.ready && !!inLiquid(this.world, body.x, body.y + this.eyeH, body.z);
     if (under !== this.wasUnder) {
       this.wasUnder = under;
+      this.updateAirHud(under);
       sound.fx(under ? "ambient/underwater/enter" : "ambient/underwater/exit", { key: "underwater-edge" });
       this.nextUnderAt = now + 8000;
     }
@@ -2973,6 +3049,15 @@ class Game {
     this.updateSurvivalHudVisibility();
     renderHearts(this.health);
     renderHunger(this.hunger);
+    this.updateAirHud(this.wasUnder);
+  }
+
+  private updateAirHud(submerged: boolean) {
+    const air = Math.max(0, Math.min(300, Math.floor(this.vitals.airSupply ?? 300)));
+    const el = $("air");
+    el.hidden = !this.survival || !submerged;
+    const filled = Math.ceil(air / 30);
+    el.innerHTML = Array.from({ length: 10 }, (_, index) => `<span class="${index < filled ? "filled" : ""}">●</span>`).join("");
   }
 
   effectAmp(id: EffectId): number { return this.vitals.activeEffects.find(e => e.effectId === id)?.amplifier ?? -1; }
@@ -2993,6 +3078,7 @@ class Game {
     if (!$("inventory").hidden) renderEffects("inventory-effects",v.activeEffects);
     const vision=$("visionfx"); vision.className=["blindness","darkness","nausea"].filter(id=>this.effectAmp(id as EffectId)>=0).join(" ");
     this.canvas.classList.toggle("nightvision", this.effectAmp("night_vision") >= 0 || this.effectAmp("conduit_power") >= 0);
+    this.updateAirHud(this.wasUnder);
     if(event==="death"||(!wasDead&&v.dead)){this.body.vx=this.body.vy=this.body.vz=0;toast("死亡しました",2500);}
     if(event==="respawn"||(wasDead&&!v.dead)){this.body.x=this.spawn[0];this.body.y=this.spawn[1]+2;this.body.z=this.spawn[2];this.body.vx=this.body.vy=this.body.vz=0;toast("リスポーンしました",1800);}
   }
@@ -3055,6 +3141,7 @@ class Game {
     const previousMode = this.gameMode;
     this.gameMode = mode;
     this.vitals.gameMode = mode;
+    this.soloFallDistance = 0;
     this.syncFlightForGameMode(mode, previousMode);
     this.stopDig();
     if (this.survival) {
@@ -3093,8 +3180,7 @@ class Game {
     }
     if (!this.digReady) {
       this.breakOverlay.visible = false;
-      $("breakbar").hidden = true;
-      return;
+            return;
     }
     this.digT += dt;
     this.digSoundT -= dt;
@@ -3112,9 +3198,6 @@ class Game {
     const eyeInWater = eyeBlockId > 0 && (eyeBlockKey === "minecraft:water" || eyeBlockKey === "minecraft:bubble_column");
     const need = miningTimeSeconds(id, B, this.vitals.activeEffects, toolId, BLOCKS, miningEnchantments, this.armorSlots, eyeInWater, !this.body.onGround);
     const progress = Math.min(1, this.digT / need);
-    const bar = $("breakbar");
-    bar.hidden = false;
-    (bar.firstElementChild as HTMLElement).style.width = `${progress * 100}%`;
     this.breakOverlay.position.set(t.x + 0.5, t.y + 0.5, t.z + 0.5);
     const stage = Math.max(0, Math.min(9, Math.floor(progress * 10)));
     for (const material of this.breakOverlay.material) material.map = this.breakTextures[stage];
@@ -3126,23 +3209,42 @@ class Game {
     if (this.digKey === "" && this.digT === 0) return;
     if (this.mode === "room" && this.digKey !== "") this.net.send({ t: "dig-cancel" });
     this.digKey = ""; this.digT = 0; this.digReady = false; this.digToolId = -1; this.digSoundT = 0;
-    $("breakbar").hidden = true;
-  }
+      }
 
-  hurt(n: number) {
-    if ((!this.survival && this.gameMode !== "adventure") || n <= 0 || !this.ready) return;
+  hurt(n: number, cause: DamageCause = "fall") {
+    if (!this.survival || n <= 0 || !this.ready) return;
     this.lastHurtSoundAt = performance.now() + 500;
-    sound.fx(n >= 8 ? "damage/fallbig" : "damage/fallsmall", { key: "fall-damage", minGap: 0.2 });
-    if(this.mode==="room"){this.net.send({t:"hurt",cause:"fall",amount:Math.min(20,n)});return;}
-    const mitigated = applyArmorReduction(n, [], BLOCKS, this.itemEnchantments, "fall", this.armorSlots);
-    this.health = Math.max(0, this.health - mitigated);
+    const soundKey = cause === "drowning" ? "entity/player/hurt/drown"
+      : cause === "lava" || cause === "fire" ? "entity/player/hurt/fire_hurt"
+        : cause === "fall" ? (n >= 8 ? "damage/fallbig" : "damage/fallsmall")
+          : "damage/hit";
+    sound.fx(soundKey, { key: `environment-${cause}`, minGap: 0.2 });
+    if (this.mode === "room") {
+      this.net.send({ t: "hurt", cause, amount: Math.min(20, n) });
+      return;
+    }
+    this.vitals.gameMode = this.gameMode;
+    this.vitals.health = this.health;
+    this.vitals.foodLevel = this.hunger;
+    const mitigated = cause === "drowning" || cause === "suffocation"
+      ? n
+      : cause === "fall"
+        ? applyArmorReduction(n, [], BLOCKS, this.itemEnchantments, "fall", this.armorSlots)
+        : applyArmorReduction(n, this.armorSlots, BLOCKS, this.itemEnchantments, cause);
+    applyDamage(this.vitals, mitigated, cause);
+    this.health = this.vitals.health;
+    this.hunger = this.vitals.foodLevel;
     renderHearts(this.health);
-    if (this.health <= 0) this.die(); else toast(`ダメージ -${n / 2}♥`);
+    renderHunger(this.hunger);
+    if (this.vitals.dead || this.health <= 0) this.die();
+    else toast(`ダメージ -${n / 2}♥`);
   }
   die() {
     const b = this.body;
+    this.vitals = createVitals(this.gameMode);
     this.health = MAX_HP; renderHearts(this.health);
     this.hunger = MAX_HUNGER; this.exhaustion = 0; this.starveT = 0; renderHunger(this.hunger);
+    this.soloFallDistance = this.soloDrowningTicks = this.soloSuffocationTicks = this.soloLavaTicks = this.soloFireTicks = 0;
     b.x = this.spawn[0]; b.y = this.spawn[1] + 3; b.z = this.spawn[2]; b.vx = b.vy = b.vz = 0;
     this.peakY = b.y; this.wasGround = false;
     toast("倒れました… リスポーンします");
@@ -3655,7 +3757,7 @@ class Game {
   // ------------------------------------------------------------ save
   playerSave(): PlayerSave {
     const base: PlayerSave = { pos: [this.body.x, this.body.y, this.body.z], yaw: this.yaw, pitch: this.pitch, hotbar: [...this.hotbar], sel: this.sel, dimensionId: this.world.dimensionId };
-    base.counts = [...this.counts]; base.health = this.health; base.hunger = this.hunger;
+    base.counts = [...this.counts]; base.health = this.health; base.hunger = this.hunger; base.airSupply = this.vitals.airSupply ?? 300;
     base.mainInventory = [...this.mainInventory]; base.hotbarAmounts = [...this.hotbarAmounts]; base.mainInventoryAmounts = [...this.mainInventoryAmounts];
     base.armorSlots = [...this.armorSlots]; base.armorAmounts = [...this.armorAmounts]; base.offhand = this.offhand; base.offhandAmount = this.offhandAmount;
     base.craftGrid = [...this.craftGrid]; base.craftGridAmounts = [...this.craftGridAmounts];
@@ -3667,7 +3769,7 @@ class Game {
   autosave(force = false) {
     if (!this.ready) return;
     if (this.mode === "solo") {
-      saveSolo({ v: 1, seed: this.world.seed, worldgenVersion: this.world.worldgenVersion, dimensionId: this.world.dimensionId, edits: this.world.exportEdits(), dimensionEdits: this.world.exportDimensionEdits(), time: this.time, player: this.playerSave(), spawn: [...this.spawn] as [number, number, number], redstone: this.soloRedstone.snapshot(), savedAt: Date.now() });
+      saveSolo({ v: 1, seed: this.world.seed, gameMode: this.gameMode, worldgenVersion: this.world.worldgenVersion, dimensionId: this.world.dimensionId, edits: this.world.exportEdits(), dimensionEdits: this.world.exportDimensionEdits(), time: this.time, player: this.playerSave(), spawn: [...this.spawn] as [number, number, number], redstone: this.soloRedstone.snapshot(), savedAt: Date.now() });
     } else if (this.roomCode) {
       saveRoomPlayer(this.roomCode, this.playerSave());
     }
@@ -3684,12 +3786,15 @@ class Game {
     if (this.mode === "solo") {
       const s = loadSolo();
       if (!s) { $("pausemsg").textContent = "セーブデータがありません"; return; }
+      this.gameMode = s.gameMode ?? "creative";
+      this.vitals = createVitals(this.gameMode);
       this.world.reset(s.seed, normalizeWorldgenVersion(s.worldgenVersion ?? LEGACY_WORLDGEN_VERSION), s.dimensionId ?? DIMENSION_IDS.OVERWORLD);
       this.view.clear();
       if (s.dimensionEdits) this.world.importDimensionEdits(s.dimensionEdits, s.edits);
       else this.world.importEdits(s.edits);
       this.time = s.time;
       this.applyPlayerSave(s.player);
+      this.updateSurvivalHud();
       // Older saves have no circuit snapshot; malformed optional circuit state must not block world loading.
       this.soloRedstone.clear();
       if (s.redstone) {
@@ -3850,22 +3955,21 @@ class Game {
       this.fallFlying = false;
     }
     const active = this.state === "playing";
-    const k = this.keys;
     if (!this.world.hasChunkAt(b.x, b.z)) return;
 
-    const ix = active ? (k.has("KeyD") ? 1 : 0) - (k.has("KeyA") ? 1 : 0) : 0;
-    const iz = active ? (k.has("KeyW") ? 1 : 0) - (k.has("KeyS") ? 1 : 0) : 0;
-    this.sneaking = active && k.has("KeyC") && !this.fly && this.gameMode !== "spectator";
+    const ix = active ? (this.isActionDown("right") ? 1 : 0) - (this.isActionDown("left") ? 1 : 0) : 0;
+    const iz = active ? (this.isActionDown("forward") ? 1 : 0) - (this.isActionDown("backward") ? 1 : 0) : 0;
+    this.sneaking = active && this.isActionDown("sneak") && !this.fly && this.gameMode !== "spectator";
     // Java版 LocalPlayer#canStartSprinting は ClientInput#hasForwardImpulse()
     // (前進入力、= zza > 0 相当)を必須条件にしている。Shiftキーだけでは
     // ダッシュは始まらない(その場でShiftを押してもダッシュしない)。
     const hasForwardImpulse = iz > 0;
-    let sprint = active && (k.has("ShiftLeft") || k.has("ShiftRight")) && hasForwardImpulse;
+    let sprint = active && this.isActionDown("sprint") && hasForwardImpulse;
     if (this.survival && !canSprint(this.vitals)) sprint = false;
     if (this.sneaking) sprint = false;
     this.eyeH += ((this.sneaking ? 1.27 : EYE_H) - this.eyeH) * Math.min(1, dt * 14);
     if (this.jumpDelayTicks > 0) this.jumpDelayTicks--;
-    const jump = active && k.has("Space");
+    const jump = active && this.isActionDown("jump");
     const sin = Math.sin(this.yaw), cos = Math.cos(this.yaw);
     let wx = -sin * iz + cos * ix, wz = -cos * iz - sin * ix;
     const len = Math.hypot(wx, wz);
@@ -3905,6 +4009,8 @@ class Game {
         if (belowKey.endsWith("soul_sand") || belowKey.endsWith("soul_soil")) speed *= 1 + 0.3 * soulSpeed;
       }
     }
+    if (this.foodUseSlotKey || this.localFoodUse) speed *= 0.2;
+    if (this.foodUseSlotKey || this.localFoodUse) speed *= 0.2;
     const movementSpeedAttribute = Math.max(0, 0.1 * (speed / WALK_SPEED));
 
     const elytraId=MINECRAFT_ITEM_TO_RUNTIME_ID["minecraft:elytra"]??0;
@@ -3922,7 +4028,7 @@ class Game {
       gravityMode: "fluid" | "direct";
     } | null = null;
     if(this.fallFlying) {
-      const side=(active?(k.has("KeyD")?1:0)-(k.has("KeyA")?1:0):0);
+      const side=(active?(this.isActionDown("right") ? 1 : 0) - (this.isActionDown("left") ? 1 : 0):0);
       const glide=stepElytraPhysics([b.x,b.y,b.z],[b.vx,b.vy,b.vz],this.yaw,this.pitch,side,dt);
       [b.vx,b.vy,b.vz]=glide.velocity;
       if(this.mode!=="room" && !this.lastElytraWearAt) this.lastElytraWearAt=now;
@@ -4170,7 +4276,7 @@ class Game {
       sprint: this.isSprinting, sneak: this.sneaking || undefined,
       swimming,
       fallFlying: this.fallFlying || undefined,
-      flightStrafe: this.fallFlying ? ((this.keys.has("KeyD") ? 1 : 0) - (this.keys.has("KeyA") ? 1 : 0)) : 0,
+      flightStrafe: this.fallFlying ? ((this.isActionDown("right") ? 1 : 0) - (this.isActionDown("left") ? 1 : 0)) : 0,
     });
   }
 

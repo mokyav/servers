@@ -1109,27 +1109,27 @@ export function createWorldgen({ blocks: B, blockIds = {}, chunkSize: S, chunkVo
       for (let y = h + 1; y <= SEA; y++) data[idx(x, y, z)] = water;
     }
 
-    const caveAt = version >= 7
-      ? () => false // Local cave faces are read from the carved chunk buffer below.
-      : version >= 6 ? caveV6 : caveV4;
-    if (version >= 7) {
-      // Minecraft Java 26.3 CaveWorldCarver + CanyonWorldCarver.
-      // Saved v1-v6 worlds retain their exact historical cave generator.
-      carveMinecraft263CavesV7(data, caveKinds, rockIds, seed, cx, cz, ox, oz);
-    } else {
-      for (let z = 0; z < S; z++) for (let x = 0; x < S; x++) {
-        const wx = ox + x, wz = oz + z, h = surfaceHeights[z * S + x];
-        for (let y = 3; y <= h - 4; y++) {
-          const index = idx(x, y, z);
-          if (!rockIds.has(data[index]) || !caveAt(seed, wx, y, wz, h)) continue;
-          const caveBiome = caveBiomeAtV4(seed, wx, y, wz);
-          caveKinds[index] = caveBiome === "lush_caves" ? 1
-            : caveBiome === "dripstone_caves" ? 2
-              : caveBiome === "deep_dark" ? 3
-                : caveBiome === "sulfur_caves" ? 4 : 5;
-          data[index] = caveFluidV4(seed, wx, y, wz, water, lava);
-        }
+    // Koruva's established 3D cave-density field remains the base cave layer.
+    // Minecraft 26.3's CaveWorldCarver/CanyonWorldCarver run as the additional
+    // carving stage, matching the vanilla order (density terrain first, carvers after).
+    const caveAt = version >= 6 ? caveV6 : caveV4;
+    for (let z = 0; z < S; z++) for (let x = 0; x < S; x++) {
+      const wx = ox + x, wz = oz + z, h = surfaceHeights[z * S + x];
+      for (let y = 3; y <= h - 4; y++) {
+        const index = idx(x, y, z);
+        if (!rockIds.has(data[index]) || !caveAt(seed, wx, y, wz, h)) continue;
+        const caveBiome = caveBiomeAtV4(seed, wx, y, wz);
+        caveKinds[index] = caveBiome === "lush_caves" ? 1
+          : caveBiome === "dripstone_caves" ? 2
+            : caveBiome === "deep_dark" ? 3
+              : caveBiome === "sulfur_caves" ? 4 : 5;
+        data[index] = caveFluidV4(seed, wx, y, wz, water, lava);
       }
+    }
+    if (version >= 7) {
+      // New worlds add the 26.3 cave branches, rooms and canyons on top of
+      // Koruva's cave-density layer. Saved v1-v6 generation stays unchanged.
+      carveMinecraft263CavesV7(data, caveKinds, rockIds, seed, cx, cz, ox, oz);
     }
 
     // Geodes are a dedicated underground feature step and run only for new v5 chunks.

@@ -43,6 +43,7 @@ const HASHED_NOISE_SEEDS = {
   "minecraft:continentalness": ["-8968799236159986078","-5789877984865097555"],
   "minecraft:erosion": ["-3448470997537165352","5157273775208757888"],
   "minecraft:ridge": ["-1168420988404094156","2012804684704589034"],
+  "minecraft:offset": ["577895406318539652","4557074653038767061"],
 };
 const HASHED_OCTAVE_SEEDS = {
   "-16":["-4173781914402293358","-7690085512374011798"],
@@ -93,6 +94,7 @@ const NOISE_PARAMETERS = {
   continentalness: [0.8880832896205223,-9,9,[1,1,2,2,2,1,1,1,1]],
   erosion: [1.063180125160734,-9,5,[1,1,0,1,1]],
   ridge: [0.9147152149950137,-7,6,[1,2,1,0,0,0]],
+  offset: [0.9381732587751005,-3,4,[1,1,1,0]],
 };
 
 const asU64 = value => BigInt.asUintN(64, value);
@@ -350,12 +352,17 @@ export function createMinecraft263CaveNoises(worldSeed) {
     sampleClimate:(x,z)=>{
       activeNoiseCache=new Map();
       try {
+        // ShiftA/ShiftB in client 26.3: offset noise at quarter scale,
+        // multiplied by four; ShiftB swaps the two horizontal coordinates.
+        const shiftX=n("offset",x,0,z,0.25,0)*4;
+        const shiftZ=n("offset",z,0,x,0.25,0)*4;
+        const sx=x+shiftX, sz=z+shiftZ;
         return {
-          temperature:n("temperature",x,0,z,0.25,0),
-          humidity:n("vegetation",x,0,z,0.25,0),
-          continentalness:n("continentalness",x,0,z,0.25,0),
-          erosion:n("erosion",x,0,z,0.25,0),
-          weirdness:n("ridge",x,0,z,0.25,0),
+          temperature:n("temperature",sx,0,sz,0.25,0),
+          humidity:n("vegetation",sx,0,sz,0.25,0),
+          continentalness:n("continentalness",sx,0,sz,0.25,0),
+          erosion:n("erosion",sx,0,sz,0.25,0),
+          weirdness:n("ridge",sx,0,sz,0.25,0),
         };
       } finally { activeNoiseCache=null; }
     },

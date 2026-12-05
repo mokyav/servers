@@ -3613,6 +3613,7 @@ export class Room extends DurableObject<Env> {
   }
 
   private async applyEdit(x: number, y: number, z: number, b: number, dimensionId: string = DIMENSION_IDS.OVERWORLD): Promise<boolean> {
+    if (!isValidSet(x, y, z, b)) return false;
     const id = normalizeDimensionId(dimensionId);
     const key = `${chunkCoord(x)},${chunkCoord(z)}`;
     return this.chunkWriterForDimension(id).apply(key, localIndex(x, y, z), b);

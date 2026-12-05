@@ -84,6 +84,17 @@ export function parseBlockStateSpec(input: string): BlockStateParseResult {
     }
   }
 
+  // Generic multipart states have no exported vanilla default-state table in the client assets.
+  // Require every property for these blocks rather than guessing omitted values.
+  const baseMeta = MINECRAFT_BLOCK_STATE_BY_RUNTIME_ID[baseId] as RuntimeStateMeta | undefined;
+  const genericProperties = baseMeta?.kind === "cube" ? propertiesByToken.get(token) : undefined;
+  if (match[2] !== undefined && genericProperties?.size) {
+    const missing = [...genericProperties.keys()].filter((property) => !Object.prototype.hasOwnProperty.call(requested, property));
+    if (missing.length) {
+      return { ok: false, error: `このブロックは状態をすべて指定してください（不足: ${missing.join(", ")}）` };
+    }
+  }
+
   const patch: Record<string, BlockStateScalar> = { ...requested };
   if (isDirectionalFence(token) && FENCE_DIRECTIONS.some((direction) => Object.prototype.hasOwnProperty.call(requested, direction))) {
     let mask = 0;

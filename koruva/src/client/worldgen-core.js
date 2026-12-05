@@ -177,6 +177,19 @@ const f32 = Math.fround;
 const TWO_PI_F = f32(6.2831855);
 const PI_F = f32(3.1415927);
 const HALF_PI_F = f32(1.5707964);
+
+// Mth.SIN from Minecraft 26.3 (Mth.<clinit> and Mth.sin/cos bytecode):
+// SIN[i] = (float)Math.sin(i / 10430.378350470453D).
+const MINECRAFT_263_SIN_TABLE = new Float32Array(65536);
+for (let i = 0; i < MINECRAFT_263_SIN_TABLE.length; i++) {
+  MINECRAFT_263_SIN_TABLE[i] = f32(Math.sin(i / 10430.378350470453));
+}
+function sinF(value) {
+  return MINECRAFT_263_SIN_TABLE[Math.trunc(value * 10430.378350470453) & 65535];
+}
+function cosF(value) {
+  return MINECRAFT_263_SIN_TABLE[Math.trunc(value * 10430.378350470453 + 16384) & 65535];
+}
 function uniformFloat(random, min, max) {
   const span = f32(f32(max) - f32(min));
   return f32(f32(min) + f32(random.nextFloat() * span));
@@ -204,8 +217,6 @@ function sampleCarverY(random, ySettings) {
   const sourceY = minY + random.nextInt(maxY - minY + 1);
   return Math.floor((sourceY - MINECRAFT_263_CARVER_SETTINGS.sourceBottomY) / MINECRAFT_263_CARVER_SETTINGS.sourceVerticalScale);
 }
-function sinF(value) { return f32(Math.sin(value)); }
-function cosF(value) { return f32(Math.cos(value)); }
 function canCarverReach(targetCx, targetCz, x, z, step, steps, radius, chunkSize) {
   const dx = (targetCx * chunkSize + chunkSize / 2) - x;
   const dz = (targetCz * chunkSize + chunkSize / 2) - z;

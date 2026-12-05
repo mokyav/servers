@@ -25,6 +25,43 @@ const OPPOSITE_FACE = Object.freeze({
   north: "south", south: "north", east: "west", west: "east", up: "down", down: "up",
 });
 
+function faceHasAllOccupiedCells(face, occupied) {
+  for (let v = 0; v < 4; v++) for (let u = 0; u < 4; u++) {
+    let qx, qy, qz;
+    if (face === "up" || face === "down") {
+      qx = u; qz = v; qy = face === "up" ? 3 : 0;
+    } else if (face === "north" || face === "south") {
+      qx = u; qy = v; qz = face === "north" ? 0 : 3;
+    } else {
+      qz = u; qy = v; qx = face === "east" ? 3 : 0;
+    }
+    if (!occupied(qx, qy, qz)) return false;
+  }
+  return true;
+}
+
+/** Occupancy fallback for stateful stair models when a state-specific mask is absent. */
+function stairCellIsOccupied(def, qx, qy, qz) {
+  const state = def.state ?? {};
+  const top = state.half === "top";
+  const inStepHalf = top ? qy < 2 : qy >= 2;
+  if (!inStepHalf) return true;
+  const vectors = [[0, -1], [1, 0], [0, 1], [-1, 0]];
+  const facing = Number.isInteger(def.facing)
+    ? ((def.facing % 4) + 4) % 4
+    : ({ north: 0, east: 1, south: 2, west: 3 }[state.facing] ?? 0);
+  const [fx, fz] = vectors[facing];
+  const rx = -fz, rz = fx;
+  const cx = (qx + 0.5) / 4 - 0.5, cz = (qz + 0.5) / 4 - 0.5;
+  const forward = cx * fx + cz * fz, side = cx * rx + cz * rz;
+  const shape = String(state.shape ?? "straight");
+  if (shape === "outer_left") return forward < 0 && side < 0;
+  if (shape === "outer_right") return forward < 0 && side > 0;
+  if (shape === "inner_left") return forward < 0 || (forward >= 0 && side < 0);
+  if (shape === "inner_right") return forward < 0 || (forward >= 0 && side > 0);
+  return forward < 0;
+}
+
 /** True when the requested side is a complete, sturdy 4x4 face of the block. */
 export function blockHasFullSupportFace(id, face, blocks) {
   const def = blocks?.[id];
@@ -42,30 +79,19 @@ export function blockHasFullSupportFace(id, face, blocks) {
   }
 
   if (mask !== null) {
-    for (let v = 0; v < 4; v++) for (let u = 0; u < 4; u++) {
-      let qx, qy, qz;
-      if (face === "up" || face === "down") {
-        qx = u; qz = v; qy = face === "up" ? 3 : 0;
-      } else if (face === "north" || face === "south") {
-        qx = u; qy = v; qz = face === "north" ? 0 : 3;
-      } else {
-        qz = u; qy = v; qx = face === "east" ? 3 : 0;
-      }
+    return faceHasAllOccupiedCells(face, (qx, qy, qz) => {
       const bit = BigInt(qy * 16 + qz * 4 + qx);
-      if (((mask >> bit) & 1n) === 0n) return false;
-    }
-    return true;
+      return ((mask >> bit) & 1n) === 1n;
+    });
   }
 
   const state = def.state ?? {};
   if (def.shape === "slab") {
     if (state.type === "double") return true;
-    return face === "up" ? state.type === "top"
-      : face === "down" ? state.type === "bottom" : false;
+    return faceHasAllOccupiedCells(face, (_qx, qy) => state.type === "top" ? qy >= 2 : state.type === "bottom" ? qy < 2 : false);
   }
   if (def.shape === "stairs") {
-    return face === "up" ? state.half === "top"
-      : face === "down" ? state.half !== "top" : false;
+    return faceHasAllOccupiedCells(face, (qx, qy, qz) => stairCellIsOccupied(def, qx, qy, qz));
   }
   // A cube without a generated partial-model mask uses the standard full-cube shape.
   return def.shape === undefined || def.shape === "cube";

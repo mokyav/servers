@@ -8,10 +8,12 @@ test("world geometry and entity geometry use separate floating-origin parents", 
   const main = read("../src/client/main.ts");
   assert.match(main, /worldRoot = new THREE\.Group\(\)/);
   assert.match(main, /private entityRoot = new THREE\.Group\(\)/);
-  assert.match(main, /this\.worldRoot\.add\(this\.view\.group, this\.entityRoot\)/);
+  assert.match(main, /this\.scene\.add\(this\.worldRoot, this\.entityRoot\)/);
+  assert.match(main, /this\.worldRoot\.add\(this\.view\.group\)/);
   assert.match(main, /this\.entityRoot\.add\(this\.remotes\.group, this\.drops\.group, this\.mobModels\.group, this\.projectileEntities\.group, this\.effectParticles\.group\)/);
   assert.match(main, /this\.worldRoot\.position\.set\(-nextX, 0, -nextZ\)/);
-  assert.match(main, /this\.entityRoot\.position\.set\(nextX, 0, nextZ\)/);
+  assert.doesNotMatch(main, /this\.entityRoot\.position\.set\(/,
+    "entity root stays in camera-local scene space; only child objects are rebased");
 });
 
 test("all dynamic entity renderers rebase local X/Z while retaining world coordinates for simulation", () => {

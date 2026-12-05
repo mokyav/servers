@@ -34,7 +34,7 @@ import { addExperience, rollMobExperience, getExperienceProgress, experienceThre
 import { NATURAL_MOB_DIMENSIONS, NATURAL_MOB_MAX_PER_DIMENSION, chooseNaturalMobType, daylightAtTime, findNaturalSpawnSpot, findNaturalSpawnGroup, naturalMobSpawnGroupSize, isNaturalMobSpawnDue, shouldDespawnNaturalMob } from "../../shared/natural-spawning.js";
 import { mobDimensionId, mobsForDimension, normalizeSavedMobs, withMobDimension } from "../../shared/mob-dimensions.js";
 import { dropsForDimension, normalizeSavedDrops } from "../../shared/drop-store.js";
-import { blockToken, canBlockStay, canPlaceBlockAt, isFallingBlock, isReplaceableBlock, neighborCells, pairedBlockPosition, requiresBlockSupport } from "../../shared/block-behavior.js";
+import { blockToken, blockHasFullSupportFace, canBlockStay, canPlaceBlockAt, isFallingBlock, isReplaceableBlock, neighborCells, pairedBlockPosition, requiresBlockSupport } from "../../shared/block-behavior.js";
 import { PersistentChunkEdits, normalizeChunkRecord } from "../../shared/chunk-edits.js";
 import { evaluateRedstoneWorld, nextRepeaterDelayBlockId } from "../../shared/redstone-world.js";
 import { createRepeaterDelayController } from "../../shared/repeater-delay.js";
@@ -1204,7 +1204,7 @@ export class Room extends DurableObject<Env> {
         if (gm === "spectator" || !itemId || ((gm === "survival" || gm === "adventure") && (me.counts[itemId] ?? 0) <= 0)) { rejectDoor(); this.sendInventory(ws, me); return; }
         const dx = x + 0.5 - me.p[0], dy = y + 1 - (me.p[1] + 1.6), dz = z + 0.5 - me.p[2];
         const overlaps = (cy: number) => me.p[0] + 0.3 > x && me.p[0] - 0.3 < x + 1 && me.p[1] + 1.8 > cy && me.p[1] < cy + 1 && me.p[2] + 0.3 > z && me.p[2] - 0.3 < z + 1;
-        if (dx * dx + dy * dy + dz * dz > SERVER_REACH * SERVER_REACH || !isReplaceableBlock(this.blockAt(x, y, z, me.dimensionId), BLOCKS) || !isReplaceableBlock(this.blockAt(x, y + 1, z, me.dimensionId), BLOCKS) || !BLOCKS[this.blockAt(x, y - 1, z, me.dimensionId)]?.solid || overlaps(y) || overlaps(y + 1)) { rejectDoor(); return; }
+        if (dx * dx + dy * dy + dz * dz > SERVER_REACH * SERVER_REACH || !isReplaceableBlock(this.blockAt(x, y, z, me.dimensionId), BLOCKS) || !isReplaceableBlock(this.blockAt(x, y + 1, z, me.dimensionId), BLOCKS) || !blockHasFullSupportFace(this.blockAt(x, y - 1, z, me.dimensionId), "up", BLOCKS) || overlaps(y) || overlaps(y + 1)) { rejectDoor(); return; }
         const lower = blockStateVariantId(blockId, { half: "lower" }), upper = blockStateVariantId(blockId, { half: "upper" });
         if (!await this.applyEdit(x, y, z, lower, me.dimensionId)) { rejectDoor(); return; }
         if (!await this.applyEdit(x, y + 1, z, upper, me.dimensionId)) { await this.applyEdit(x, y, z, 0, me.dimensionId); this.broadcastDimension({ t: "set", x, y, z, b: 0, id: me.id }, me.dimensionId); rejectDoor(); return; }
@@ -1232,7 +1232,7 @@ export class Room extends DurableObject<Env> {
         const px = x + 0.5 - me.p[0], py = y + 1 - (me.p[1] + 1.6), pz = z + 0.5 - me.p[2];
         const replaceable = (bx: number, by: number, bz: number) => isReplaceableBlock(this.blockAt(bx, by, bz, me.dimensionId), BLOCKS);
         const overlap = (bx: number, bz: number) => me.p[0] + 0.3 > bx && me.p[0] - 0.3 < bx + 1 && me.p[1] + 1.8 > y && me.p[1] < y + 1 && me.p[2] + 0.3 > bz && me.p[2] - 0.3 < bz + 1;
-        if (px * px + py * py + pz * pz > SERVER_REACH * SERVER_REACH || !head || head === blockId || !replaceable(x, y, z) || !replaceable(hx, y, hz) || !BLOCKS[this.blockAt(x, y - 1, z, me.dimensionId)]?.solid || !BLOCKS[this.blockAt(hx, y - 1, hz, me.dimensionId)]?.solid || overlap(x, z) || overlap(hx, hz)) { rejectBed(); return; }
+        if (px * px + py * py + pz * pz > SERVER_REACH * SERVER_REACH || !head || head === blockId || !replaceable(x, y, z) || !replaceable(hx, y, hz) || !blockHasFullSupportFace(this.blockAt(x, y - 1, z, me.dimensionId), "up", BLOCKS) || !blockHasFullSupportFace(this.blockAt(hx, y - 1, hz, me.dimensionId), "up", BLOCKS) || overlap(x, z) || overlap(hx, hz)) { rejectBed(); return; }
         if (!await this.applyEdit(x, y, z, blockId, me.dimensionId)) { rejectBed(); return; }
         if (!await this.applyEdit(hx, y, hz, head, me.dimensionId)) { await this.applyEdit(x, y, z, 0, me.dimensionId); this.broadcastDimension({ t: "set", x, y, z, b: 0 }, me.dimensionId); rejectBed(); return; }
         if (gm === "survival" || gm === "adventure") { me.counts[itemId] = Math.max(0, me.counts[itemId] - 1); await this.persistInventory(ws, me); this.sendInventory(ws, me); }

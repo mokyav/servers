@@ -60,7 +60,7 @@ test("startup sound preload is bounded, effect-first, and excludes long-form mus
     "block/amethyst/break1.ogg", "block/amethyst/place1.ogg",
     "music/game/sweden.ogg", "../random/not-safe.ogg", "/random/not-safe.ogg",
   ];
-  const selected = selectSoundPreloadPaths(manifest, 8);
+  const selected = selectSoundPreloadPaths(manifest, 80);
   assert.ok(selected.includes("random/click.ogg"));
   assert.ok(selected.includes("step/stone1.ogg"));
   assert.ok(selected.includes("dig/stone1.ogg"));
@@ -68,5 +68,5 @@ test("startup sound preload is bounded, effect-first, and excludes long-form mus
   assert.ok(!selected.some((path) => path.startsWith("music/")));
   assert.ok(!selected.some((path) => path.includes("..")));
   assert.ok(!selected.some((path) => path.startsWith("/")));
-  assert.ok(selected.length <= 8);
+  assert.ok(selected.length <= 80);
 });

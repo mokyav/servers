@@ -1,10 +1,11 @@
 import { DIMENSIONS, normalizeDimensionId } from "./dimensions.js";
+import { MAX_COORD } from "./constants.ts";
 
 // Local saves are untrusted input. Bound their size and discard malformed tuples rather than
 // allowing corrupt coordinates or block IDs to poison chunk indexing.
 export const MAX_SAVED_DIMENSION_EDITS = 250_000;
-const MIN_BLOCK_COORD = -524_288; // chunk coordinate -32768 at 16 blocks/chunk
-const MAX_BLOCK_COORD = 524_287;
+const MIN_BLOCK_COORD = -MAX_COORD;
+const MAX_BLOCK_COORD = MAX_COORD;
 
 export function normalizeDimensionEditList(list, options = {}) {
   const worldHeight = Number.isSafeInteger(options.worldHeight) && options.worldHeight > 1 ? options.worldHeight : 128;

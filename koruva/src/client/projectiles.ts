@@ -8,6 +8,8 @@ type BobberEntry = { root: THREE.Group; x: number; y: number; z: number; state: 
 export class ProjectileEntities {
   readonly group = new THREE.Group();
   private entries = new Map<string, Entry>();
+  private renderOriginX = 0;
+  private renderOriginZ = 0;
   private bobbers = new Map<string, BobberEntry>();
   // Reuse the same vectors while orienting every projectile each frame.
   private readonly direction = new THREE.Vector3();
@@ -19,6 +21,13 @@ export class ProjectileEntities {
   private tipGeometry = new THREE.ConeGeometry(0.035, 0.12, 5);
   private shaftMaterial = new THREE.MeshBasicMaterial({ color: 0x8b6845 });
   private tipMaterial = new THREE.MeshBasicMaterial({ color: 0x777777 });
+  setRenderOrigin(x: number, z: number) {
+    if (x === this.renderOriginX && z === this.renderOriginZ) return;
+    this.renderOriginX = x;
+    this.renderOriginZ = z;
+    for (const entry of this.entries.values()) this.place(entry);
+    for (const bobber of this.bobbers.values()) bobber.root.position.set(bobber.x - x, bobber.y, bobber.z - z);
+  }
   add(info: ProjectileInfo) {
     const old = this.entries.get(info.eid);
     if (old) { old.info = { ...info }; this.place(old); return; }
@@ -36,7 +45,7 @@ export class ProjectileEntities {
   }
   private place(entry: Entry) {
     const p = entry.info;
-    entry.root.position.set(p.x, p.y, p.z);
+    entry.root.position.set(p.x - this.renderOriginX, p.y, p.z - this.renderOriginZ);
     this.direction.set(p.vx, p.vy, p.vz);
     if (this.direction.lengthSq() > 1e-8) {
       this.direction.normalize();
@@ -58,7 +67,7 @@ export class ProjectileEntities {
     const t=performance.now()/1000;
     for(const bobber of this.bobbers.values()) {
       const dip=bobber.state==="bite" ? Math.abs(Math.sin(t*15))*0.11 : Math.sin(t*2.4)*0.025;
-      bobber.root.position.set(bobber.x,bobber.y-dip,bobber.z);
+      bobber.root.position.set(bobber.x-this.renderOriginX,bobber.y-dip,bobber.z-this.renderOriginZ);
       bobber.root.rotation.y=t*0.5;
     }
   }

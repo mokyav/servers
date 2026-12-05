@@ -46,7 +46,16 @@ function makeBlockSpriteGeometry(id: number): THREE.PlaneGeometry {
 export class DropEntities {
   readonly group = new THREE.Group();
   private map = new Map<string, Drop>();
+  private renderOriginX = 0;
+  private renderOriginZ = 0;
   private blockSpriteGeos = new Map<number, THREE.PlaneGeometry>();
+
+  setRenderOrigin(x: number, z: number) {
+    if (x === this.renderOriginX && z === this.renderOriginZ) return;
+    this.renderOriginX = x;
+    this.renderOriginZ = z;
+    for (const d of this.map.values()) d.mesh.position.set(d.x - x, d.y, d.z - z);
+  }
   private mat: THREE.MeshBasicMaterial;
   private xpMat: THREE.MeshBasicMaterial;
   private xpGeo: THREE.SphereGeometry | null = null;
@@ -177,7 +186,7 @@ export class DropEntities {
       eid, itemId, count: normalizedCount, mesh, x: x + 0.5, y: y + SIZE / 2 + 0.05, z: z + 0.5, vy: 0, age: 0,
       phase: Math.random() * Math.PI * 2, landed: false, claimedAt: 0, born: performance.now(),
     };
-    mesh.position.set(d.x, d.y, d.z);
+    mesh.position.set(d.x - this.renderOriginX, d.y, d.z - this.renderOriginZ);
     this.group.add(mesh);
     this.map.set(eid, d);
   }
@@ -193,7 +202,7 @@ export class DropEntities {
       eid, xp, count: 1, mesh, x: x + 0.5, y: y + SIZE / 2 + 0.05, z: z + 0.5, vy: 0, age: 0,
       phase: Math.random() * Math.PI * 2, landed: false, claimedAt: 0, born: performance.now(),
     };
-    mesh.position.set(d.x, d.y, d.z);
+    mesh.position.set(d.x - this.renderOriginX, d.y, d.z - this.renderOriginZ);
     this.group.add(mesh);
     this.map.set(eid, d);
   }
@@ -249,7 +258,7 @@ export class DropEntities {
       }
 
       const bob = d.landed ? Math.sin(d.age * 2 + d.phase) * 0.1 + 0.1 : 0;
-      d.mesh.position.set(d.x, d.y + bob, d.z);
+      d.mesh.position.set(d.x - this.renderOriginX, d.y + bob, d.z - this.renderOriginZ);
       d.mesh.rotation.y = d.age + d.phase;
 
       if (canPickup && d.age >= PICKUP_DELAY && (d.claimedAt === 0 || now - d.claimedAt > 1500)) {

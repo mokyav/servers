@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { DIMENSION_IDS } from "../shared/dimensions.js";
+import { MAX_COORD } from "../shared/constants.ts";
 import { normalizeDimensionEditList, normalizeDimensionEditRecord, normalizeSavedDimensionState } from "../shared/dimension-state.js";
 
 test("dimension edit records contain only known dimensions and sanitize malformed tuples", () => {
@@ -25,5 +26,14 @@ test("legacy solo edits migrate to Overworld and unknown dimension IDs normalize
 });
 
 test("edit list bounds invalid coordinates, heights, and IDs", () => {
-  assert.deepEqual(normalizeDimensionEditList([-524289,1,0,1, 0,64,0,1, 0,2,0,256, 0,2,0,1], { worldHeight:64, maxBlockId:10 }), [0,2,0,1]);
+  assert.deepEqual(
+    normalizeDimensionEditList([
+      -MAX_COORD - 1, 1, 0, 1,
+      MAX_COORD, 1, 0, 1,
+      0, 64, 0, 1,
+      0, 2, 0, 256,
+      0, 2, 0, 1,
+    ], { worldHeight: 64, maxBlockId: 10 }),
+    [MAX_COORD, 1, 0, 1, 0, 2, 0, 1],
+  );
 });

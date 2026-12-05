@@ -226,6 +226,18 @@ export function disposeMobResources(root: THREE.Object3D, sharedMaterials: Reado
 export class MobModels {
  readonly group=new THREE.Group();
  private entries=new Map<string,MobEntry>();
+ private renderOriginX=0;
+ private renderOriginZ=0;
+ setRenderOrigin(x:number,z:number){
+  if(x===this.renderOriginX&&z===this.renderOriginZ)return;
+  const dx=x-this.renderOriginX,dz=z-this.renderOriginZ;
+  this.renderOriginX=x;this.renderOriginZ=z;
+  for(const e of this.entries.values()){
+   e.root.position.x-=dx;
+   e.root.position.z-=dz;
+   e.lastFramePosition=[e.root.position.x,e.root.position.y,e.root.position.z];
+  }
+ }
  private readonly beamOrigin=new THREE.Vector3(0,.12,0);
  private readonly beamDirection=new THREE.Vector3();
  private readonly beamAxis=new THREE.Vector3(0,1,0);
@@ -509,7 +521,7 @@ export class MobModels {
    else if(info.type==="warden")root.userData.yOffset=0;
    else if(info.type==="ghast")root.userData.yOffset=-(4.4/16)*scale;
   }
-  root.position.x=info.x;root.position.z=info.z;root.position.y=info.y+(Number(root.userData.yOffset)||0);
+  root.position.x=info.x-this.renderOriginX;root.position.z=info.z-this.renderOriginZ;root.position.y=info.y+(Number(root.userData.yOffset)||0);
   const hurtMaterials=this.makeHurtMaterialsLocal(root);
   const hurtAge=typeof info.lastHurtAt==="number"?Date.now()-info.lastHurtAt:Infinity;
   const initialHurtRemaining=hurtAge>=0&&hurtAge<MOB_HURT_FLASH_DURATION_MS?MOB_HURT_FLASH_DURATION_MS-hurtAge:0;
@@ -543,7 +555,7 @@ export class MobModels {
    for(const entry of e.hurtMaterials)applyMobHurtTint(entry.material,entry.baseColor,hurt);
    const frameSeconds=Math.max(.001,Math.min(.1,(now-e.lastUpdateAt)/1000));e.lastUpdateAt=now;
    const pose=interpolateMobPose(e.previousPose,e.currentPose,now-MOB_INTERPOLATION_DELAY_MS);
-   e.root.position.set(pose.x,pose.y+(Number(e.root.userData.yOffset)||0),pose.z);
+   e.root.position.set(pose.x-this.renderOriginX,pose.y+(Number(e.root.userData.yOffset)||0),pose.z-this.renderOriginZ);
    e.root.rotation.y=pose.yaw;
    const movedX=e.root.position.x-e.lastFramePosition[0],movedZ=e.root.position.z-e.lastFramePosition[2];
    const movedDistance=Math.hypot(movedX,movedZ);e.lastFramePosition=[e.root.position.x,e.root.position.y,e.root.position.z];

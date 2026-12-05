@@ -1,8 +1,49 @@
 import { MINECRAFT_BIOME_IDS } from "../../shared/minecraft-worldgen-catalog.js";
 import { minecraftBlockVariantId } from "../../shared/minecraft-block-runtime.js";
+import { createMinecraft263CaveNoises } from "../../shared/minecraft-26.3-cave-density.js";
+import { createMinecraft263Aquifer } from "../../shared/minecraft-26.3-aquifer.js";
 import { END_CENTER_SURFACE_Y, END_CONTINENT_RADIUS, END_OUTER_ISLAND_MIN_DISTANCE } from "../../shared/dimensions.js";
 
-const LEGACY_WORLDGEN_VERSION = 1, WORLDGEN_VERSION = 6;
+const LEGACY_WORLDGEN_VERSION = 1, WORLDGEN_VERSION = 8;
+
+/**
+ * Worldgen settings copied from client(3).zip:
+ * client/data/minecraft/worldgen/carver/{cave,cave_extra_underground,canyon}.json
+ * (Minecraft Java 26.3, data version 5023).
+ * Values are kept explicit so changes can be compared with the shipped JSON.
+ */
+export const MINECRAFT_263_CARVER_SETTINGS = Object.freeze({
+  cave: Object.freeze({
+    probability: 0.15, count: Object.freeze({ min: 0, max: 14, distribution: "very_biased_to_bottom" }),
+    // UniformHeight(above_bottom(8), absolute(180)) in the 26.3 data pack.
+    y: Object.freeze({ min: Object.freeze({ anchor: "above_bottom", value: 8 }), max: Object.freeze({ anchor: "absolute", value: 180 }) }), floorLevel: Object.freeze({ min: -1.0, max: -0.4 }),
+    horizontalRadius: Object.freeze({ min: 0.7, max: 1.4 }), verticalRadius: Object.freeze({ min: 0.8, max: 1.3 }),
+    roomVerticalRadius: Object.freeze({ min: 0.1, max: 0.9 }), thickness: Object.freeze({ min: 0.0, max: 3.0, plateau: 1.0 }),
+    weirdThicknessBias: true,
+  }),
+  caveExtraUnderground: Object.freeze({
+    probability: 0.07, count: Object.freeze({ min: 0, max: 14, distribution: "very_biased_to_bottom" }),
+    // UniformHeight(above_bottom(8), absolute(47)) in the 26.3 data pack.
+    y: Object.freeze({ min: Object.freeze({ anchor: "above_bottom", value: 8 }), max: Object.freeze({ anchor: "absolute", value: 47 }) }), floorLevel: Object.freeze({ min: -1.0, max: -0.4 }),
+    horizontalRadius: Object.freeze({ min: 0.7, max: 1.4 }), verticalRadius: Object.freeze({ min: 0.8, max: 1.3 }),
+    roomVerticalRadius: Object.freeze({ min: 0.1, max: 0.9 }), thickness: Object.freeze({ min: 0.0, max: 3.0, plateau: 1.0 }),
+    weirdThicknessBias: true,
+  }),
+  canyon: Object.freeze({
+    // UniformHeight(absolute(10), absolute(67)) in the 26.3 data pack.
+    probability: 0.01, y: Object.freeze({ min: Object.freeze({ anchor: "absolute", value: 10 }), max: Object.freeze({ anchor: "absolute", value: 67 }) }),
+    verticalRotation: Object.freeze({ min: -0.125, max: 0.125 }),
+    distanceFactor: Object.freeze({ min: 0.75, max: 1.0 }),
+    horizontalRadiusFactor: Object.freeze({ min: 0.75, max: 1.0 }),
+    thickness: Object.freeze({ min: 0.0, max: 6.0, plateau: 2.0 }),
+    widthSmoothness: 3, verticalRadiusDefaultFactor: 1.0,
+    verticalRadiusCenterFactor: 0.0, yScale: 3.0,
+  }),
+  sourceCarverOrder: Object.freeze(["minecraft:cave", "minecraft:cave_extra_underground", "minecraft:canyon"]),
+  sourceChunkRadius: 8,
+  sourceBottomY: -64,
+  sourceVerticalScale: 3,
+});
 
 /** Twelve End Portal Frames arranged around a 3×3 opening, all facing inward. */
 export function strongholdPortalFramePlacements(cx, cz, y, frameForFacing) {
@@ -93,7 +134,99 @@ function noise3(s, x, y, z) {
   return lerp(lerp(lerp(a, b, fx), lerp(c, d, fx), fy), lerp(lerp(e, f, fx), lerp(g, h, fx), fy), fz);
 }
 export { LEGACY_WORLDGEN_VERSION, WORLDGEN_VERSION };
-export function normalizeWorldgenVersion(v) { return v === 1 ? 1 : v === 2 ? 2 : v === 3 ? 3 : v === 4 ? 4 : v === 5 ? 5 : 6; }
+export function normalizeWorldgenVersion(v) { return v === 1 ? 1 : v === 2 ? 2 : v === 3 ? 3 : v === 4 ? 4 : v === 5 ? 5 : v === 6 ? 6 : v === 7 ? 7 : 8; }
+
+
+// Minecraft 26.3 WorldgenRandom#setLargeFeatureSeed + LegacyRandomSource.
+// This is the 48-bit Java LCG used by the shipped carver classes.
+const JAVA_RANDOM_MULTIPLIER = 25214903917n;
+const JAVA_RANDOM_ADDEND = 11n;
+const JAVA_RANDOM_MASK = (1n << 48n) - 1n;
+function createLegacyRandom(seed) {
+  let state = (BigInt.asIntN(64, typeof seed === "bigint" ? seed : BigInt(Math.trunc(seed))) ^ JAVA_RANDOM_MULTIPLIER) & JAVA_RANDOM_MASK;
+  const nextBits = (bits) => {
+    state = (state * JAVA_RANDOM_MULTIPLIER + JAVA_RANDOM_ADDEND) & JAVA_RANDOM_MASK;
+    return Number(state >> BigInt(48 - bits));
+  };
+  const nextInt = (bound) => {
+    if (!Number.isInteger(bound) || bound <= 0) throw new RangeError("Java Random.nextInt bound must be positive");
+    if ((bound & -bound) === bound) return Math.floor((bound * nextBits(31)) / 2147483648);
+    let bits, value;
+    do {
+      bits = nextBits(31);
+      value = bits % bound;
+    } while (bits - value + (bound - 1) >= 2147483648);
+    return value;
+  };
+  const nextLong = () => {
+    const high = BigInt.asIntN(32, BigInt(nextBits(32)));
+    const low = BigInt.asIntN(32, BigInt(nextBits(32)));
+    return BigInt.asIntN(64, (high << 32n) + low);
+  };
+  const nextFloat = () => Math.fround(nextBits(24) / 16777216);
+  return { nextInt, nextLong, nextFloat };
+}
+
+function createLargeFeatureRandom(worldSeed, chunkX, chunkZ) {
+  const seed = BigInt.asIntN(64, typeof worldSeed === "bigint" ? worldSeed : BigInt(Math.trunc(worldSeed)));
+  const source = createLegacyRandom(seed);
+  const xMultiplier = source.nextLong();
+  const zMultiplier = source.nextLong();
+  const mixed = BigInt.asIntN(64, (BigInt(chunkX) * xMultiplier) ^ (BigInt(chunkZ) * zMultiplier) ^ seed);
+  return createLegacyRandom(mixed);
+}
+
+const f32 = Math.fround;
+const TWO_PI_F = f32(6.2831855);
+const PI_F = f32(3.1415927);
+const HALF_PI_F = f32(1.5707964);
+
+// Mth.SIN from Minecraft 26.3 (Mth.<clinit> and Mth.sin/cos bytecode):
+// SIN[i] = (float)Math.sin(i / 10430.378350470453D).
+const MINECRAFT_263_SIN_TABLE = new Float32Array(65536);
+for (let i = 0; i < MINECRAFT_263_SIN_TABLE.length; i++) {
+  MINECRAFT_263_SIN_TABLE[i] = f32(Math.sin(i / 10430.378350470453));
+}
+function sinF(value) {
+  return MINECRAFT_263_SIN_TABLE[Math.trunc(value * 10430.378350470453) & 65535];
+}
+function cosF(value) {
+  return MINECRAFT_263_SIN_TABLE[Math.trunc(value * 10430.378350470453 + 16384) & 65535];
+}
+function uniformFloat(random, min, max) {
+  const span = f32(f32(max) - f32(min));
+  return f32(f32(min) + f32(random.nextFloat() * span));
+}
+function uniformIntInclusive(random, min, max) {
+  return min + random.nextInt(max - min + 1);
+}
+function trapezoidFloat(random, min, max, plateau) {
+  const difference = f32(f32(max) - f32(min));
+  const lowerSpan = f32(f32(difference - f32(plateau)) / 2);
+  const upperSpan = f32(difference - lowerSpan);
+  return f32(f32(f32(min) + f32(random.nextFloat() * upperSpan)) + f32(random.nextFloat() * lowerSpan));
+}
+function veryBiasedToBottomInt(random, min, max) {
+  return min + random.nextInt(random.nextInt(random.nextInt(max - min + 1) + 1) + 1);
+}
+function sampleCarverY(random, ySettings) {
+  const resolve = anchor => anchor.anchor === "above_bottom"
+    ? MINECRAFT_263_CARVER_SETTINGS.sourceBottomY + anchor.value
+    : anchor.value;
+  const minY = resolve(ySettings.min);
+  const maxY = resolve(ySettings.max);
+  // UniformHeight samples an inclusive integer source-world Y, then Koruva
+  // compresses the 384-block 26.3 overworld to its 128-block vertical range.
+  const sourceY = minY + random.nextInt(maxY - minY + 1);
+  return Math.floor((sourceY - MINECRAFT_263_CARVER_SETTINGS.sourceBottomY) / MINECRAFT_263_CARVER_SETTINGS.sourceVerticalScale);
+}
+function canCarverReach(targetCx, targetCz, x, z, step, steps, radius, chunkSize) {
+  const dx = (targetCx * chunkSize + chunkSize / 2) - x;
+  const dz = (targetCz * chunkSize + chunkSize / 2) - z;
+  const remaining = steps - step;
+  const reach = radius + 2 + 16;
+  return dx * dx + dz * dz - remaining * remaining <= reach * reach;
+}
 
 const choose = (list, roll) => list[Math.min(list.length - 1, Math.floor(roll * list.length))];
 const OW_VARIANTS = Object.freeze({
@@ -109,6 +242,46 @@ export function createWorldgen({ blocks: B, blockIds = {}, chunkSize: S, chunkVo
   const idx = (x, y, z) => (y * S + z) * S + x;
   const block = (name, fallback) => Number.isInteger(blockIds[`minecraft:${name}`]) ? blockIds[`minecraft:${name}`] : fallback;
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  let aquiferSeed = null, aquiferRuntime = null;
+  function aquiferFor(seed) {
+    if (aquiferSeed !== seed || !aquiferRuntime) {
+      aquiferRuntime = createMinecraft263Aquifer({ seed, seaLevel: SEA, heightAt });
+      aquiferSeed = seed;
+    }
+    return aquiferRuntime;
+  }
+  const aquiferBlockId = substance => substance === "water"
+    ? block("water", B.WATER)
+    : substance === "lava" ? block("lava", B.LAVA) : B.AIR;
+  // One bounded noise set per active world seed. New cave noise is expensive to
+  // initialise, but deterministic and independent of chunk request order.
+  let caveNoiseSeed = null;
+  let caveNoiseSet = null;
+  let caveClimateCacheSeed = null;
+  let caveClimateCache = new Map();
+  function caveNoisesFor(seed) {
+    if (caveNoiseSeed !== seed || !caveNoiseSet) {
+      caveNoiseSet = createMinecraft263CaveNoises(seed);
+      caveNoiseSeed = seed;
+      caveClimateCacheSeed = seed;
+      caveClimateCache.clear();
+    }
+    return caveNoiseSet;
+  }
+  function caveClimateFor(seed, x, z) {
+    const noises = caveNoisesFor(seed);
+    if (caveClimateCacheSeed !== seed) {
+      caveClimateCacheSeed = seed;
+      caveClimateCache.clear();
+    }
+    const key = `${x},${z}`;
+    const cached = caveClimateCache.get(key);
+    if (cached) return cached;
+    const value = noises.sampleClimate(x, z);
+    if (caveClimateCache.size >= 8192) caveClimateCache.clear();
+    caveClimateCache.set(key, value);
+    return value;
+  }
 
   function heightAt(seed, x, z) {
     const cont = Math.min(1, Math.max(0, (fbm(seed, x / 160, z / 160, 3) - .5) * 1.9 + .5));
@@ -238,6 +411,48 @@ export function createWorldgen({ blocks: B, blockIds = {}, chunkSize: S, chunkVo
     return "cave";
   }
 
+  // Parameter ranges copied from OverworldBiomeBuilder.addUndergroundBiomes()
+  // in the supplied Minecraft 26.3 client. The source climate sampler uses
+  // temperature, vegetation(humidity), continentalness, erosion, depth and
+  // weirdness(ridges); Koruva keeps its own terrain/shift fields.
+  const CAVE_BIOME_PARAMETER_POINTS_263 = Object.freeze([
+    { name: "dripstone_caves", ranges: [[-1,1],[0.8,1],[-1,1],[-1,1],[0.2,0.9],[-1,1],[0,0]] },
+    { name: "lush_caves", ranges: [[-1,1],[0.7,1],[-1,1],[-1,1],[0.2,0.9],[-1,1],[0,0]] },
+    { name: "sulfur_caves", ranges: [[-1,1],[-1,1],[-0.19,0.55],[0.45,1],[0.2,0.9],[-1.1,-0.85],[0,0]] },
+    { name: "deep_dark", ranges: [[-1,1],[-1,1],[-1,1],[-1,-0.375],[1.1,1.1],[-1,1],[0,0]] },
+  ]);
+  const climateRangeDistance = (value, range) => value < range[0] ? range[0] - value : value > range[1] ? value - range[1] : 0;
+  function caveBiomeAtV8(seed, x, y, z) {
+    const climate = caveClimateFor(seed, x, z);
+    // Overworld depth gradient: source min_y=-64 / height=384, compressed
+    // vertically to Koruva's 128-block range. Blend offset is zero in new worlds.
+    const sourceY = -64 + y * 3;
+    const depth = 1.5 - (sourceY + 64) / 128;
+    const values = [
+      climate.temperature, climate.humidity, climate.continentalness,
+      climate.erosion, depth, climate.weirdness, 0,
+    ];
+    // Surface biome parameter points use depth=0. The cave points only win
+    // when their climate distance is closer than that surface-depth baseline.
+    let bestName = "cave", bestDistance = depth * depth;
+    for (const point of CAVE_BIOME_PARAMETER_POINTS_263) {
+      let distance = 0;
+      for (let axis = 0; axis < values.length; axis++) {
+        const delta = climateRangeDistance(values[axis], point.ranges[axis]);
+        distance += delta * delta;
+      }
+      if (distance < bestDistance) {
+        bestDistance = distance;
+        bestName = point.name;
+      }
+    }
+    return bestName;
+  }
+  const caveBiomeKind = name => name === "lush_caves" ? 1
+    : name === "dripstone_caves" ? 2
+      : name === "deep_dark" ? 3
+        : name === "sulfur_caves" ? 4 : 5;
+
   function caveV4(seed, x, y, z, surfaceY = heightAt(seed, x, z)) {
     if (y < 3 || y > surfaceY - 4 || y >= H - 3) return false;
     const warp = (noise3(seed + 7003, x / 38, y / 24, z / 38) - 0.5) * 9;
@@ -283,6 +498,317 @@ export function createWorldgen({ blocks: B, blockIds = {}, chunkSize: S, chunkVo
     const cheese = cheeseWide > 0.790 && cheeseFine > 0.455;
     const cavern = cavernWide > 0.822 && cavernFine > 0.412;
     return spaghetti || noodle || cheese || cavern;
+  }
+
+  /** Exact CaveWorldCarver/WorldCarver shape traversal, adapted to Koruva's 16×16×128 chunk buffer. */
+  function carveCarverEllipsoid(data, caveKinds, rockIds, seed, targetCx, targetCz, ox, oz,
+    centerX, centerY, centerZ, horizontalRadius, verticalRadius, skipChecker,
+    caveBiomeFn = caveBiomeAtV4, fluidFor = null) {
+    if (!(horizontalRadius > 0) || !(verticalRadius > 0)) return;
+    const targetMiddleX = targetCx * S + Math.floor(S / 2);
+    const targetMiddleZ = targetCz * S + Math.floor(S / 2);
+    const padding = 16 + 2 * horizontalRadius;
+    if (Math.abs(centerX - targetMiddleX) > padding || Math.abs(centerZ - targetMiddleZ) > padding) return;
+
+    const minLocalX = Math.max(Math.floor(centerX - horizontalRadius) - ox - 1, 0);
+    const maxLocalX = Math.min(Math.floor(centerX + horizontalRadius) - ox, S - 1);
+    const minLocalZ = Math.max(Math.floor(centerZ - horizontalRadius) - oz - 1, 0);
+    const maxLocalZ = Math.min(Math.floor(centerZ + horizontalRadius) - oz, S - 1);
+    // NoiseBasedChunkGenerator#createCarvingMask keeps the top seven
+    // blocks and the bottom block outside the carver mask.
+    const minY = Math.max(Math.floor(centerY - verticalRadius) - 1, 1);
+    const maxY = Math.min(Math.floor(centerY + verticalRadius) + 1, H - 8);
+
+    for (let lx = minLocalX; lx <= maxLocalX; lx++) {
+      const worldX = ox + lx;
+      const normalizedX = (worldX + 0.5 - centerX) / horizontalRadius;
+      for (let lz = minLocalZ; lz <= maxLocalZ; lz++) {
+        const worldZ = oz + lz;
+        const normalizedZ = (worldZ + 0.5 - centerZ) / horizontalRadius;
+        if (normalizedX * normalizedX + normalizedZ * normalizedZ >= 1) continue;
+        for (let y = maxY; y > minY; y--) {
+          const normalizedY = (y - 0.5 - centerY) / verticalRadius;
+          if (skipChecker(normalizedX, normalizedY, normalizedZ, y)) continue;
+          const index = idx(lx, y, lz);
+          if (!rockIds.has(data[index])) continue;
+          const substance = fluidFor ? fluidFor(worldX, y, worldZ) : caveFluidV4(seed, worldX, y, worldZ, block("water", B.WATER), block("lava", B.LAVA));
+          if (substance === null) continue;
+          caveKinds[index] = caveBiomeKind(caveBiomeFn(seed, worldX, y, worldZ));
+          data[index] = typeof substance === "string" ? aquiferBlockId(substance) : substance;
+        }
+      }
+    }
+  }
+
+  function createCaveTunnelV7(data, caveKinds, rockIds, worldSeed, tunnelSeed, targetCx, targetCz, ox, oz,
+    x, y, z, horizontalMultiplier, verticalMultiplier, thickness, yaw, pitch,
+    startStep, steps, startVerticalMultiplier, skipChecker, caveBiomeFn = caveBiomeAtV4, fluidFor = null) {
+    const random = createLegacyRandom(tunnelSeed);
+    const maxStep = random.nextInt(Math.floor(steps / 2)) + Math.floor(steps / 4);
+    const carveWide = random.nextInt(6) === 0;
+    let yawDelta = 0, pitchDelta = 0;
+
+    for (let step = startStep; step < steps; step++) {
+      const progress = f32(f32(f32(PI_F * step) / steps));
+      const sinus = sinF(progress);
+      const horizontalRadius = 1.5 + f32(sinus * thickness);
+      const verticalRadius = horizontalRadius * startVerticalMultiplier * verticalMultiplier;
+      const cosPitch = cosF(pitch);
+
+      x += f32(cosF(yaw) * cosPitch);
+      y += sinF(pitch);
+      z += f32(sinF(yaw) * cosPitch);
+
+      pitch = f32(pitch * (carveWide ? 0.92 : 0.7));
+      pitch = f32(pitch + f32(pitchDelta * 0.1));
+      yaw = f32(yaw + f32(yawDelta * 0.1));
+      yawDelta = f32(yawDelta * 0.9);
+      pitchDelta = f32(pitchDelta * 0.75);
+      yawDelta = f32(yawDelta + f32(f32(f32(random.nextFloat() - random.nextFloat()) * random.nextFloat()) * 2));
+      pitchDelta = f32(pitchDelta + f32(f32(f32(random.nextFloat() - random.nextFloat()) * random.nextFloat()) * 4));
+
+      if (step === maxStep && thickness > 1) {
+        const firstSeed = random.nextLong();
+        const firstThickness = f32(f32(random.nextFloat() * 0.5) + 0.5);
+        createCaveTunnelV7(data, caveKinds, rockIds, worldSeed, firstSeed, targetCx, targetCz, ox, oz,
+          x, y, z, horizontalMultiplier, verticalMultiplier, firstThickness,
+          f32(yaw - HALF_PI_F), f32(pitch / 3), step, steps, 1.0, skipChecker, caveBiomeFn, fluidFor);
+
+        const secondSeed = random.nextLong();
+        const secondThickness = f32(f32(random.nextFloat() * 0.5) + 0.5);
+        createCaveTunnelV7(data, caveKinds, rockIds, worldSeed, secondSeed, targetCx, targetCz, ox, oz,
+          x, y, z, horizontalMultiplier, verticalMultiplier, secondThickness,
+          f32(yaw + HALF_PI_F), f32(pitch / 3), step, steps, 1.0, skipChecker, caveBiomeFn, fluidFor);
+        return;
+      }
+
+      if (random.nextInt(4) === 0) continue;
+      if (!canCarverReach(targetCx, targetCz, x, z, step, steps, thickness, S)) return;
+      carveCarverEllipsoid(data, caveKinds, rockIds, worldSeed, targetCx, targetCz, ox, oz,
+        x, y, z, horizontalRadius * horizontalMultiplier, verticalRadius, skipChecker, caveBiomeFn, fluidFor);
+    }
+  }
+
+  function carveCaveCarverV7(data, caveKinds, rockIds, seed, targetCx, targetCz, sourceCx, sourceCz,
+    ox, oz, random, config, caveBiomeFn = caveBiomeAtV4, fluidFor = null) {
+    const maxDistance = (4 * 2 - 1) * 16; // WorldCarver#getRange() == 4 in client 26.3.
+    const count = veryBiasedToBottomInt(random, config.count.min, config.count.max);
+    for (let attempt = 0; attempt < count; attempt++) {
+      const x = sourceCx * S + random.nextInt(16);
+      const y = sampleCarverY(random, config.y);
+      const z = sourceCz * S + random.nextInt(16);
+      const horizontalMultiplier = uniformFloat(random, config.horizontalRadius.min, config.horizontalRadius.max);
+      const verticalMultiplier = uniformFloat(random, config.verticalRadius.min, config.verticalRadius.max);
+      const startVerticalMultiplier = 1.0;
+      const floorLevel = uniformFloat(random, config.floorLevel.min, config.floorLevel.max);
+      const skipChecker = (nx, ny, nz) => ny <= floorLevel || nx * nx + ny * ny + nz * nz >= 1;
+
+      let branchCount = 1;
+      if (random.nextInt(4) === 0) {
+        const roomVerticalMultiplier = uniformFloat(random, config.roomVerticalRadius.min, config.roomVerticalRadius.max);
+        const roomRadius = f32(1 + f32(random.nextFloat() * 6));
+        const roomHorizontalRadius = 1.5 + sinF(f32(1.5707963705062866)) * roomRadius;
+        carveCarverEllipsoid(data, caveKinds, rockIds, seed, targetCx, targetCz, ox, oz,
+          x, y + 1, z, roomHorizontalRadius, roomHorizontalRadius * roomVerticalMultiplier, skipChecker, caveBiomeFn, fluidFor);
+        branchCount += 1 + random.nextInt(4);
+      }
+
+      for (let branch = 0; branch < branchCount; branch++) {
+        const yaw = f32(random.nextFloat() * TWO_PI_F);
+        const pitch = f32(f32(random.nextFloat() - 0.5) / 4);
+        let thickness = trapezoidFloat(random, config.thickness.min, config.thickness.max, config.thickness.plateau);
+        if (config.weirdThicknessBias && random.nextInt(10) === 0) {
+          thickness = f32(thickness * f32(1 + f32(f32(random.nextFloat() * random.nextFloat()) * 3)));
+        }
+        const steps = maxDistance - random.nextInt(Math.floor(maxDistance / 4));
+        const tunnelSeed = random.nextLong();
+        createCaveTunnelV7(data, caveKinds, rockIds, seed, tunnelSeed, targetCx, targetCz, ox, oz,
+          x, y, z, horizontalMultiplier, verticalMultiplier, thickness,
+          yaw, pitch, 0, steps, startVerticalMultiplier, skipChecker, caveBiomeFn, fluidFor);
+      }
+    }
+  }
+
+  function carveCanyonV7(data, caveKinds, rockIds, seed, targetCx, targetCz, sourceCx, sourceCz, ox, oz, random, caveBiomeFn = caveBiomeAtV4, fluidFor = null) {
+    const maxDistance = (4 * 2 - 1) * 16;
+    const x = sourceCx * S + random.nextInt(16);
+    const y = sampleCarverY(random, MINECRAFT_263_CARVER_SETTINGS.canyon.y);
+    const z = sourceCz * S + random.nextInt(16);
+    const yaw = f32(random.nextFloat() * TWO_PI_F);
+    const pitch = uniformFloat(random, -0.125, 0.125);
+    const yScale = 3.0;
+    const thickness = trapezoidFloat(random, 0.0, 6.0, 2.0);
+    const steps = Math.trunc(maxDistance * uniformFloat(random, 0.75, 1.0));
+    const tunnelSeed = random.nextLong();
+    createCanyonTunnelV7(data, caveKinds, rockIds, seed, tunnelSeed, targetCx, targetCz, ox, oz,
+      x, y, z, thickness, yaw, pitch, 0, steps, yScale, caveBiomeFn, fluidFor);
+  }
+
+  function createCanyonTunnelV7(data, caveKinds, rockIds, worldSeed, tunnelSeed, targetCx, targetCz, ox, oz,
+    x, y, z, thickness, yaw, pitch, startStep, steps, yScale, caveBiomeFn = caveBiomeAtV4, fluidFor = null) {
+    const random = createLegacyRandom(tunnelSeed);
+    const widthFactors = new Float32Array(H);
+    let width = 1.0;
+    for (let level = 0; level < H; level++) {
+      if (level === 0 || random.nextInt(3) === 0) {
+        width = f32(1 + f32(random.nextFloat() * random.nextFloat()));
+      }
+      widthFactors[level] = f32(width * width);
+    }
+
+    let yawDelta = 0, pitchDelta = 0;
+    for (let step = startStep; step < steps; step++) {
+      const progress = f32(f32(f32(PI_F * step) / steps));
+      const rawRadius = 1.5 + f32(sinF(progress) * thickness);
+      const verticalBase = rawRadius * yScale;
+      const horizontalRadius = rawRadius * uniformFloat(random, 0.75, 1.0);
+      const verticalCurve = f32(1 - f32(Math.abs(f32(0.5 - f32(step / steps))) * 2));
+      const verticalDefault = f32(1 + f32(0 * verticalCurve));
+      const verticalRadius = verticalBase * verticalDefault * uniformFloat(random, 0.75, 1.0);
+      const cosPitch = cosF(pitch);
+
+      x += f32(cosF(yaw) * cosPitch);
+      y += sinF(pitch);
+      z += f32(sinF(yaw) * cosPitch);
+
+      pitch = f32(pitch * 0.7);
+      pitch = f32(pitch + f32(pitchDelta * 0.05));
+      yaw = f32(yaw + f32(yawDelta * 0.05));
+      yawDelta = f32(yawDelta * 0.8);
+      pitchDelta = f32(pitchDelta * 0.5);
+      yawDelta = f32(yawDelta + f32(f32(f32(random.nextFloat() - random.nextFloat()) * random.nextFloat()) * 2));
+      pitchDelta = f32(pitchDelta + f32(f32(f32(random.nextFloat() - random.nextFloat()) * random.nextFloat()) * 4));
+
+      if (random.nextInt(4) === 0) continue;
+      if (!canCarverReach(targetCx, targetCz, x, z, step, steps, thickness, S)) return;
+      const skipChecker = (nx, ny, nz, blockY) => {
+        const level = blockY - 1;
+        const widthFactor = widthFactors[level] ?? 1;
+        return nx * nx + nz * nz * widthFactor + ny * ny / 6 >= 1;
+      };
+      carveCarverEllipsoid(data, caveKinds, rockIds, worldSeed, targetCx, targetCz, ox, oz,
+        x, y, z, horizontalRadius, verticalRadius, skipChecker, caveBiomeFn, fluidFor);
+    }
+  }
+
+  function carveMinecraft263CavesV7(data, caveKinds, rockIds, seed, targetCx, targetCz, ox, oz, caveBiomeFn = caveBiomeAtV4, fluidFor = null) {
+    // NoiseBasedChunkGenerator#generateCarvers scans source chunks in [-8, +8],
+    // then seeds each ordered biome carver with worldSeed + carverIndex.
+    const range = MINECRAFT_263_CARVER_SETTINGS.sourceChunkRadius;
+    for (let sourceCx = targetCx - range; sourceCx <= targetCx + range; sourceCx++) {
+      for (let sourceCz = targetCz - range; sourceCz <= targetCz + range; sourceCz++) {
+        const caveRandom = createLargeFeatureRandom(seed + 0, sourceCx, sourceCz);
+        if (caveRandom.nextFloat() <= MINECRAFT_263_CARVER_SETTINGS.cave.probability) {
+          carveCaveCarverV7(data, caveKinds, rockIds, seed, targetCx, targetCz, sourceCx, sourceCz,
+            ox, oz, caveRandom, MINECRAFT_263_CARVER_SETTINGS.cave, caveBiomeFn, fluidFor);
+        }
+
+        const extraRandom = createLargeFeatureRandom(seed + 1, sourceCx, sourceCz);
+        if (extraRandom.nextFloat() <= MINECRAFT_263_CARVER_SETTINGS.caveExtraUnderground.probability) {
+          carveCaveCarverV7(data, caveKinds, rockIds, seed, targetCx, targetCz, sourceCx, sourceCz,
+            ox, oz, extraRandom, MINECRAFT_263_CARVER_SETTINGS.caveExtraUnderground, caveBiomeFn, fluidFor);
+        }
+
+        const canyonRandom = createLargeFeatureRandom(seed + 2, sourceCx, sourceCz);
+        if (canyonRandom.nextFloat() <= MINECRAFT_263_CARVER_SETTINGS.canyon.probability) {
+          carveCanyonV7(data, caveKinds, rockIds, seed, targetCx, targetCz, sourceCx, sourceCz, ox, oz, canyonRandom, caveBiomeFn, fluidFor);
+        }
+      }
+    }
+  }
+
+  /**
+   * Minecraft 26.3 overworld/final_density cave subgraph.
+   *
+   * The 26.3 NoiseSettings are 384 blocks tall with 8-block density cells.
+   * Koruva keeps its 128-block world, so source Y is mapped by y26.3=3*y-64.
+   * X/Z and horizontal cell size remain vanilla scale. Its existing terrain
+   * height field is adapted to a signed-distance sloped_cheese input; all cave
+   * noises, density-function ordering, thresholds and interpolation cells
+   * below come from the supplied 26.3 data/bytecode.
+   */
+  function carveMinecraft263DensityCavesV8(data, caveKinds, rockIds, seed, cx, cz, ox, oz, surfaceHeights, aquifer) {
+    const noises = caveNoisesFor(seed);
+    const gridX = S / 4 + 1, gridZ = S / 4 + 1;
+    const gridY = 384 / 8 + 1;
+    const gridSize = gridX * gridZ * gridY;
+    const main = new Float32Array(gridSize);
+    const noodle = new Float32Array(gridSize);
+    const noodleThickness = new Float32Array(gridSize);
+    const noodleRidgeA = new Float32Array(gridSize);
+    const noodleRidgeB = new Float32Array(gridSize);
+    const nodeIndex = (gx, gy, gz) => (gy * gridZ + gz) * gridX + gx;
+
+    for (let gy = 0; gy < gridY; gy++) {
+      const sourceY = -64 + gy * 8;
+      for (let gz = 0; gz < gridZ; gz++) {
+        const worldZ = oz + gz * 4;
+        for (let gx = 0; gx < gridX; gx++) {
+          const worldX = ox + gx * 4;
+          const surfaceY = heightAt(seed, worldX, worldZ);
+          // Density proxy adapter only: preserve Koruva's existing terrain,
+          // while using the source cave graph to shape its underground volume.
+          const slopedCheese = ((surfaceY * 3 - 64) - sourceY) * 0.025;
+          const sampled = noises.sampleNode(worldX, sourceY, worldZ, slopedCheese);
+          const i = nodeIndex(gx, gy, gz);
+          main[i] = sampled.mainDensity;
+          noodle[i] = sampled.noodle.noodle;
+          noodleThickness[i] = sampled.noodle.thickness;
+          noodleRidgeA[i] = sampled.noodle.ridgeA;
+          noodleRidgeB[i] = sampled.noodle.ridgeB;
+        }
+      }
+    }
+
+    const lerp = (delta, start, end) => Math.fround(start + Math.fround(delta * Math.fround(end - start)));
+    const interpolate = (values, gx, gy, gz, tx, ty, tz) => {
+      const i000 = values[nodeIndex(gx, gy, gz)];
+      const i100 = values[nodeIndex(gx + 1, gy, gz)];
+      const i010 = values[nodeIndex(gx, gy + 1, gz)];
+      const i110 = values[nodeIndex(gx + 1, gy + 1, gz)];
+      const i001 = values[nodeIndex(gx, gy, gz + 1)];
+      const i101 = values[nodeIndex(gx + 1, gy, gz + 1)];
+      const i011 = values[nodeIndex(gx, gy + 1, gz + 1)];
+      const i111 = values[nodeIndex(gx + 1, gy + 1, gz + 1)];
+      const z0 = lerp(ty, lerp(tx, i000, i100), lerp(tx, i010, i110));
+      const z1 = lerp(ty, lerp(tx, i001, i101), lerp(tx, i011, i111));
+      return lerp(tz, z0, z1);
+    };
+    const squeeze = value => {
+      const v = Math.max(-1, Math.min(1, value));
+      return v / 2 - (v * v * v) / 24;
+    };
+
+    for (let z = 0; z < S; z++) for (let x = 0; x < S; x++) {
+      const h = surfaceHeights[z * S + x];
+      const gxFloat = x / 4, gzFloat = z / 4;
+      const gx = Math.min(gridX - 2, Math.floor(gxFloat));
+      const gz = Math.min(gridZ - 2, Math.floor(gzFloat));
+      const tx = gxFloat - gx, tz = gzFloat - gz;
+      for (let y = 3; y <= h - 4; y++) {
+        const index = idx(x, y, z);
+        if (!rockIds.has(data[index])) continue;
+        // Source Y=-64+3*y; the vanilla 8-block Y cells map to 8/3 Koruva blocks.
+        const gyFloat = (3 * y) / 8;
+        const gy = Math.min(gridY - 2, Math.floor(gyFloat));
+        const ty = gyFloat - gy;
+        const density = squeeze(interpolate(main, gx, gy, gz, tx, ty, tz));
+        const noodleValues = {
+          noodle: interpolate(noodle, gx, gy, gz, tx, ty, tz),
+          thickness: interpolate(noodleThickness, gx, gy, gz, tx, ty, tz),
+          ridgeA: interpolate(noodleRidgeA, gx, gy, gz, tx, ty, tz),
+          ridgeB: interpolate(noodleRidgeB, gx, gy, gz, tx, ty, tz),
+        };
+        const noodleDensity = noises.sampleNoodleDensity(noodleValues);
+        const finalDensity = Math.min(density, noodleDensity);
+        if (finalDensity > 0) continue;
+        const worldX = ox + x, worldZ = oz + z;
+        const substance = aquifer.computeSubstance(worldX, y, worldZ, finalDensity);
+        if (substance === null) continue;
+        caveKinds[index] = caveBiomeKind(caveBiomeAtV8(seed, worldX, y, worldZ));
+        data[index] = aquiferBlockId(substance);
+      }
+    }
   }
 
   function caveFluidV4(seed, x, y, z, waterId, lavaId) {
@@ -761,23 +1287,38 @@ export function createWorldgen({ blocks: B, blockIds = {}, chunkSize: S, chunkVo
       for (let y = h + 1; y <= SEA; y++) data[idx(x, y, z)] = water;
     }
 
-    // v6 reshapes the carve test so shallow ground keeps a solid roof; saved
-    // v4/v5 worlds keep their original carving function unchanged.
+    // Koruva's prior 3D cave field remains the broad base network. Minecraft
+    // 26.3 final_density cave functions are layered over it, then the actual
+    // CaveWorldCarver/CanyonWorldCarver stage runs below. This keeps the existing
+    // cavern volume while adding vanilla cheese caverns, spaghetti, noodle and pillars.
     const caveAt = version >= 6 ? caveV6 : caveV4;
-
-    // Carve caves only after terrain columns are complete; cave air is kept below cover.
+    const aquifer = version >= 8 ? aquiferFor(seed) : null;
+    const fluidFor = aquifer ? (x, y, z) => aquifer.computeSubstance(x, y, z, 0) : null;
     for (let z = 0; z < S; z++) for (let x = 0; x < S; x++) {
       const wx = ox + x, wz = oz + z, h = surfaceHeights[z * S + x];
       for (let y = 3; y <= h - 4; y++) {
         const index = idx(x, y, z);
         if (!rockIds.has(data[index]) || !caveAt(seed, wx, y, wz, h)) continue;
-        const caveBiome = caveBiomeAtV4(seed, wx, y, wz);
-        caveKinds[index] = caveBiome === "lush_caves" ? 1
-          : caveBiome === "dripstone_caves" ? 2
-            : caveBiome === "deep_dark" ? 3
-              : caveBiome === "sulfur_caves" ? 4 : 5;
-        data[index] = caveFluidV4(seed, wx, y, wz, water, lava);
+        if (aquifer) {
+          const substance = aquifer.computeSubstance(wx, y, wz, -0.01);
+          if (substance === null) continue;
+          data[index] = aquiferBlockId(substance);
+        } else {
+          data[index] = caveFluidV4(seed, wx, y, wz, water, lava);
+        }
+        caveKinds[index] = caveBiomeKind((version >= 8 ? caveBiomeAtV8 : caveBiomeAtV4)(seed, wx, y, wz));
       }
+    }
+    if (version >= 8) {
+      carveMinecraft263DensityCavesV8(data, caveKinds, rockIds, seed, cx, cz, ox, oz, surfaceHeights, aquifer);
+    }
+    if (version >= 7) {
+      // Keep actual 26.3 CaveWorldCarver/CanyonWorldCarver after density caves.
+      carveMinecraft263CavesV7(
+        data, caveKinds, rockIds, seed, cx, cz, ox, oz,
+        version >= 8 ? caveBiomeAtV8 : caveBiomeAtV4,
+        fluidFor,
+      );
     }
 
     // Geodes are a dedicated underground feature step and run only for new v5 chunks.
@@ -1099,7 +1640,12 @@ export function createWorldgen({ blocks: B, blockIds = {}, chunkSize: S, chunkVo
     if (v === 3) return generateChunkV3(seed, cx, cz, 3);
     return generateChunkV4(seed, cx, cz, v);
   }
-  return { rand2, heightAt, biomeAt, treeAt, caveBiomeAt: caveBiomeAtV4, caveAt: caveV4, generateChunk, biomeIds: MINECRAFT_BIOME_IDS };
+  function caveBiomeAt(seed, x, y, z, version = WORLDGEN_VERSION) {
+    return normalizeWorldgenVersion(version) >= 8
+      ? caveBiomeAtV8(seed, x, y, z)
+      : caveBiomeAtV4(seed, x, y, z);
+  }
+  return { rand2, heightAt, biomeAt, treeAt, caveBiomeAt, caveAt: caveV4, generateChunk, biomeIds: MINECRAFT_BIOME_IDS };
 }
 
 // Simplified, deterministic dimension generators; biome registry IDs are vanilla 26.3 names.

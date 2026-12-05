@@ -14,7 +14,7 @@ import { fallDamageFromDistance, stepAirSupply } from "../../shared/survival-haz
 import { maxDurabilityForItemKey, shouldApplyDurabilityDamage, damageStackRecord, repairStackRecord } from "../../shared/item-durability.js";
 import { DurableObject } from "cloudflare:workers";
 import {
-  CHUNK_SIZE, CHUNK_VOLUME, DAY_LENGTH_SEC, MAX_CHUNK_RECORDS, MAX_PLAYERS, NO_EDIT, SERVER_REACH, WORLD_HEIGHT,
+  CHUNK_SIZE, CHUNK_VOLUME, DAY_LENGTH_SEC, MAX_CHUNK_RECORDS, MAX_PLAYERS, MAX_COORD, NO_EDIT, SERVER_REACH, WORLD_HEIGHT,
 } from "../../shared/constants";
 import { chunkCoord, localIndex } from "../../shared/coords";
 import {
@@ -3351,7 +3351,7 @@ export class Room extends DurableObject<Env> {
         this.sys(ws, "使い方: /tp <player> | /tp <target> <player> | /tp [target] <x> <y> <z>"); return;
       }
       if (!targets.length) { this.sys(ws, "対象プレイヤーが見つかりません"); return; }
-      if (!destination && !position) { this.sys(ws, "座標が不正か範囲外です (x/z: ±100000, y: 1..128)"); return; }
+      if (!destination && !position) { this.sys(ws, `座標が不正か範囲外です (x/z: ±${MAX_COORD.toLocaleString("en-US")}, y: 1..${WORLD_HEIGHT})`); return; }
       const destinationDimension = destination?.st.dimensionId ?? me.dimensionId;
       if (targets.some(target => target.st.dimensionId !== destinationDimension)) {
         this.sys(ws, "異なるディメンション間のテレポートは未対応です"); return;
@@ -3398,7 +3398,7 @@ export class Room extends DurableObject<Env> {
       if (this.mobs.size >= MAX_MOBS) { this.sys(ws, `Mob上限(${MAX_MOBS})に達しています`); return; }
       let x = Math.floor(me.p[0] + 2), y = Math.floor(me.p[1]), z = Math.floor(me.p[2]);
       if (args.length >= 4) { x = Number(args[1]); y = Number(args[2]); z = Number(args[3]); }
-      if (![x,y,z].every(Number.isFinite) || Math.abs(x) > 100000 || Math.abs(z) > 100000 || y < 1 || y >= WORLD_HEIGHT) { this.sys(ws, "座標が範囲外です"); return; }
+      if (![x,y,z].every(Number.isFinite) || Math.abs(x) > MAX_COORD || Math.abs(z) > MAX_COORD || y < 1 || y >= WORLD_HEIGHT) { this.sys(ws, "座標が範囲外です"); return; }
       const mob: MobInfo = withMobDimension(createMob(kind, crypto.randomUUID().slice(0,12), x, y, z, 0), me.dimensionId);
       this.mobs.set(mob.id,mob); await this.persistMobs(); this.broadcastDimension({t:"mob",mob}, me.dimensionId); this.sys(ws, `${kind} を召喚しました (${mob.id})`); return;
     }
@@ -3613,6 +3613,7 @@ export class Room extends DurableObject<Env> {
   }
 
   private async applyEdit(x: number, y: number, z: number, b: number, dimensionId: string = DIMENSION_IDS.OVERWORLD): Promise<boolean> {
+    if (!isValidSet(x, y, z, b)) return false;
     const id = normalizeDimensionId(dimensionId);
     const key = `${chunkCoord(x)},${chunkCoord(z)}`;
     return this.chunkWriterForDimension(id).apply(key, localIndex(x, y, z), b);

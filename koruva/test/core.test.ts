@@ -1,9 +1,11 @@
-import { World } from "../src/client/world";
+import { World, chunkKey } from "../src/client/world";
 import { buildChunkMesh } from "../src/client/mesher";
 import { generateChunk, heightAt } from "../src/client/worldgen";
 import { B, BLOCK_COUNT, BLOCKS, TILE_KEYS } from "../shared/blocks";
-import { isValidSet } from "../shared/validate";
-import { localIndex } from "../shared/coords";
+import { isValidSet, sanitizeVec3 } from "../shared/validate";
+import { MAX_COORD, WORLD_HEIGHT } from "../shared/constants";
+import { localIndex, chunkCoord } from "../shared/coords";
+import { normalizeDimensionEditList } from "../shared/dimension-state.js";
 
 let fail = 0;
 const ok = (c: boolean, m: string) => { if (!c) { fail++; console.log("FAIL", m); } else console.log("ok  ", m); };
@@ -59,6 +61,34 @@ ok(w.exportEdits().some((v, i, arr) => i % 4 === 0 && v === -1 && arr[i + 2] ===
 
 // 検証
 ok(isValidSet(1, 10, 1, B.STONE) && !isValidSet(1, 0, 1, B.STONE) && !isValidSet(1, 10, 1, B.BEDROCK) && !isValidSet(1.5, 10, 1, 1) && !isValidSet(1, 10, 1, BLOCK_COUNT + 1), "isValidSet");
+ok(isValidSet(MAX_COORD, 64, -MAX_COORD, B.STONE) && isValidSet(-MAX_COORD, 64, MAX_COORD, B.STONE), "ワールド境界の端でブロック編集");
+ok(!isValidSet(MAX_COORD + 1, 64, 0, B.STONE) && !isValidSet(0, 64, -MAX_COORD - 1, B.STONE), "ワールド境界の外側を拒否");
+const borderPosition = sanitizeVec3([MAX_COORD + 500, 64, -MAX_COORD - 500], [0, 64, 0]);
+ok(borderPosition[0] === MAX_COORD && borderPosition[2] === -MAX_COORD, "復元座標をワールド境界内に補正");
+// 旧来の±32768チャンク制限を越えてもチャンクIDが衝突せず、編集セーブが往復する。
+const edgeChunk = chunkCoord(MAX_COORD);
+const chunkKeys = [
+  chunkKey(0, 1), chunkKey(1, 0),
+  chunkKey(edgeChunk, -edgeChunk), chunkKey(-edgeChunk, edgeChunk),
+  chunkKey(edgeChunk, edgeChunk), chunkKey(-edgeChunk, -edgeChunk),
+];
+ok(new Set(chunkKeys).size === chunkKeys.length, "拡張ワールド境界のチャンクキーが一意");
+const edgeWorld = new World(9123);
+edgeWorld.ensureChunk(edgeChunk, -edgeChunk);
+ok(edgeWorld.setBlock(MAX_COORD, 64, -MAX_COORD, B.LAMP), "最大ワールド座標で編集を記録");
+const edgeRecord = edgeWorld.exportDimensionEdits();
+const restoredEdgeWorld = new World(9123);
+restoredEdgeWorld.importDimensionEdits(edgeRecord);
+restoredEdgeWorld.ensureChunk(edgeChunk, -edgeChunk);
+ok(restoredEdgeWorld.get(MAX_COORD, 64, -MAX_COORD) === B.LAMP, "最大ワールド座標の編集をセーブ・復元");
+ok(!edgeWorld.setBlock(MAX_COORD + 1, 64, 0, B.LAMP), "ワールド境界外のソロ編集を拒否");
+const normalizedBorderEdits = normalizeDimensionEditList([
+  MAX_COORD, 64, -MAX_COORD, B.STONE,
+  MAX_COORD + 1, 64, 0, B.STONE,
+  -MAX_COORD - 1, 64, 0, B.STONE,
+], { worldHeight: WORLD_HEIGHT, maxBlockId: BLOCK_COUNT });
+ok(normalizedBorderEdits.length === 4, "編集セーブは境界内の座標のみ受理");
+
 ok(localIndex(-1, 3, -1) === (3 * 16 + 15) * 16 + 15, "localIndex 負座標");
 ok(BLOCKS.length > 1000, "ブロック定義とMinecraft IDレジストリ");
 console.log(fail ? `${fail} FAILED` : "ALL PASSED");

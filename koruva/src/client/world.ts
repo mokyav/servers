@@ -1,5 +1,5 @@
 import { B, BLOCK_COUNT, BLOCKS } from "../../shared/blocks";
-import { CHUNK_SIZE, CHUNK_VOLUME, WORLD_HEIGHT } from "../../shared/constants";
+import { CHUNK_SIZE, CHUNK_VOLUME, MAX_COORD, WORLD_HEIGHT } from "../../shared/constants";
 import { localCoord, localIndex, chunkCoord } from "../../shared/coords";
 import { generateChunk, generateDimensionChunk, normalizeWorldgenVersion, WORLDGEN_VERSION } from "./worldgen";
 import { DIMENSION_IDS, DIMENSIONS, normalizeDimensionId } from "../../shared/dimensions.js";
@@ -14,17 +14,18 @@ export interface Chunk {
   maxY: number;
 }
 
-export const chunkKey = (cx: number, cz: number) => (cx + 32768) * 65536 + (cz + 32768);
+/** Collision-free chunk identity for the full Minecraft world border. */
+export const chunkKey = (cx: number, cz: number) => `${cx},${cz}`;
 
 export class World {
   seed: number;
   worldgenVersion: number;
   dimensionId: string;
-  chunks = new Map<number, Chunk>();
+  chunks = new Map<string, Chunk>();
   /** 編集差分: chunkKey -> (localIndex -> blockId) */
-  edits = new Map<number, Map<number, number>>();
+  edits = new Map<string, Map<number, number>>();
   /** 編集差分をディメンション別に退避し、切替後も混在させない */
-  private dimensionEdits = new Map<string, Map<number, Map<number, number>>>();
+  private dimensionEdits = new Map<string, Map<string, Map<number, number>>>();
   /** 変更があったチャンク(再メッシュ対象) */
   onChunkDirty: ((c: Chunk) => void) | null = null;
 
@@ -79,6 +80,7 @@ export class World {
   get(x: number, y: number, z: number): number {
     if (y < 0) return B.BEDROCK;
     if (y >= WORLD_HEIGHT) return B.AIR;
+    if (!Number.isFinite(x) || !Number.isFinite(z) || Math.abs(x) > MAX_COORD || Math.abs(z) > MAX_COORD) return B.BEDROCK;
     const c = this.chunks.get(chunkKey(chunkCoord(x), chunkCoord(z)));
     if (!c) return -1;
     return c.data[localIndex(x, y, z)];
@@ -95,7 +97,7 @@ export class World {
 
   /** ブロックを変更し差分を記録。変更があれば true */
   setBlock(x: number, y: number, z: number, b: number): boolean {
-    if (y < 1 || y >= WORLD_HEIGHT) return false;
+    if (y < 1 || y >= WORLD_HEIGHT || !Number.isSafeInteger(x) || !Number.isSafeInteger(z) || Math.abs(x) > MAX_COORD || Math.abs(z) > MAX_COORD) return false;
     const cx = chunkCoord(x), cz = chunkCoord(z);
     const key = chunkKey(cx, cz);
     const i = localIndex(x, y, z);
@@ -158,7 +160,7 @@ export class World {
     if (next === this.dimensionId) return false;
     this.dimensionEdits.set(this.dimensionId, this.edits);
     this.dimensionId = next;
-    this.edits = this.dimensionEdits.get(next) ?? new Map<number, Map<number, number>>();
+    this.edits = this.dimensionEdits.get(next) ?? new Map<string, Map<number, number>>();
     this.dimensionEdits.set(next, this.edits);
     this.chunks.clear();
     return true;
@@ -172,7 +174,7 @@ export class World {
     });
     this.dimensionEdits.clear();
     for (const id of Object.keys(DIMENSIONS)) {
-      const map = new Map<number, Map<number, number>>();
+      const map = new Map<string, Map<number, number>>();
       const list = state.edits[id] ?? [];
       for (let i = 0; i + 3 < list.length; i += 4) {
         const x = list[i], y = list[i + 1], z = list[i + 2], b = list[i + 3];
@@ -183,7 +185,7 @@ export class World {
       }
       this.dimensionEdits.set(id, map);
     }
-    this.edits = this.dimensionEdits.get(this.dimensionId) ?? new Map<number, Map<number, number>>();
+    this.edits = this.dimensionEdits.get(this.dimensionId) ?? new Map<string, Map<number, number>>();
     this.dimensionEdits.set(this.dimensionId, this.edits);
     this.chunks.clear();
   }
@@ -194,11 +196,13 @@ export class World {
     }
   }
 
-  private exportEditMap(edits: Map<number, Map<number, number>>): number[] {
+  private exportEditMap(edits: Map<string, Map<number, number>>): number[] {
     const out: number[] = [];
     for (const [key, ed] of edits) {
-      const cx = Math.floor(key / 65536) - 32768;
-      const cz = (key % 65536) - 32768;
+      const separator = key.indexOf(",");
+      if (separator <= 0) continue;
+      const cx = Number(key.slice(0, separator)), cz = Number(key.slice(separator + 1));
+      if (!Number.isSafeInteger(cx) || !Number.isSafeInteger(cz)) continue;
       for (const [i, b] of ed) out.push(cx * CHUNK_SIZE + (i & 15), i >> 8, cz * CHUNK_SIZE + ((i >> 4) & 15), b);
     }
     return out;

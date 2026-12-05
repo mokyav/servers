@@ -23,7 +23,7 @@ test('room server validates and places both halves of a door atomically enough t
   assert.ok(handlerStart >= 0 && handlerEnd > handlerStart);
   assert.match(protocol, /t: "place-door"; x: number; y: number; z: number; blockId: number/);
   assert.match(handler, /y \+ 1 >= WORLD_HEIGHT/);
-  assert.match(handler, /BLOCKS\[this\.blockAt\(x, y - 1, z, me\.dimensionId\)\]\?\.solid/);
+  assert.match(handler, /blockHasFullSupportFace\(this\.blockAt\(x, y - 1, z, me\.dimensionId\), "up", BLOCKS\)/);
   assert.match(handler, /const lower = blockStateVariantId\(blockId, \{ half: "lower" \}\)/);
   assert.match(handler, /upper = blockStateVariantId\(blockId, \{ half: "upper" \}\)/);
   assert.match(handler, /broadcastDimension\(\{ t: "set", x, y: y \+ 1, z, b: upper/);

@@ -2,7 +2,7 @@
 import { B, BLOCKS, blockOccupiesSubcell } from "../../shared/blocks";
 import { CHUNK_SIZE, WORLD_HEIGHT } from "../../shared/constants";
 import { MINECRAFT_BLOCK_MODEL_REGISTRY, type MinecraftModelElement, type MinecraftModelFace, type MinecraftModelInstance } from "../../shared/minecraft-block-model-registry.js";
-import { MINECRAFT_BLOCK_STATE_BY_RUNTIME_ID } from "../../shared/minecraft-block-runtime.js";
+import { MINECRAFT_BLOCK_STATE_BY_RUNTIME_ID, minecraftBlockVisualRuntimeId } from "../../shared/minecraft-block-runtime.js";
 import { MINECRAFT_BLOCK_ALPHA_TEST_TEXTURES } from "../../shared/minecraft-block-alpha-test-textures.js";
 import { resolveBlockTextureResource } from "../../shared/legacy-texture-aliases.js";
 import { biomeAt, dimensionBiomeAt } from "./worldgen";
@@ -91,7 +91,8 @@ function blockHasBinaryAlphaTexture(id: number): boolean {
 
   let found = [def.tiles.top, def.tiles.side, def.tiles.bottom].some(usesBinaryAlphaTexture);
   if (!found) {
-    const instances = MINECRAFT_BLOCK_MODEL_REGISTRY.byId[id] ?? [];
+    const modelId = minecraftBlockVisualRuntimeId(id);
+    const instances = MINECRAFT_BLOCK_MODEL_REGISTRY.byId[id] ?? MINECRAFT_BLOCK_MODEL_REGISTRY.byId[modelId] ?? [];
     for (const instance of instances) {
       const model = MINECRAFT_BLOCK_MODEL_REGISTRY.models[instance.m];
       if (!model) continue;
@@ -312,7 +313,8 @@ export function buildChunkMesh(world: World, chunk: Chunk, tileUV: TileUV): Chun
   };
 
   const emitMinecraftModel = (target: Builder, cutoutTarget: Builder, def: typeof BLOCKS[number], id: number, x: number, y: number, z: number) => {
-    const instances = MINECRAFT_BLOCK_MODEL_REGISTRY.byId[id];
+    const modelId = minecraftBlockVisualRuntimeId(id);
+    const instances = MINECRAFT_BLOCK_MODEL_REGISTRY.byId[id] ?? MINECRAFT_BLOCK_MODEL_REGISTRY.byId[modelId];
     if (!instances?.length) return false;
     const token = MINECRAFT_BLOCK_STATE_BY_RUNTIME_ID[id]?.token ?? def.key;
     const getFaceDef = (direction: string) => FACES[MODEL_FACE_INDEX[direction]];

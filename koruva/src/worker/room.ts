@@ -1193,7 +1193,10 @@ export class Room extends DurableObject<Env> {
         }
         const rawToolItemId = msg.toolItemId;
         const toolItemId = typeof rawToolItemId === "number" && Number.isSafeInteger(rawToolItemId) && rawToolItemId >= 0 && rawToolItemId < BLOCKS.length ? rawToolItemId : 0;
-        if ((gm === "survival" || gm === "adventure") && toolItemId > 0 && (me.counts[toolItemId] ?? 0) <= 0) return;
+        if ((gm === "survival" || gm === "adventure") && toolItemId > 0 && (me.counts[toolItemId] ?? 0) <= 0) {
+          this.send(ws, { t: "reject", x, y, z });
+          return;
+        }
         me.digTarget = `${x},${y},${z}`;
         me.digToolItemId = toolItemId;
         me.digToolSlotKey = typeof msg.slotKey === "string" ? msg.slotKey : "";

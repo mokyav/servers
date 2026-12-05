@@ -81,9 +81,9 @@ export function applyWaterVerticalInput(
 ): void {
   const look = Number.isFinite(lookY) ? Math.max(-1, Math.min(1, lookY)) : 0;
   const verticalInput = jump ? 1 : sneak ? -1 : look;
-  // Looking upward at the water surface alone must not pull the player out of
-  // shallow water; an explicit jump always overrides this guard.
-  if (verticalInput > 0 && !jump && !fluidAbove) return;
+  // Upward swimming input must not lift the player through the water surface.
+  // Jump controls vertical swimming only while water still covers the player.
+  if (verticalInput > 0 && !fluidAbove) return;
   const acceleration = verticalInput < -0.2 ? 0.085 : 0.06;
   body.vy += (verticalInput * 20 - body.vy) * acceleration;
 }

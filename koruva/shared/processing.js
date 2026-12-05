@@ -57,7 +57,7 @@ export function fuelBurnTicks(itemId) {
       || name === "minecraft:flowering_azalea"
       || /minecraft:(?:oak|spruce|birch|jungle|acacia|dark_oak|mangrove|cherry|pale_oak|bamboo|crimson|warped|poplar)_button$/.test(name)) return 100;
   if (name === "minecraft:bow" || name === "minecraft:crossbow" || name === "minecraft:fishing_rod") return 300;
-  if (/minecraft:(?:oak|spruce|birch|jungle|acacia|dark_oak|mangrove|cherry|pale_oak|bamboo|crimson|warped|poplar)_(?:door|sign|hanging_sign|sword|pickaxe|axe|shovel|hoe)$/.test(name)) return 200;
+  if (/minecraft:(?:wooden|oak|spruce|birch|jungle|acacia|dark_oak|mangrove|cherry|pale_oak|bamboo|crimson|warped|poplar)_(?:door|sign|hanging_sign|sword|pickaxe|axe|shovel|hoe)$/.test(name)) return 200;
   const woodPrefixes = ["oak", "spruce", "birch", "jungle", "acacia", "dark_oak", "mangrove", "cherry", "pale_oak", "bamboo", "crimson", "warped", "poplar"];
   const woodFamily = woodPrefixes.some((prefix) => name.startsWith(`minecraft:${prefix}_`));
   if (woodFamily && (name.endsWith("_planks") || name.endsWith("_log") || name.endsWith("_wood")

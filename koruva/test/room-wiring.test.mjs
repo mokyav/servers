@@ -146,3 +146,13 @@ test("paired door and bed cells play only one placement and break sound", () => 
  assert.match(body, /!isSecondaryPart\(previous\)/);
  assert.match(body, /!isSecondaryPart\(next\)/);
 });
+
+test("smithing table routes to a data-backed, server-authoritative transformation",()=>{
+ assert.match(protocol,/t: "smithing"; x: number; y: number; z: number; templateSlot: string; baseSlot: string; additionSlot: string/);
+ assert.match(main,/this\.openSmithingTable\(t\.x, t\.y, t\.z\)/);
+ assert.match(main,/t:"smithing", x, y, z, templateSlot:a\.key, baseSlot:b\.key, additionSlot:c\.key/);
+ assert.match(room,/case "smithing"/);
+ assert.match(room,/smithingRecipeFor\(template\.itemId, base\.itemId, addition\.itemId\)/);
+ assert.match(room,/new Set\(slotKeys\)\.size !== 3/);
+ assert.match(room,/transformedBase = \{/);
+});

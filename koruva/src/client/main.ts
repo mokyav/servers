@@ -12,7 +12,9 @@ import { FOOD_DEFS, foodIdForItemKey } from "../../shared/food";
 import { DAY_LENGTH_SEC, REACH, WORLD_HEIGHT } from "../../shared/constants";
 import { DEFAULT_SKIN, type BanEntry, type GameMode, type PlayerInfo, type ServerMsg, type Skin } from "../../shared/protocol";
 import { NAME_RULE, validateName } from "../../shared/validate";
+import { isFuelItem, isSmeltableItem } from "../../shared/smelting.js";
 import type { FurnaceState, FurnaceStation } from "../../shared/smelting.js";
+import { smithingRecipeFor } from "../../shared/processing.js";
 import { ATLAS_READY_EVENT, createAtlasCanvas } from "./atlas";
 import { clearBlockIconCache, blockIcon } from "./icons";
 import { MinecraftInventoryUI, inventoryPanelVisibility, shouldCloseInventoryFromKey, type InventorySlotRef, type InventorySlotType } from "./inventory-ui";
@@ -1612,7 +1614,8 @@ class Game {
     for (const slot of ["input", "fuel"] as const) {
       $(`furnace-insert-${slot}`).addEventListener("click", () => {
         const view = this.furnaceView; if (!view || this.mode !== "room") return;
-        const itemId = Number(($<HTMLSelectElement>("furnace-item")).value);
+        const selectId = slot === "input" ? "furnace-input-item" : "furnace-fuel-item";
+        const itemId = Number(($<HTMLSelectElement>(selectId)).value);
         const count = Math.floor(Number(($<HTMLInputElement>("furnace-count")).value));
         if (!Number.isSafeInteger(itemId) || itemId <= 0 || !Number.isSafeInteger(count) || count <= 0) { toast("投入する所持アイテムを選択してください"); return; }
         this.net.send({ t: "furnace", action: "insert", x: view.x, y: view.y, z: view.z, slot, itemId, count: Math.min(64, count) });
@@ -1647,17 +1650,26 @@ class Game {
     const progress = Math.max(0, Math.min(100, (view.state.cookTicks / duration) * 100));
     ($("furnace-progress") as HTMLElement).style.width = `${progress}%`;
     $("furnace-progress-label").textContent = `精錬進行度 ${Math.floor(progress)}% · 残り燃焼 ${view.state.burnTicks} tick`;
-    const select = $<HTMLSelectElement>("furnace-item");
-    const previous = select.value;
-    select.replaceChildren();
     const held = this.counts.map((count, id) => ({ id, count, key: BLOCKS[id]?.key })).filter((item) => item.id > 0 && item.count > 0 && !!item.key);
-    if (!held.length) {
-      const option = document.createElement("option"); option.value = ""; option.textContent = "所持アイテムなし"; select.appendChild(option); select.disabled = true;
-    } else {
+    const fillFurnaceSelect = (selectId: string, accepts: (id: number) => boolean, emptyLabel: string) => {
+      const select = $<HTMLSelectElement>(selectId);
+      const previous = select.value;
+      const available = held.filter((item) => accepts(item.id));
+      select.replaceChildren();
+      if (!available.length) {
+        const option = document.createElement("option"); option.value = ""; option.textContent = emptyLabel; select.appendChild(option); select.disabled = true;
+        return;
+      }
       select.disabled = false;
-      for (const item of held) { const option = document.createElement("option"); option.value = String(item.id); option.textContent = `${item.key!.replace(/^minecraft:/, "").replaceAll("_", " ")} × ${item.count}`; select.appendChild(option); }
-      if (held.some((item) => String(item.id) === previous)) select.value = previous;
-    }
+      for (const item of available) {
+        const option = document.createElement("option"); option.value = String(item.id);
+        option.textContent = `${item.key!.replace(/^minecraft:/, "").replaceAll("_", " ")} × ${item.count}`;
+        select.appendChild(option);
+      }
+      if (available.some((item) => String(item.id) === previous)) select.value = previous;
+    };
+    fillFurnaceSelect("furnace-input-item", (id) => isSmeltableItem(id, view.station), "この設備で精錬できる素材なし");
+    fillFurnaceSelect("furnace-fuel-item", (id) => isFuelItem(id), "使用できる燃料なし");
     const countInput = $<HTMLInputElement>("furnace-count");
     countInput.max = "64";
     if (!countInput.value || Number(countInput.value) < 1) countInput.value = "1";
@@ -3225,6 +3237,77 @@ class Game {
     return slots;
   }
 
+  private smithingInventoryChoices() {
+    const slots: { key: string; label: string; itemId: number; count: number }[] = [];
+    for (const slot of this.inventorySlots(["hotbar", "main"])) {
+      const itemId = this.slotValue(slot), count = this.slotAmount(slot), key = slotKey(slot.type, slot.index);
+      if (!itemId || count <= 0 || !key) continue;
+      slots.push({ key, itemId, count, label: `${slot.type} ${slot.index + 1}: ${BLOCKS[itemId]?.name ?? BLOCKS[itemId]?.key ?? itemId} × ${count}` });
+    }
+    return slots;
+  }
+
+  private openSmithingTable(x: number, y: number, z: number) {
+    if (this.enchantUi) return;
+    if (this.mode !== "room" || !this.net.connected) { toast("鍛冶台はオンラインルームで利用できます"); return; }
+    const options = this.smithingInventoryChoices();
+    if (!options.length) { toast("鍛冶に使うアイテムをインベントリに入れてください"); return; }
+
+    const overlay = document.createElement("div");
+    overlay.setAttribute("role", "dialog"); overlay.setAttribute("aria-modal", "true"); overlay.setAttribute("aria-label", "鍛冶台");
+    Object.assign(overlay.style, { position:"fixed", inset:"0", zIndex:"10000", display:"grid", placeItems:"center", background:"rgba(0,0,0,.72)", padding:"18px", color:"#f5f5f5", fontFamily:"system-ui,sans-serif" });
+    const panel = document.createElement("section");
+    Object.assign(panel.style, { width:"min(560px,96vw)", maxHeight:"82vh", overflow:"auto", background:"#20242b", border:"1px solid #697386", borderRadius:"12px", padding:"18px", boxShadow:"0 18px 60px rgba(0,0,0,.55)" });
+    const heading = document.createElement("h2"); heading.textContent = "鍛冶台"; Object.assign(heading.style, { margin:"0 0 12px", fontSize:"22px" }); panel.append(heading);
+    const makeSelect = (labelText: string) => {
+      const wrap = document.createElement("label"); Object.assign(wrap.style, { display:"grid", gap:"6px", marginBottom:"10px", fontSize:"13px", color:"#cbd5e1" });
+      const label = document.createElement("span"); label.textContent = labelText;
+      const select = document.createElement("select"); Object.assign(select.style, { padding:"9px", borderRadius:"6px", background:"#151a22", color:"white", border:"1px solid #667085", width:"100%" });
+      const empty = document.createElement("option"); empty.value = ""; empty.textContent = "選択してください"; select.append(empty);
+      for (const entry of options) { const option = document.createElement("option"); option.value = entry.key; option.textContent = entry.label; select.append(option); }
+      wrap.append(label, select); panel.append(wrap); return select;
+    };
+    const template = makeSelect("鍛冶型");
+    const base = makeSelect("加工するアイテム");
+    const addition = makeSelect("追加素材");
+    const preview = document.createElement("p"); Object.assign(preview.style, { minHeight:"24px", margin:"12px 0", color:"#d1d5db", fontSize:"14px" }); panel.append(preview);
+    const actions = document.createElement("div"); Object.assign(actions.style, { display:"flex", gap:"8px", flexWrap:"wrap", marginTop:"14px" });
+    const forge = document.createElement("button"); forge.type = "button"; forge.textContent = "鍛造する";
+    Object.assign(forge.style, { padding:"9px 14px", borderRadius:"7px", border:"0", background:"#4d73c7", color:"white", cursor:"pointer", fontWeight:"600" });
+    const close = document.createElement("button"); close.type = "button"; close.textContent = "閉じる";
+    Object.assign(close.style, { padding:"9px 14px", borderRadius:"7px", border:"1px solid #778195", background:"#141820", color:"white", cursor:"pointer" });
+    const selected = (select: HTMLSelectElement) => options.find((entry) => entry.key === select.value) ?? null;
+    const matchingRecipe = () => {
+      const a = selected(template), b = selected(base), c = selected(addition);
+      if (!a || !b || !c || new Set([a.key, b.key, c.key]).size !== 3) return null;
+      return smithingRecipeFor(a.itemId, b.itemId, c.itemId);
+    };
+    const updatePreview = () => {
+      const recipe = matchingRecipe();
+      forge.disabled = !recipe;
+      forge.style.opacity = recipe ? "1" : "0.55";
+      preview.textContent = recipe
+        ? `完成品: ${BLOCKS[recipe.output.itemId]?.name ?? recipe.id} × ${recipe.output.count}`
+        : "鍛冶型・加工アイテム・追加素材の組み合わせを選択してください";
+    };
+    for (const select of [template, base, addition]) select.addEventListener("change", updatePreview);
+    forge.addEventListener("click", () => {
+      const a = selected(template), b = selected(base), c = selected(addition), recipe = matchingRecipe();
+      if (!a || !b || !c || !recipe) { toast("この組み合わせの鍛冶レシピはありません"); return; }
+      this.net.send({ t:"smithing", x, y, z, templateSlot:a.key, baseSlot:b.key, additionSlot:c.key });
+      this.closeEnchantingTable();
+    });
+    close.addEventListener("click", () => this.closeEnchantingTable());
+    actions.append(forge, close); panel.append(actions);
+    const note = document.createElement("p");
+    note.textContent = "ネザライトのツルハシは、ネザライト強化用鍛冶型・ダイヤモンドのツルハシ・ネザライトインゴットから作成できます。元のツルハシの耐久値やエンチャントは引き継がれます。";
+    Object.assign(note.style, { fontSize:"12px", color:"#9ca3af", lineHeight:"1.5" }); panel.append(note);
+    overlay.addEventListener("mousedown", event => event.stopPropagation());
+    overlay.addEventListener("click", event => { if (event.target === overlay) this.closeEnchantingTable(); });
+    overlay.append(panel); document.body.append(overlay); this.enchantUi = overlay;
+    updatePreview();
+  }
+
   private openWorkstationPanel(kind: "anvil" | "grindstone", x: number, y: number, z: number) {
     if (this.enchantUi) return;
     const options = this.inventoryStackChoices();
@@ -3484,6 +3567,7 @@ class Game {
       else toast("かまどはマルチルームで操作できます");
       return;
     }
+    if (existingKey === "minecraft:smithing_table") { this.openSmithingTable(t.x, t.y, t.z); return; }
     if (BLOCKS[existing]?.key === "minecraft:enchanting_table") { this.openEnchantingTable(t.x,t.y,t.z); return; }
     if (this.toggleLocalBlock(t.x, t.y, t.z, existing)) return;
     if (["minecraft:anvil","minecraft:chipped_anvil","minecraft:damaged_anvil"].includes(BLOCKS[existing]?.key ?? "")) { this.openWorkstationPanel("anvil",t.x,t.y,t.z); return; }

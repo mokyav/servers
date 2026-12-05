@@ -6,6 +6,7 @@ import { tickDragonCrystalHealing, dragonBlastDamage } from "../../shared/end-fi
 import { fishingBiteDelay, isFishingOpenWater, rollFishingLootEntry } from "../../shared/fishing.js";
 import { ENCHANTMENT_MAX_LEVEL, normalizeItemEnchantments, enchantmentDamageBonus, getItemEnchantment, setItemEnchantment, elytraWearChance } from "../../shared/enchantments.js";
 import { potionSpecForItemId } from "../../shared/potions.js";
+import { smithingRecipeFor } from "../../shared/processing.js";
 import { advanceFurnaceState, createFurnaceState, furnaceHasContents, insertFurnaceItems, normalizeFurnaceState, removeFurnaceItems, type FurnaceSlot, type FurnaceState, type FurnaceStation } from "../../shared/smelting.js";
 import { stepElytraPhysics } from "../../shared/elytra-physics.js";
 import { isPlayerGroundedAt } from "../../shared/player-grounding.js";
@@ -1066,6 +1067,59 @@ export class Room extends DurableObject<Env> {
         this.sys(ws,`${BLOCKS[itemId]?.name??"アイテム"} に ${enchantmentId} ${level} を付与しました`);
         return;
       }
+      case "smithing": {
+        if (!this.take(me.setB, 30, 20) || me.vitals.dead || (this.meta?.mode ?? "creative") === "spectator") return;
+        const { x, y, z } = msg;
+        const smithingTableId = MINECRAFT_BLOCK_TO_RUNTIME_ID["minecraft:smithing_table"] ?? 0;
+        if (![x, y, z].every(Number.isSafeInteger) || y < 1 || y >= WORLD_HEIGHT
+          || !smithingTableId || this.blockAt(x, y, z, me.dimensionId) !== smithingTableId) return;
+        const dx = x + 0.5 - me.p[0], dy = y + 0.5 - (me.p[1] + 1.6), dz = z + 0.5 - me.p[2];
+        if (dx * dx + dy * dy + dz * dz > 4.5 * 4.5) return;
+
+        const slotKeys = [msg.templateSlot, msg.baseSlot, msg.additionSlot].map((key) => typeof key === "string" ? key : "");
+        if (slotKeys.some((key) => !/^(?:hotbar:[0-8]|main:(?:[0-9]|1[0-9]|2[0-6]))$/.test(key))
+          || new Set(slotKeys).size !== 3) return;
+        const [templateKey, baseKey, additionKey] = slotKeys;
+        const template = me.stackData[templateKey], base = me.stackData[baseKey], addition = me.stackData[additionKey];
+        if (!template || !base || !addition || template.count < 1 || base.count !== 1 || addition.count < 1
+          || ![template.itemId, base.itemId, addition.itemId].every((id) => Number.isSafeInteger(id) && id > 0 && id < BLOCKS.length && !!BLOCKS[id])) {
+          this.sys(ws, "鍛冶台の素材が正しくありません"); return;
+        }
+        const recipe = smithingRecipeFor(template.itemId, base.itemId, addition.itemId);
+        const outputId = Number(recipe?.output?.itemId ?? 0), outputCount = Number(recipe?.output?.count ?? 0);
+        if (!recipe || !Number.isSafeInteger(outputId) || outputId <= 0 || outputId >= BLOCKS.length
+          || !BLOCKS[outputId] || !Number.isSafeInteger(outputCount) || outputCount !== 1) {
+          this.sys(ws, "この組み合わせの鍛冶レシピはありません"); return;
+        }
+        const required = new Map<number, number>();
+        for (const itemId of [template.itemId, base.itemId, addition.itemId]) required.set(itemId, (required.get(itemId) ?? 0) + 1);
+        for (const [itemId, count] of required) {
+          if ((me.counts[itemId] ?? 0) < count) { this.sendInventory(ws, me); this.sys(ws, "鍛冶に必要な素材が不足しています"); return; }
+        }
+        const nextCounts = [...me.counts];
+        for (const [itemId, count] of required) nextCounts[itemId] = Math.max(0, (nextCounts[itemId] ?? 0) - count);
+        nextCounts[outputId] = (nextCounts[outputId] ?? 0) + outputCount;
+
+        const baseEnchantments = withStackEnchantments(me.itemEnchantments, me.stackData, baseKey, base.itemId)[String(base.itemId)] ?? {};
+        const transformedBase = {
+          ...base, itemId: outputId, count: outputCount,
+          ...(Object.keys(baseEnchantments).length ? { enchantments: { ...baseEnchantments } } : {}),
+        };
+        const nextStackData = { ...me.stackData };
+        const remainingTemplate = template.count - 1, remainingAddition = addition.count - 1;
+        if (remainingTemplate > 0) nextStackData[templateKey] = { ...template, count: remainingTemplate };
+        else delete nextStackData[templateKey];
+        if (remainingAddition > 0) nextStackData[additionKey] = { ...addition, count: remainingAddition };
+        else delete nextStackData[additionKey];
+        nextStackData[baseKey] = transformedBase;
+
+        me.counts = nextCounts;
+        me.stackData = nextStackData;
+        await this.persistInventory(ws, me); this.sendInventory(ws, me);
+        await this.persistStackData(ws, me);
+        this.sys(ws, `${BLOCKS[outputId]?.name ?? "アイテム"} を鍛造しました`);
+        return;
+      }
       case "anvil": {
         if (!Number.isSafeInteger(msg.x) || !Number.isSafeInteger(msg.y) || !Number.isSafeInteger(msg.z) || msg.y<1 || msg.y>=WORLD_HEIGHT) return;
         const bid=this.blockAt(msg.x,msg.y,msg.z,me.dimensionId);
@@ -1637,7 +1691,7 @@ export class Room extends DurableObject<Env> {
       const itemId = msg.itemId as number;
       const owned = me.counts[itemId] ?? 0;
       const requested = Number.isSafeInteger(msg.count) ? Math.max(1, Math.min(MAX_STACK, msg.count as number)) : 1;
-      const moved = insertFurnaceItems(saved.state, slot, itemId, Math.min(requested, owned));
+      const moved = insertFurnaceItems(saved.state, slot, itemId, Math.min(requested, owned), station);
       if (!moved.ok || moved.moved <= 0) { this.sendFurnace(ws, saved); return; }
       me.counts[itemId] = owned - moved.moved;
       saved.state = moved.state;

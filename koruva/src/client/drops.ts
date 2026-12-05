@@ -29,6 +29,15 @@ interface Drop {
   born: number;
 }
 
+/** Java ItemEntityRenderer draws 1–5 overlapping copies according to stack size. */
+export function dropRenderCopies(count: number): number {
+  if (!Number.isFinite(count) || count <= 1) return 1;
+  if (count <= 16) return 2;
+  if (count <= 32) return 3;
+  if (count <= 48) return 4;
+  return 5;
+}
+
 /** ブロック種別ごとの小さな立方体ジオメトリ(アトラスのタイルに UV を合わせる) */
 function makeGeometry(id: number): THREE.BoxGeometry {
   const g = new THREE.BoxGeometry(SIZE, SIZE, SIZE);
@@ -71,27 +80,58 @@ export class DropEntities {
     this.xpMat = new THREE.MeshBasicMaterial({ color: 0x80ff52, toneMapped: false });
   }
 
-  private createItemSprite(material: THREE.MeshBasicMaterial): THREE.Group {
+  private createItemSprite(material: THREE.MeshBasicMaterial, count: number): THREE.Group {
     if (!this.itemSpriteGeo) this.itemSpriteGeo = new THREE.PlaneGeometry(SIZE * 0.86, SIZE * 0.86);
     const sprite = new THREE.Group();
-    const front = new THREE.Mesh(this.itemSpriteGeo, material);
-    const cross = new THREE.Mesh(this.itemSpriteGeo, material);
-    cross.rotation.y = Math.PI / 2;
-    sprite.add(front, cross);
+    const copies = dropRenderCopies(count);
+    for (let i = 0; i < copies; i++) {
+      const plane = new THREE.Mesh(this.itemSpriteGeo, material);
+      // Ground items are flat item-model quads, layered slightly apart like Java's renderer.
+      plane.position.set(0, (copies - i - 1) * 0.006, (i - (copies - 1) / 2) * 0.025);
+      sprite.add(plane);
+    }
     return sprite;
+  }
+
+  private createBlockDropStack(itemId: number, count: number): THREE.Group {
+    let geometry = this.geos.get(itemId);
+    if (!geometry) this.geos.set(itemId, (geometry = makeGeometry(itemId)));
+    const stack = new THREE.Group();
+    const copies = dropRenderCopies(count);
+    for (let i = 0; i < copies; i++) {
+      const cube = new THREE.Mesh(geometry, this.mat);
+      const offset = (i - (copies - 1) / 2) * 0.025;
+      cube.position.set(offset, Math.abs(offset) * 0.25, offset);
+      stack.add(cube);
+    }
+    return stack;
+  }
+
+  private createDropMesh(itemId: number, count: number, material?: THREE.MeshBasicMaterial): THREE.Object3D {
+    if (itemDropTexturePath(BLOCKS[itemId])) {
+      // Do not render the block-atlas fallback while an item texture is loading:
+      // item-only entries can otherwise flash the default stone tile for a frame.
+      return material ? this.createItemSprite(material, count) : new THREE.Group();
+    }
+    return this.createBlockDropStack(itemId, count);
+  }
+
+  private installDropMesh(drop: Drop, material?: THREE.MeshBasicMaterial) {
+    if (drop.itemId === undefined) return;
+    const previous = drop.mesh;
+    const replacement = this.createDropMesh(drop.itemId, drop.count, material);
+    replacement.position.copy(previous.position);
+    replacement.rotation.copy(previous.rotation);
+    replacement.scale.copy(previous.scale);
+    this.group.remove(previous);
+    this.group.add(replacement);
+    drop.mesh = replacement;
   }
 
   private replaceWithItemSprites(itemId: number, material: THREE.MeshBasicMaterial) {
     for (const drop of this.map.values()) {
       if (drop.itemId !== itemId || drop.xp !== undefined) continue;
-      const previous = drop.mesh;
-      const replacement = this.createItemSprite(material);
-      replacement.position.copy(previous.position);
-      replacement.rotation.copy(previous.rotation);
-      replacement.scale.copy(previous.scale);
-      this.group.remove(previous);
-      this.group.add(replacement);
-      drop.mesh = replacement;
+      this.installDropMesh(drop, material);
     }
   }
 
@@ -140,6 +180,7 @@ export class DropEntities {
     const next = Number.isSafeInteger(count) ? Math.max(1, Math.min(64, count)) : 1;
     drop.count = next;
     drop.claimedAt = 0;
+    this.installDropMesh(drop, this.itemSpriteMaterials.get(drop.itemId));
   }
 
   add(eid: string, x: number, y: number, z: number, itemId: number, count = 1) {
@@ -147,15 +188,9 @@ export class DropEntities {
     const existing = this.map.get(eid);
     if (existing) { if (existing.itemId !== undefined) existing.count = normalizedCount; return; }
     if (!Number.isSafeInteger(itemId) || itemId < 1 || itemId >= BLOCKS.length || !BLOCKS[itemId]) return;
-    const spriteMaterial = itemDropTexturePath(BLOCKS[itemId]) ? this.itemSpriteMaterial(itemId) : null;
-    let mesh: THREE.Object3D;
-    if (spriteMaterial) {
-      mesh = this.createItemSprite(spriteMaterial);
-    } else {
-      let g = this.geos.get(itemId);
-      if (!g) this.geos.set(itemId, (g = makeGeometry(itemId)));
-      mesh = new THREE.Mesh(g, this.mat);
-    }
+    const hasItemSprite = !!itemDropTexturePath(BLOCKS[itemId]);
+    const spriteMaterial = hasItemSprite ? this.itemSpriteMaterial(itemId) : undefined;
+    const mesh = this.createDropMesh(itemId, normalizedCount, spriteMaterial ?? undefined);
     const d: Drop = {
       eid, itemId, count: normalizedCount, mesh, x: x + 0.5, y: y + SIZE / 2 + 0.05, z: z + 0.5, vy: 0, age: 0,
       phase: Math.random() * Math.PI * 2, landed: false, claimedAt: 0, born: performance.now(),
@@ -231,9 +266,10 @@ export class DropEntities {
         else if (world.isSolid(bx, Math.floor(d.y), bz) && d.y < 62) d.y += 1;
       }
 
-      const bob = d.landed ? Math.sin(d.age * 2.4 + d.phase) * 0.06 + 0.1 : 0;
+      // Java ItemEntityRenderer: a slow yaw rotation and a 0.1-block sine bob.
+      const bob = Math.sin(d.age * 2 + d.phase) * 0.1 + 0.1;
       d.mesh.position.set(d.x, d.y + bob, d.z);
-      d.mesh.rotation.y = d.age * 1.6 + d.phase;
+      d.mesh.rotation.y = d.age + d.phase;
 
       if (canPickup && d.age >= PICKUP_DELAY && (d.claimedAt === 0 || now - d.claimedAt > 1500)) {
         const dx = d.x - px, dy = d.y - cy, dz = d.z - pz;

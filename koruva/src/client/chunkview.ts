@@ -9,10 +9,15 @@ attribute vec4 color;
 varying vec2 vUv;
 varying vec4 vCol;
 varying float vDist;
+varying vec3 vViewPosition;
+varying vec3 vViewFaceNormal;
+attribute vec3 faceNormal;
 void main() {
   vUv = uv;
   vCol = color;
   vec4 mv = modelViewMatrix * vec4(position, 1.0);
+  vViewPosition = mv.xyz;
+  vViewFaceNormal = normalize(normalMatrix * faceNormal);
   vDist = length(mv.xyz);
   gl_Position = projectionMatrix * mv;
 }`;
@@ -24,11 +29,18 @@ uniform float uNear;
 uniform float uFar;
 uniform float uOpacity;
 uniform float uAlphaMode;
+uniform float uSpectatorInsideSolid;
 varying vec2 vUv;
 varying vec4 vCol;
 varying float vDist;
+varying vec3 vViewPosition;
+varying vec3 vViewFaceNormal;
 void main() {
   vec4 t = texture2D(map, vUv);
+  // Vanilla spectator X-ray: when the camera is inside a solid-render block,
+  // hide opaque faces whose outward normal points away from the camera.
+  if (uSpectatorInsideSolid > 0.5 && uAlphaMode < 0.5
+      && dot(normalize(vViewFaceNormal), normalize(-vViewPosition)) <= 0.0) discard;
   // 0=opaque (ignore source alpha), 1=cutout (alpha test), 2=blended (preserve alpha).
   if (uAlphaMode > 0.5 && uAlphaMode < 1.5 && t.a < 0.5) discard;
   vec3 c = t.rgb * vCol.rgb * mix(uLight, vec3(1.0), vCol.a);
@@ -59,6 +71,7 @@ export class ChunkView {
     uNear: { value: 40 },
     uFar: { value: 90 },
     uOpacity: { value: 1 },
+    uSpectatorInsideSolid: { value: 0 },
   };
   private solidMat: THREE.ShaderMaterial;
   private cutoutMat: THREE.ShaderMaterial;
@@ -113,6 +126,11 @@ export class ChunkView {
   setFog(near: number, far: number) {
     this.uniforms.uNear.value = near;
     this.uniforms.uFar.value = far;
+  }
+
+  /** Match vanilla spectator X-ray only while the camera occupies a full opaque block. */
+  setSpectatorInsideSolid(active: boolean) {
+    this.uniforms.uSpectatorInsideSolid.value = active ? 1 : 0;
   }
 
   /** 編集で変更されたチャンクは即時に再メッシュ(ちらつき防止) */
@@ -245,6 +263,7 @@ export class ChunkView {
     g.setAttribute("position", new THREE.BufferAttribute(data.positions, 3));
     g.setAttribute("uv", new THREE.BufferAttribute(data.uvs, 2));
     g.setAttribute("color", new THREE.BufferAttribute(data.colors, 4));
+    g.setAttribute("faceNormal", new THREE.BufferAttribute(data.faceNormals, 3));
     g.setIndex(new THREE.BufferAttribute(data.indices, 1));
     // Compute bounds from the actual emitted vertices. Some vanilla block models
     // extend beyond the nominal 0..16 block cube, so a fixed chunk-sized sphere

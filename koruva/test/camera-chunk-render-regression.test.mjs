@@ -173,3 +173,22 @@ test("solid, cutout, and blended block textures use different alpha policies", (
   assert.match(chunkView, /uAlphaMode: \{ value: 2 \}/);
   assert.match(chunkView, /float outAlpha = uAlphaMode < 1\.5 \? 1\.0 : t\.a \* uOpacity/);
 });
+
+
+test("spectator inside a full opaque block uses vanilla-style face visibility without changing other transparency layers", () => {
+  const main = read("../src/client/main.ts");
+  const mesher = read("../src/client/mesher.ts");
+  const chunkView = read("../src/client/chunkview.ts");
+  assert.match(main, /this\.gameMode === "spectator" && isFullOpaqueCubeBlock\(cameraBlockId\)/);
+  assert.match(main, /this\.view\.setSpectatorInsideSolid\(/);
+  assert.match(mesher, /export function isFullOpaqueCubeBlock\(id: number\): boolean/);
+  assert.match(mesher, /faceTarget\.faceNormals\.push\(\.\.\.normal\)/);
+  assert.match(chunkView, /uniform float uSpectatorInsideSolid/);
+  assert.match(chunkView, /uSpectatorInsideSolid > 0\.5 && uAlphaMode < 0\.5/);
+  assert.match(chunkView, /dot\(normalize\(vViewFaceNormal\), normalize\(-vViewPosition\)\) <= 0\.0/);
+  assert.match(chunkView, /uOpacity: \{ value: 0\.42 \}/);
+  assert.match(chunkView, /uOpacity: \{ value: 0\.68 \}/);
+  assert.match(chunkView, /this\.cutoutMat = new THREE\.ShaderMaterial/);
+  assert.match(chunkView, /this\.translucentMat = new THREE\.ShaderMaterial/);
+  assert.match(chunkView, /this\.liquidMat = new THREE\.ShaderMaterial/);
+});

@@ -12,7 +12,7 @@ import { blockMaterial, blockSoundFallback } from "../src/client/sound";
 import { applyMobHurtTint, MOB_HURT_FLASH_DURATION_MS, MOB_INTERPOLATION_DELAY_MS, interpolateMobPose, disposeMobResources } from "../src/client/mobs";
 import * as THREE from "three";
 import { CHUNK_SIZE, CHUNK_VOLUME, WORLD_HEIGHT } from "../shared/constants";
-import { buildChunkMesh } from "../src/client/mesher";
+import { buildChunkMesh, isFullOpaqueCubeBlock } from "../src/client/mesher";
 import type { Chunk } from "../src/client/world";
 
 test("mob hurt feedback applies a red tint and restores the original material color", () => {
@@ -124,6 +124,8 @@ test("a chunk border beside an unloaded chunk still emits its visible terrain fa
   assert.ok(mesh.solid);
   assert.equal(mesh.solid.vertexCount, 24, "one isolated cube must emit all six faces");
   assert.equal(mesh.solid.indices.length, 36);
+  assert.equal(mesh.solid.faceNormals.length, mesh.solid.vertexCount * 3,
+    "every emitted vertex must carry an outward face normal for spectator visibility");
 });
 
 test("adjacent solid blocks keep their shared face culled", () => {
@@ -184,6 +186,20 @@ test("legacy and vanilla glass are routed to the translucent render layer", () =
   assert.equal(mesh.liquid, null);
 });
 
+
+
+test("spectator X-ray is limited to full opaque cubes, matching vanilla solid-render checks", () => {
+  assert.equal(isFullOpaqueCubeBlock(B.STONE), true);
+  assert.equal(isFullOpaqueCubeBlock(B.BEDROCK), true);
+  assert.equal(isFullOpaqueCubeBlock(B.AIR), false);
+  assert.equal(isFullOpaqueCubeBlock(B.GLASS), false, "translucent glass must not trigger X-ray");
+  const leaves = MINECRAFT_BLOCK_TO_ID["minecraft:oak_leaves"];
+  assert.ok(leaves > 0);
+  assert.equal(isFullOpaqueCubeBlock(leaves), false, "alpha-cutout leaves must not trigger X-ray");
+  const slab = MINECRAFT_BLOCK_TO_ID["minecraft:oak_slab"];
+  assert.ok(slab > 0);
+  assert.equal(isFullOpaqueCubeBlock(slab), false, "partial shapes must not trigger X-ray");
+});
 
 test("vanilla cutout plants are emitted to their own model layer", () => {
   const birchSapling = MINECRAFT_BLOCK_TO_ID["minecraft:birch_sapling"];

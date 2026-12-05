@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {
+  blockHasFullSupportFace,
   canBlockStay,
   canPlaceBlockAt,
   blockToken,
@@ -13,7 +14,7 @@ import {
 import { getBlockDrops } from '../shared/gameplay.js';
 import { MINECRAFT_ITEM_TO_RUNTIME_ID } from '../shared/minecraft-item-runtime.js';
 
-const ids = { floor: 900001, torch: 900002, sand: 900003, doorLower: 900004, doorUpper: 900005, gate: 900006, bedFoot: 900007, bedHead: 900008, grass: 900009, farmland: 900010, wheat: 900011, water: 900012, sugarCane: 900013, lilyPad: 900014, cactus: 900015, sign: 900016, vine: 900017, repeater: 900018, endRod: 900019, bell: 900020, coral: 900021, seaPickle: 900022, chorusPlant: 900023, chorusFlower: 900024 };
+const ids = { floor: 900001, torch: 900002, sand: 900003, doorLower: 900004, doorUpper: 900005, gate: 900006, bedFoot: 900007, bedHead: 900008, grass: 900009, farmland: 900010, wheat: 900011, water: 900012, sugarCane: 900013, lilyPad: 900014, cactus: 900015, sign: 900016, vine: 900017, repeater: 900018, endRod: 900019, bell: 900020, coral: 900021, seaPickle: 900022, chorusPlant: 900023, chorusFlower: 900024, bottomSlab: 900025, topSlab: 900026, bottomStairs: 900027, topStairs: 900028, wallTorch: 900029, snow: 900030, suspiciousSand: 900031, suspiciousGravel: 900032 };
 const blocks = {
   [ids.floor]: { key: 'minecraft:stone', solid: true, placeable: true, shape: 'cube' },
   [ids.torch]: { key: 'minecraft:torch', solid: false, placeable: true, shape: 'thin' },
@@ -39,6 +40,14 @@ const blocks = {
   [ids.seaPickle]: { key: 'minecraft:sea_pickle', solid: false, placeable: true, shape: 'thin' },
   [ids.chorusPlant]: { key: 'minecraft:chorus_plant', solid: false, placeable: true, shape: 'thin' },
   [ids.chorusFlower]: { key: 'minecraft:chorus_flower', solid: false, placeable: true, shape: 'thin' },
+  [ids.bottomSlab]: { key: 'minecraft:stone_slab', solid: true, placeable: true, shape: 'slab', state: { type: 'bottom' } },
+  [ids.topSlab]: { key: 'minecraft:stone_slab', solid: true, placeable: true, shape: 'slab', state: { type: 'top' } },
+  [ids.bottomStairs]: { key: 'minecraft:stone_stairs', solid: true, placeable: true, shape: 'stairs', facing: 0, state: { half: 'bottom', shape: 'straight' } },
+  [ids.topStairs]: { key: 'minecraft:stone_stairs', solid: true, placeable: true, shape: 'stairs', facing: 0, state: { half: 'top', shape: 'straight' } },
+  [ids.wallTorch]: { key: 'minecraft:wall_torch', solid: false, placeable: true, shape: 'thin', state: { face: 'wall', facing: 'north' } },
+  [ids.snow]: { key: 'minecraft:snow', solid: true, placeable: true, shape: 'cube' },
+  [ids.suspiciousSand]: { key: 'minecraft:suspicious_sand', solid: true, placeable: true, shape: 'cube' },
+  [ids.suspiciousGravel]: { key: 'minecraft:suspicious_gravel', solid: true, placeable: true, shape: 'cube' },
 };
 
 function world(entries = []) {
@@ -61,9 +70,34 @@ test('plant blocks and air are replaceable while solid blocks are not', () => {
   assert.equal(isReplaceableBlock(ids.floor, blocks), false);
 });
 
-test('sand is treated as a gravity block', () => {
+test('sand and suspicious archaeology blocks are treated as gravity blocks', () => {
   assert.equal(isFallingBlock(ids.sand, blocks), true);
+  assert.equal(isFallingBlock(ids.suspiciousSand, blocks), true);
+  assert.equal(isFallingBlock(ids.suspiciousGravel, blocks), true);
   assert.equal(isFallingBlock(ids.floor, blocks), false);
+});
+
+test('snow layers are replaceable even though their collision definition is solid', () => {
+  assert.equal(isReplaceableBlock(ids.snow, blocks), true);
+  assert.equal(isReplaceableBlock(ids.bottomSlab, blocks), false);
+});
+
+test('support requires a complete sturdy face, respecting slab and stair halves', () => {
+  assert.equal(blockHasFullSupportFace(ids.floor, 'up', blocks), true);
+  assert.equal(blockHasFullSupportFace(ids.bottomSlab, 'up', blocks), false);
+  assert.equal(blockHasFullSupportFace(ids.bottomSlab, 'down', blocks), true);
+  assert.equal(blockHasFullSupportFace(ids.topSlab, 'up', blocks), true);
+  assert.equal(blockHasFullSupportFace(ids.topSlab, 'down', blocks), false);
+  assert.equal(blockHasFullSupportFace(ids.bottomStairs, 'up', blocks), false);
+  assert.equal(blockHasFullSupportFace(ids.bottomStairs, 'down', blocks), true);
+  assert.equal(blockHasFullSupportFace(ids.topStairs, 'up', blocks), true);
+  assert.equal(blockHasFullSupportFace(ids.topStairs, 'down', blocks), false);
+  assert.equal(blockHasFullSupportFace(ids.bottomSlab, 'north', blocks), false);
+});
+
+test('wall-attached blocks need a complete supporting side face', () => {
+  assert.equal(canBlockStay(world([[0, 1, 1, ids.floor]]), ids.wallTorch, 0, 1, 0, blocks), true);
+  assert.equal(canBlockStay(world([[0, 1, 1, ids.bottomSlab]]), ids.wallTorch, 0, 1, 0, blocks), false);
 });
 
 test('double doors use a paired vertical cell and fail as a pair if floor support is removed', () => {
@@ -72,6 +106,10 @@ test('double doors use a paired vertical cell and fail as a pair if floor suppor
   assert.equal(blockToken(ids.doorLower, blocks), blockToken(ids.doorUpper, blocks));
   const get = world([[2, 4, 3, ids.floor], [2, 5, 3, ids.doorLower], [2, 6, 3, ids.doorUpper]]);
   assert.equal(canBlockStay(get, ids.doorLower, 2, 5, 3, blocks), true);
+  const weakSupport = world([[2, 4, 3, ids.bottomSlab], [2, 5, 3, ids.doorLower], [2, 6, 3, ids.doorUpper]]);
+  assert.equal(canBlockStay(weakSupport, ids.doorLower, 2, 5, 3, blocks), false);
+  const upperSlabSupport = world([[2, 4, 3, ids.topSlab], [2, 5, 3, ids.doorLower], [2, 6, 3, ids.doorUpper]]);
+  assert.equal(canBlockStay(upperSlabSupport, ids.doorLower, 2, 5, 3, blocks), true);
   assert.equal(canBlockStay((x, y, z) => y === 6 && x === 2 && z === 3 ? ids.doorUpper : 0, ids.doorLower, 2, 5, 3, blocks), false);
 });
 
@@ -84,6 +122,8 @@ test('bed pair position follows its facing and head/foot state', () => {
   assert.deepEqual(pairedBlockPosition(ids.bedHead, 5, 8, 9, blocks), { x: 4, y: 8, z: 9 });
   const get = world([[4, 7, 9, ids.floor], [5, 7, 9, ids.floor], [4, 8, 9, ids.bedFoot], [5, 8, 9, ids.bedHead]]);
   assert.equal(canBlockStay(get, ids.bedFoot, 4, 8, 9, blocks), true);
+  const weakSupport = world([[4, 7, 9, ids.bottomSlab], [5, 7, 9, ids.floor], [4, 8, 9, ids.bedFoot], [5, 8, 9, ids.bedHead]]);
+  assert.equal(canBlockStay(weakSupport, ids.bedFoot, 4, 8, 9, blocks), false);
   assert.equal(canBlockStay((x, y, z) => x === 5 && y === 8 && z === 9 ? ids.bedHead : 0, ids.bedFoot, 4, 8, 9, blocks), false);
 });
 
@@ -153,6 +193,8 @@ test('client and room server route paired-block cleanup, support checks, and dim
   const client = fs.readFileSync(new URL('src/client/main.ts', root), 'utf8');
   const worker = fs.readFileSync(new URL('src/worker/room.ts', root), 'utf8');
   assert.match(client, /pairedBlockPosition\(id, cell\.x, cell\.y, cell\.z, BLOCKS\)/);
+  assert.match(client, /blockHasFullSupportFace\(this\.world\.get\(x, y - 1, z\), "up", BLOCKS\)/);
+  assert.match(worker, /blockHasFullSupportFace\(this\.blockAt\(x, y - 1, z, me\.dimensionId\), "up", BLOCKS\)/);
   assert.match(client, /resolveBlockStateChanges\(get, cell\.x, cell\.y, cell\.z\)/);
   assert.match(client, /const affected = new Map/);
   assert.match(worker, /pairedBlockPosition\(brokenBlockId, x, y, z, BLOCKS\)/);

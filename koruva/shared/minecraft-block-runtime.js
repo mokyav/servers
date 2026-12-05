@@ -13,12 +13,12 @@ const baseByToken = Object.create(null);
 const genericStateIdsByToken = Object.create(null);
 
 function stateKey(kind, state) {
-  if (kind === "stairs") return `${state.facing}|${state.half}|${state.shape}`;
-  if (kind === "slab") return `${state.type}`;
-  if (kind === "door") return `${state.facing}|${state.half}|${state.hinge}|${state.open ? 1 : 0}`;
-  if (kind === "gate") return `${state.facing}|${state.open ? 1 : 0}|${state.in_wall ? 1 : 0}`;
-  if (kind === "trapdoor") return `${state.facing}|${state.half}|${state.open ? 1 : 0}`;
-  if (kind === "fence" || kind === "pane") return `${state.connections}`;
+  if (kind === "stairs") return `${state.facing}|${state.half}|${state.shape}|${state.waterlogged === true ? 1 : 0}`;
+  if (kind === "slab") return `${state.type}|${state.waterlogged === true ? 1 : 0}`;
+  if (kind === "door") return `${state.facing}|${state.half}|${state.hinge}|${state.open ? 1 : 0}|${state.powered === true ? 1 : 0}`;
+  if (kind === "gate") return `${state.facing}|${state.open ? 1 : 0}|${state.in_wall ? 1 : 0}|${state.powered === true ? 1 : 0}`;
+  if (kind === "trapdoor") return `${state.facing}|${state.half}|${state.open ? 1 : 0}|${state.powered === true ? 1 : 0}|${state.waterlogged === true ? 1 : 0}`;
+  if (kind === "fence" || kind === "pane") return `${state.connections}|${state.waterlogged === true ? 1 : 0}`;
   if (kind === "cube") return Object.entries(state).sort(([a], [b]) => a.localeCompare(b)).map(([key, value]) => `${key}=${value}`).join(",") || "default";
   return "default";
 }
@@ -81,7 +81,11 @@ for (const key of MINECRAFT_BLOCK_IDS) {
       id = nextId++;
     }
     variantsByKey[variantKey] = id;
-    stateById[id] = { token, kind, state: { ...state } };
+    stateById[id] = { token, kind, state: {
+      ...state,
+      ...(kind === "stairs" || kind === "slab" || kind === "trapdoor" || (kind === "fence" && !token.endsWith("_wall")) || kind === "pane" ? { waterlogged: false } : {}),
+      ...(kind === "door" || kind === "gate" || kind === "trapdoor" ? { powered: false } : {}),
+    } };
   }
 }
 
@@ -105,6 +109,43 @@ for (const [token, states] of Object.entries(MINECRAFT_GENERIC_BLOCKSTATE_VARIAN
   if (candidates.length) genericStateIdsByToken[token] = candidates;
 }
 
+// Append vanilla waterlogged/powered variants after all historic IDs.
+const extendedTokens = new Set();
+for (const meta of Object.values(stateById)) {
+  if (meta?.kind === "stairs" || meta?.kind === "slab" || meta?.kind === "door" || meta?.kind === "gate" ||
+      meta?.kind === "trapdoor" || meta?.kind === "pane" ||
+      (meta?.kind === "fence" && !meta.token.endsWith("_wall"))) extendedTokens.add(meta.token);
+}
+for (const token of extendedTokens) {
+  const kind = kindFor(token);
+  const source = Object.entries(stateById)
+    .filter(([, meta]) => meta?.token === token && meta.kind === kind)
+    .map(([id, meta]) => ({ id: Number(id), state: { ...meta.state } }));
+  for (const entry of source) {
+    const variants = [];
+    if ((kind === "stairs" || kind === "slab" || kind === "trapdoor" || kind === "pane" ||
+        (kind === "fence" && !token.endsWith("_wall"))) &&
+        entry.state.waterlogged !== true && !(kind === "slab" && entry.state.type === "double")) {
+      variants.push({ ...entry.state, waterlogged: true });
+    }
+    if ((kind === "door" || kind === "gate" || kind === "trapdoor") && entry.state.powered !== true) {
+      variants.push({ ...entry.state, powered: true });
+    }
+    if (kind === "trapdoor" && entry.state.powered !== true && entry.state.waterlogged !== true) {
+      variants.push({ ...entry.state, powered: true, waterlogged: true });
+    }
+    for (const state of variants) {
+      const variantKey = `minecraft:${token}|${stateKey(kind, state)}`;
+      if (variantsByKey[variantKey] !== undefined) continue;
+      if (nextId >= 65535) throw new Error("Minecraft block-state runtime IDs exceed Uint16 chunk capacity");
+      const id = nextId++;
+      variantsByKey[variantKey] = id;
+      stateById[id] = { token, kind, state: { ...state } };
+    }
+  }
+}
+if (nextId >= 65535) throw new Error("Minecraft block-state runtime IDs exceed Uint16 chunk capacity");
+
 export const MINECRAFT_BLOCK_RUNTIME_ID_END = legacyEnd;
 export const MINECRAFT_BLOCK_STATE_RUNTIME_ID_END = nextId - 1;
 export const MINECRAFT_BLOCK_RUNTIME_STATE_COUNT = MINECRAFT_BLOCK_STATE_RUNTIME_ID_END - MINECRAFT_BLOCK_RUNTIME_ID_START + 1;
@@ -119,20 +160,32 @@ export function minecraftBlockVariantId(identifier, state = {}) {
   if (!base) return undefined;
   const token = key.slice("minecraft:".length);
   const kind = kindFor(token);
-  const defaults = kind === "stairs" ? { facing: "north", half: "bottom", shape: "straight" }
-    : kind === "slab" ? { type: "bottom" }
-      : kind === "door" ? { facing: "north", half: "lower", hinge: "left", open: false }
-        : kind === "gate" ? { facing: "north", open: false, in_wall: false }
-        : kind === "trapdoor" ? { facing: "north", half: "bottom", open: false }
-          : kind === "fence" || kind === "pane" ? { connections: 0 } : {};
+  const defaults = kind === "stairs" ? { facing: "north", half: "bottom", shape: "straight", waterlogged: false }
+    : kind === "slab" ? { type: "bottom", waterlogged: false }
+      : kind === "door" ? { facing: "north", half: "lower", hinge: "left", open: false, powered: false }
+        : kind === "gate" ? { facing: "north", open: false, in_wall: false, powered: false }
+        : kind === "trapdoor" ? { facing: "north", half: "bottom", open: false, powered: false, waterlogged: false }
+          : kind === "fence" || kind === "pane" ? { connections: 0, waterlogged: false } : {};
   const normalized = { ...defaults, ...state };
   const exact = variantsByKey[`${key}|${stateKey(kind, normalized)}`];
   if (exact !== undefined) return exact;
-  if (kind === "cube" && Object.keys(state).length) {
+  if (Object.keys(state).length) {
     const patch = Object.entries(state).map(([k, v]) => [k, String(v)]);
     const matches = (genericStateIdsByToken[token] ?? []).filter((candidate) => patch.every(([k, v]) => String(candidate.state[k]) === v));
     matches.sort((a, b) => Object.keys(a.state).length - Object.keys(b.state).length || a.id - b.id);
     if (matches.length) return matches[0].id;
   }
   return base;
+}
+
+/** Resolve an added fluid/redstone-only state to the original vanilla model/shape ID. */
+export function minecraftBlockVisualRuntimeId(id) {
+  const meta = MINECRAFT_BLOCK_STATE_BY_RUNTIME_ID[id];
+  if (!meta?.state) return id;
+  const state = { ...meta.state };
+  let changed = false;
+  if (state.waterlogged === true) { state.waterlogged = false; changed = true; }
+  if (state.powered === true) { state.powered = false; changed = true; }
+  if (!changed) return id;
+  return minecraftBlockVariantId(`minecraft:${meta.token}`, state) ?? id;
 }

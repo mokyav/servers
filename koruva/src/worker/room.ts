@@ -23,6 +23,7 @@ import {
   NAME_RULE, isValidSet, nameKey, sanitizeChat, sanitizeMode, sanitizeRot, sanitizeSkin, sanitizeToken, sanitizeVec3, validateName,
 } from "../../shared/validate";
 import { BLOCK_COUNT, B, BLOCKS, INVENTORY_ITEMS, PLACEABLE, blockItemId, blockOccupiesSubcell, blockStateVariantId, resolveBlockStateChanges, MINECRAFT_BLOCK_TO_ID, MINECRAFT_ITEM_TO_RUNTIME_ID } from "../../shared/blocks";
+import { parseBlockCoordinate, parseBlockStateSpec } from "../../shared/blockstate.js";
 import { craftFromGrid, craftGridForRecipe, craftRecipeFitsGrid, createCraftRecipes, getBlockDrop, getBlockDropCount, getBlockDrops, miningTimeSeconds, resolveInitialInventory } from "../../shared/gameplay.js";
 import { addEffect, addExhaustion, applyDamage, applyFood, canAdventureEdit, clearEffect, createVitals, EFFECT_DEFS, normalizeVitals, tickVitals, type DamageCause, type Difficulty, type PlayerVitals } from "../../shared/vitals";
 import { FOOD_DEFS, FOOD_ITEM_KEYS, foodIdForItemKey } from "../../shared/food";
@@ -3148,6 +3149,59 @@ export class Room extends DurableObject<Env> {
     }
     if(cmd === "effect") { await this.effectCommand(ws,me,args); return; }
     if(cmd === "difficulty") { const value=(args[0]??"").toLowerCase();if(value!=="easy"&&value!=="normal"&&value!=="hard"){this.sys(ws,"使い方: /difficulty easy | normal | hard");return;}this.difficulty=value;await this.ctx.storage.put("meta",{...(this.meta??{}),difficulty:value});this.sys(ws,`難易度を ${value} にしました`);return; }
+    if (cmd === "setblock") {
+      const [xRaw, yRaw, zRaw, blockRaw, modeRaw = "replace", ...extra] = args;
+      if (!xRaw || !yRaw || !zRaw || !blockRaw || extra.length || (modeRaw !== "replace" && modeRaw !== "keep")) {
+        this.sys(ws, "使い方: /setblock <x> <y> <z> <block>[properties] [replace|keep]");
+        return;
+      }
+      const x = parseBlockCoordinate(xRaw, me.p[0]);
+      const y = parseBlockCoordinate(yRaw, me.p[1]);
+      const z = parseBlockCoordinate(zRaw, me.p[2]);
+      if (x === null || y === null || z === null) {
+        this.sys(ws, "座標が正しくありません（絶対座標または ~ / ~offset を指定）");
+        return;
+      }
+      const parsed = parseBlockStateSpec(blockRaw);
+      if (!parsed.ok) { this.sys(ws, parsed.error); return; }
+      const blockId = parsed.value.id, def = BLOCKS[blockId];
+      if (!isValidSet(x, y, z, blockId)) {
+        this.sys(ws, "指定した座標またはブロックIDは設置できません");
+        return;
+      }
+      if (blockId !== B.AIR && (!def?.placeable || def.itemOnly || blockId === B.WATER || blockId === B.LAVA ||
+          (def.shape === "door" && !def.key.endsWith("_fence_gate")) || def.key.endsWith("_bed"))) {
+        this.sys(ws, "このブロックは /setblock の1ブロック配置に未対応です");
+        return;
+      }
+      const current = this.blockAt(x, y, z, me.dimensionId);
+      if (modeRaw === "keep" && current !== B.AIR) {
+        this.sys(ws, "ブロックは変更されませんでした（keep: 空気ではありません）");
+        return;
+      }
+      const get = (bx: number, by: number, bz: number) => this.blockAt(bx, by, bz, me.dimensionId);
+      if (blockId > 0 && requiresBlockSupport(blockId, BLOCKS) && !canBlockStay(get, blockId, x, y, z, BLOCKS)) {
+        this.sys(ws, "設置に必要な支えブロックがありません");
+        return;
+      }
+      if (current === blockId) {
+        this.sys(ws, "指定されたブロック状態は既に設置されています");
+        return;
+      }
+      if (!this.take(me.setB, 30, 20)) {
+        this.sys(ws, "ブロック変更が多すぎます。少し待ってから再実行してください");
+        return;
+      }
+      if (!await this.applyEdit(x, y, z, blockId, me.dimensionId)) {
+        this.sys(ws, "ブロックを変更できませんでした");
+        return;
+      }
+      this.broadcastDimension({ t: "set", x, y, z, b: blockId, id: me.id }, me.dimensionId);
+      await this.updateBlockStatesAt(x, y, z, me.dimensionId);
+      this.sys(ws, `設置しました: ${parsed.value.key} (${x} ${y} ${z})`);
+      return;
+    }
+
     if (cmd === "give") {
       const [who, rawItem, countRaw] = args; const itemKey = (rawItem ?? "").toLowerCase().replace(/^minecraft:/, ""); const count = Number(countRaw);
       if (!who || !Number.isInteger(count) || count < 1 || count > 64) { this.sys(ws, "使い方: /give <player|@a|@s> <itemId|foodId> <1..64>"); return; }

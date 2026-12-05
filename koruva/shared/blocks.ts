@@ -1,6 +1,6 @@
 import { MINECRAFT_BLOCK_IDS } from "./minecraft-block-catalog.js";
 import { MINECRAFT_BLOCK_TEXTURE_MAP } from "./minecraft-block-texture-map.js";
-import { MINECRAFT_BLOCK_RUNTIME_ID_END, MINECRAFT_BLOCK_STATE_RUNTIME_ID_END, MINECRAFT_BLOCK_RUNTIME_ID_START, MINECRAFT_BLOCK_TO_RUNTIME_ID, MINECRAFT_BLOCK_STATE_BY_RUNTIME_ID, minecraftBlockVariantId } from "./minecraft-block-runtime.js";
+import { MINECRAFT_BLOCK_RUNTIME_ID_END, MINECRAFT_BLOCK_STATE_RUNTIME_ID_END, MINECRAFT_BLOCK_RUNTIME_ID_START, MINECRAFT_BLOCK_TO_RUNTIME_ID, MINECRAFT_BLOCK_STATE_BY_RUNTIME_ID, minecraftBlockVariantId, minecraftBlockVisualRuntimeId } from "./minecraft-block-runtime.js";
 import { MINECRAFT_ITEM_IDS } from "./minecraft-item-catalog.js";
 import { MINECRAFT_ITEM_TEXTURE_MAP } from "./minecraft-item-texture-map.js";
 import { MINECRAFT_ITEM_NAMES } from "./minecraft-item-name-map.js";
@@ -357,6 +357,7 @@ export function resolveBlockStateChanges(get: (x: number, y: number, z: number) 
     const token = MINECRAFT_BLOCK_STATE_BY_RUNTIME_ID[id]?.token;
     if (!token) continue;
     if (defn.shape === "fence" || defn.shape === "pane") {
+      const state = defn.state ?? {};
       let mask = 0;
       for (const d of dirs) {
         const neighborId = get(pos.x + d.dx, pos.y, pos.z + d.dz), neighbor = BLOCKS[neighborId];
@@ -366,7 +367,7 @@ export function resolveBlockStateChanges(get: (x: number, y: number, z: number) 
           : neighbor.shape === "fence" || neighbor.shape === "door" || (neighbor.solid && neighbor.shape === "cube");
         if (joins) mask |= d.bit;
       }
-      const next = minecraftBlockVariantId(token, { connections: mask });
+      const next = minecraftBlockVariantId(token, { connections: mask, waterlogged: state.waterlogged === true });
       if (next !== undefined && next !== id) changes.push({ ...pos, id: next });
     } else if (defn.shape === "door" && defn.key.includes("_fence_gate")) {
       const facing = defn.facing;
@@ -391,7 +392,7 @@ export function resolveBlockStateChanges(get: (x: number, y: number, z: number) 
       else if (candidate(frontX, frontZ, rightFacing) && !candidate(backX, backZ, rightFacing)) shape = "outer_right";
       else if (candidate(backX, backZ, leftFacing)) shape = "inner_left";
       else if (candidate(backX, backZ, rightFacing)) shape = "inner_right";
-      const next = minecraftBlockVariantId(token, { facing: ["north", "east", "south", "west"][facing], half, shape });
+      const next = minecraftBlockVariantId(token, { facing: ["north", "east", "south", "west"][facing], half, shape, waterlogged: state.waterlogged === true });
       if (next !== undefined && next !== id) changes.push({ ...pos, id: next });
     }
   }
@@ -410,10 +411,14 @@ function facingVector(facing: number): [number, number] {
 /** Pre-decoded occupancy masks generated from the official vanilla block model elements. */
 const MODEL_OCCUPANCY_MASKS: Array<bigint | null> = MINECRAFT_BLOCK_OCCUPANCY.map((mask) => mask ? BigInt(`0x${mask}`) : null);
 const FULL_BLOCK_OCCUPANCY_MASK = (1n << 64n) - 1n;
+function modelOccupancyMask(id: number): bigint | null | undefined {
+  const direct = MODEL_OCCUPANCY_MASKS[id];
+  return direct !== undefined ? direct : MODEL_OCCUPANCY_MASKS[minecraftBlockVisualRuntimeId(id)];
+}
 
 /** True when a nominal cube has a non-empty, non-full vanilla model collision mask. */
 export function blockHasPartialModelShape(id: number): boolean {
-  const mask = MODEL_OCCUPANCY_MASKS[id];
+  const mask = modelOccupancyMask(id);
   return mask !== null && mask !== undefined && mask !== 0n && mask !== FULL_BLOCK_OCCUPANCY_MASK;
 }
 
@@ -421,7 +426,7 @@ export function blockHasPartialModelShape(id: number): boolean {
 export function blockOccupiesSubcell(id: number, qx: number, qy: number, qz: number): boolean {
   const d = BLOCKS[id];
   if (!d || !d.solid || qx < 0 || qy < 0 || qz < 0 || qx >= 4 || qy >= 4 || qz >= 4) return false;
-  const modelMask = MODEL_OCCUPANCY_MASKS[id];
+  const modelMask = modelOccupancyMask(id);
   if (modelMask !== undefined && modelMask !== null && modelMask !== 0n) {
     return ((modelMask >> BigInt(qy * 16 + qz * 4 + qx)) & 1n) === 1n;
   }

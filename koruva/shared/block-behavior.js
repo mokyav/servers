@@ -1,4 +1,5 @@
-import { MINECRAFT_BLOCK_STATE_BY_RUNTIME_ID } from "./minecraft-block-runtime.js";
+import { MINECRAFT_BLOCK_STATE_BY_RUNTIME_ID, MINECRAFT_BLOCK_TO_RUNTIME_ID } from "./minecraft-block-runtime.js";
+import { MINECRAFT_BLOCK_OCCUPANCY } from "./minecraft-block-occupancy.js";
 
 const DIR = Object.freeze({
   north: [0, 0, -1], east: [1, 0, 0], south: [0, 0, 1], west: [-1, 0, 0],
@@ -6,7 +7,7 @@ const DIR = Object.freeze({
 });
 const FLOOR_ATTACHED = /(?:^|_)(?:sapling|flower|poppy|dandelion|tulip|orchid|daisy|allium|azure_bluet|cornflower|lily_of_the_valley|wither_rose|rose_bush|sunflower|lilac|peony|pink_petals|wildflowers|torchflower|pitcher_plant|red_mushroom|brown_mushroom|torch|redstone_torch|soul_torch|rail|powered_rail|detector_rail|activator_rail|repeater|comparator|carpet|pressure_plate|redstone_wire|tripwire|tripwire_hook|lever|button|candle|candle_cake|cake|coral_fan|dead_bush|fern|short_grass|tall_grass|large_fern|seagrass|kelp|sugar_cane|cactus|wheat|carrots|potatoes|beetroots|nether_wart|sweet_berry_bush|bamboo|bamboo_sapling|melon_stem|pumpkin_stem|lily_pad|sea_pickle|small_dripleaf|big_dripleaf|chorus_flower|flower_pot|potted_[a-z0-9_]+)$/;
 const WALL_ATTACHED = /(?:^|_)(?:wall_torch|wall_sign|wall_hanging_sign|wall_banner|wall_head|wall_skull|ladder|wall_lever|wall_button)$/;
-const FALLING = /^(?:sand|red_sand|gravel|(?:white|orange|magenta|light_blue|yellow|lime|pink|gray|light_gray|cyan|purple|blue|brown|green|red|black)_concrete_powder|anvil|chipped_anvil|damaged_anvil|pointed_dripstone|dragon_egg)$/;
+const FALLING = /^(?:sand|red_sand|gravel|suspicious_sand|suspicious_gravel|(?:white|orange|magenta|light_blue|yellow|lime|pink|gray|light_gray|cyan|purple|blue|brown|green|red|black)_concrete_powder|anvil|chipped_anvil|damaged_anvil|pointed_dripstone|dragon_egg)$/;
 const FLOOR_TOKENS = new Set(["grass", "grass_block", "dirt", "coarse_dirt", "podzol", "mycelium", "rooted_dirt", "moss_block", "mud", "farmland", "sand", "red_sand", "gravel", "soul_sand", "soul_soil", "clay", "netherrack", "crimson_nylium", "warped_nylium"]);
 const PLANT_SOIL = new Set(["grass_block", "dirt", "coarse_dirt", "podzol", "mycelium", "rooted_dirt", "moss_block", "mud", "farmland", "sand", "red_sand", "soul_sand", "soul_soil", "crimson_nylium", "warped_nylium"]);
 
@@ -20,11 +21,73 @@ export function blockToken(id, blocks) {
   return tokenFor(id, blocks);
 }
 
+const OPPOSITE_FACE = Object.freeze({
+  north: "south", south: "north", east: "west", west: "east", up: "down", down: "up",
+});
+
+/** True when the requested side is a complete, sturdy 4x4 face of the block. */
+export function blockHasFullSupportFace(id, face, blocks) {
+  const def = blocks?.[id];
+  if (!def?.solid || !["north", "east", "south", "west", "up", "down"].includes(face)) return false;
+
+  const directMask = MINECRAFT_BLOCK_OCCUPANCY[id];
+  let mask = typeof directMask === "string" ? BigInt("0x" + directMask) : null;
+  // State variants share a model family. Only use the family mask for nominal cubes:
+  // slab/stair state (top vs. bottom) must be evaluated from its own state below.
+  if (mask === null && def.shape === "cube") {
+    const token = tokenFor(id, blocks);
+    const baseId = MINECRAFT_BLOCK_TO_RUNTIME_ID["minecraft:" + token];
+    const familyMask = Number.isInteger(baseId) ? MINECRAFT_BLOCK_OCCUPANCY[baseId] : null;
+    if (typeof familyMask === "string") mask = BigInt("0x" + familyMask);
+  }
+
+  if (mask !== null) {
+    for (let v = 0; v < 4; v++) for (let u = 0; u < 4; u++) {
+      let qx, qy, qz;
+      if (face === "up" || face === "down") {
+        qx = u; qz = v; qy = face === "up" ? 3 : 0;
+      } else if (face === "north" || face === "south") {
+        qx = u; qy = v; qz = face === "north" ? 0 : 3;
+      } else {
+        qz = u; qy = v; qx = face === "east" ? 3 : 0;
+      }
+      const bit = BigInt(qy * 16 + qz * 4 + qx);
+      if (((mask >> bit) & 1n) === 0n) return false;
+    }
+    return true;
+  }
+
+  const state = def.state ?? {};
+  if (def.shape === "slab") {
+    if (state.type === "double") return true;
+    return face === "up" ? state.type === "top"
+      : face === "down" ? state.type === "bottom" : false;
+  }
+  if (def.shape === "stairs") {
+    return face === "up" ? state.half === "top"
+      : face === "down" ? state.half !== "top" : false;
+  }
+  // A cube without a generated partial-model mask uses the standard full-cube shape.
+  return def.shape === undefined || def.shape === "cube";
+}
+
+function faceFromSupportToBlock(x, y, z, support) {
+  if (x > support.x) return "east";
+  if (x < support.x) return "west";
+  if (y > support.y) return "up";
+  if (y < support.y) return "down";
+  if (z > support.z) return "south";
+  if (z < support.z) return "north";
+  return null;
+}
+
 export function isReplaceableBlock(id, blocks) {
   if (!Number.isInteger(id) || id === 0) return true;
   const def = blocks?.[id];
   if (!def || def.render === "liquid") return true;
   const token = tokenFor(id, blocks);
+  // Java snow layers are replaceable even though their block definition is marked solid.
+  if (token === "snow") return true;
   return !def.solid && (FLOOR_ATTACHED.test(token) || /(?:^|_)(?:vine|glow_lichen|lichen|fire|soul_fire|snow|dead_bush|cobweb|spore_blossom|hanging_roots)$/.test(token));
 }
 
@@ -131,10 +194,10 @@ export function canBlockStay(get, id, x, y, z, blocks) {
     if (attached.length) return attached.some(face => {
       const [dx, , dz] = DIR[face];
       const neighbor = get(x + dx, y, z + dz);
-      return neighbor > 0 && !!blocks?.[neighbor]?.solid;
+      return blockHasFullSupportFace(neighbor, OPPOSITE_FACE[face], blocks);
     });
     const above = get(x, y + 1, z);
-    return above > 0 && !!blocks?.[above]?.solid;
+    return blockHasFullSupportFace(above, "down", blocks);
   }
   if (def.shape === "door" && !token.endsWith("_fence_gate")) {
     const otherY = def.state?.half === "upper" ? y - 1 : y + 1;
@@ -142,13 +205,13 @@ export function canBlockStay(get, id, x, y, z, blocks) {
     if (other <= 0 || blocks?.[other]?.shape !== "door" || tokenFor(other, blocks) !== token) return false;
     if (def.state?.half !== "upper") {
       const below = get(x, y - 1, z);
-      return !!blocks?.[below]?.solid;
+      return blockHasFullSupportFace(below, "up", blocks);
     }
     return true;
   }
   if (token.endsWith("_bed")) {
     const below = get(x, y - 1, z);
-    if (!blocks?.[below]?.solid) return false;
+    if (!blockHasFullSupportFace(below, "up", blocks)) return false;
     const facing = typeof def.state?.facing === "string" ? def.state.facing : "north";
     const [dx, , dz] = DIR[facing] ?? DIR.north;
     const isHead = def.state?.part === "head";
@@ -188,7 +251,8 @@ export function canBlockStay(get, id, x, y, z, blocks) {
   if (token === "cactus") return [
     get(x + 1, y, z), get(x - 1, y, z), get(x, y, z + 1), get(x, y, z - 1),
   ].every(neighbor => neighbor === 0 || !blocks?.[neighbor]?.solid) && (tokenFor(supportId, blocks) === "sand" || tokenFor(supportId, blocks) === "red_sand" || tokenFor(supportId, blocks) === "cactus");
-  return true;
+  const supportFace = faceFromSupportToBlock(x, y, z, support);
+  return supportFace !== null && blockHasFullSupportFace(supportId, supportFace, blocks);
 }
 
 export function canPlaceBlockAt(get, id, x, y, z, blocks) {

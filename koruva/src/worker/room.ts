@@ -3188,6 +3188,10 @@ export class Room extends DurableObject<Env> {
         this.sys(ws, "指定されたブロック状態は既に設置されています");
         return;
       }
+      if (!this.take(me.setB, 30, 20)) {
+        this.sys(ws, "ブロック変更が多すぎます。少し待ってから再実行してください");
+        return;
+      }
       if (!await this.applyEdit(x, y, z, blockId, me.dimensionId)) {
         this.sys(ws, "ブロックを変更できませんでした");
         return;

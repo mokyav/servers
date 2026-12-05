@@ -307,7 +307,10 @@ class Game {
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
     this.scene.add(this.worldRoot);
-    this.worldRoot.add(this.view.group, this.sky.group, this.remotes.group, this.drops.group, this.mobModels.group, this.projectileEntities.group);
+    // Sky is camera-centred in camera-local coordinates, so it stays a direct
+    // scene child while terrain/entities are shifted by the world render origin.
+    this.scene.add(this.sky.group);
+    this.worldRoot.add(this.view.group, this.remotes.group, this.drops.group, this.mobModels.group, this.projectileEntities.group);
     this.worldRoot.add(this.effectParticles.group);
     this.camera.rotation.order = "YXZ";
     this.scene.add(this.camera);

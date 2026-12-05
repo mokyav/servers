@@ -3849,13 +3849,6 @@ class Game {
         const lookY = -Math.sin(this.pitch);
         const fluidAbove = inLiquid(this.world, b.x, b.y + 0.9, b.z);
         applyWaterVerticalInput(b, lookY, jump, this.sneaking, fluidAbove);
-      } else if (jump && this.jumpDelayTicks === 0) {
-        // A player whose feet are in shallow water but whose head is above it
-        // still needs a jump impulse to leave the water.
-        const jumpBoost = this.effectAmp("jump_boost");
-        const jumpPower = (0.42 + Math.max(0, jumpBoost + 1) * 0.1) * 20;
-        b.vy = Math.max(b.vy, jumpPower);
-        this.jumpDelayTicks = 10;
       }
       const depthStrider = getItemEnchantment(this.itemEnchantments, this.armorSlots[3] ?? 0, "depth_strider");
       const waterEfficiency = Math.min(1, depthStrider / 3) * (b.onGround ? 1 : 0.5);

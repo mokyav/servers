@@ -242,6 +242,9 @@ ok(sneaking.x < 1.36, `スニーク中は足場の端で止まる x=${sneaking.x
   const shallowSurface = { vy: 0 };
   applyWaterVerticalInput(shallowSurface, 1, false, false, false);
   ok(shallowSurface.vy === 0, "水面上に水がないとき視点だけで上昇しない");
+  const surfaceJump = { vy: 0 };
+  applyWaterVerticalInput(surfaceJump, 0, true, false, false);
+  ok(surfaceJump.vy === 0, "水面付近で頭上に水がないときジャンプ入力で跳ねない");
 
   const ordinaryWater = vanillaWaterMovementParameters(0.1, false, 0, false);
   ok(Math.abs(ordinaryWater.movementSpeedPerTick - 0.02) < 1e-9, "vanilla water input starts at 0.02 blocks/tick");

@@ -59,6 +59,7 @@ export type ClientMsg =
   | { t: "shoot"; weaponId: number; slotKey: string }
   | { t: "anvil"; x: number; y: number; z: number; operation: "combine" | "rename"; firstSlot: string; secondSlot?: string; rename?: string }
   | { t: "grindstone"; x: number; y: number; z: number; firstSlot: string; secondSlot?: string }
+  | { t: "smithing"; x: number; y: number; z: number; templateSlot: string; baseSlot: string; additionSlot: string }
   | { t: "use-item"; itemId: number }
   | { t: "fish"; itemId: number; slotKey: string }
   | { t: "end-crystal-place"; x: number; y: number; z: number; itemId: number }

@@ -323,11 +323,11 @@ class Game {
     this.net.onPing = () => { if (!$("playerlist").hidden) this.showPlayers(true); };
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
-    this.scene.add(this.worldRoot);
-    // Sky is camera-centred in camera-local coordinates, so it stays a direct
-    // scene child while terrain/entities are shifted by the world render origin.
+    this.scene.add(this.worldRoot, this.entityRoot);
+    // Sky and dynamic entities use camera-local coordinates; only chunk geometry
+    // is parented to the negatively rebased worldRoot.
     this.scene.add(this.sky.group);
-    this.worldRoot.add(this.view.group, this.entityRoot);
+    this.worldRoot.add(this.view.group);
     this.entityRoot.add(this.remotes.group, this.drops.group, this.mobModels.group, this.projectileEntities.group, this.effectParticles.group);
     this.camera.rotation.order = "YXZ";
     this.scene.add(this.camera);
@@ -4142,7 +4142,6 @@ class Game {
     this.renderOriginX = nextX;
     this.renderOriginZ = nextZ;
     this.worldRoot.position.set(-nextX, 0, -nextZ);
-    this.entityRoot.position.set(nextX, 0, nextZ);
     this.remotes.setRenderOrigin(nextX, nextZ);
     this.drops.setRenderOrigin(nextX, nextZ);
     this.mobModels.setRenderOrigin(nextX, nextZ);

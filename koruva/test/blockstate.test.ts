@@ -48,6 +48,8 @@ assert.equal(parseBlockStateSpec("oak_fence[connections=3]").ok, false);
 assert.equal(parseBlockStateSpec("not_a_real_block").ok, false);
 assert.equal(parseBlockStateSpec("oak_stairs[]").ok, false);
 assert.equal(parseBlockStateSpec("moss_block").ok, true);
+assert.equal(parseBlockStateSpec("pale_moss_carpet[bottom=false]").ok, false);
+assert.equal(parseBlockStateSpec("pale_moss_carpet[bottom=false,east=none,north=none,south=none,west=none]").ok, true);
 
 assert.equal(parseBlockCoordinate("~", 12.9), 12);
 assert.equal(parseBlockCoordinate("~1.2", 12.9), 14);

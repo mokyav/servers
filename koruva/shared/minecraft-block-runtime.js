@@ -131,6 +131,9 @@ for (const token of extendedTokens) {
     if ((kind === "door" || kind === "gate" || kind === "trapdoor") && entry.state.powered !== true) {
       variants.push({ ...entry.state, powered: true });
     }
+    if (kind === "trapdoor" && entry.state.powered !== true && entry.state.waterlogged !== true) {
+      variants.push({ ...entry.state, powered: true, waterlogged: true });
+    }
     for (const state of variants) {
       const variantKey = `minecraft:${token}|${stateKey(kind, state)}`;
       if (variantsByKey[variantKey] !== undefined) continue;

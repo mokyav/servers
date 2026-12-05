@@ -37,6 +37,8 @@ export function isValidSoloSave(value) {
   if (p.stackData !== undefined && !validStackData(p.stackData)) return false;
   if (p.health !== undefined && !finite(p.health)) return false;
   if (p.hunger !== undefined && !finite(p.hunger)) return false;
+  if (value.gameMode !== undefined && !["survival", "creative", "adventure", "spectator"].includes(value.gameMode)) return false;
+  if (p.airSupply !== undefined && (!Number.isSafeInteger(p.airSupply) || p.airSupply < 0 || p.airSupply > 300)) return false;
   if (value.worldgenVersion !== undefined && (!Number.isInteger(value.worldgenVersion) || value.worldgenVersion < 1)) return false;
   if (value.dimensionId !== undefined && typeof value.dimensionId !== "string") return false;
   if (value.spawn !== undefined && !finiteVector3(value.spawn)) return false;

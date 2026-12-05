@@ -37,3 +37,11 @@ test("rejects malformed optional dimension edits and negative inventory counts",
   invalidCounts.player.counts = [0, -1];
   assert.equal(isValidSoloSave(invalidCounts), false);
 });
+
+test("accepts optional personal-world game modes and air supply", () => {
+  assert.equal(isValidSoloSave({ ...validLegacy(), gameMode: "survival" }), true);
+  assert.equal(isValidSoloSave({ ...validLegacy(), gameMode: "spectator" }), true);
+  assert.equal(isValidSoloSave({ ...validLegacy(), gameMode: "not-a-mode" }), false);
+  assert.equal(isValidSoloSave({ ...validLegacy(), player: { ...validLegacy().player, airSupply: 300 } }), true);
+  assert.equal(isValidSoloSave({ ...validLegacy(), player: { ...validLegacy().player, airSupply: 301 } }), false);
+});

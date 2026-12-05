@@ -10,6 +10,7 @@ import { smithingRecipeFor } from "../../shared/processing.js";
 import { advanceFurnaceState, createFurnaceState, furnaceHasContents, insertFurnaceItems, normalizeFurnaceState, removeFurnaceItems, type FurnaceSlot, type FurnaceState, type FurnaceStation } from "../../shared/smelting.js";
 import { stepElytraPhysics } from "../../shared/elytra-physics.js";
 import { isPlayerGroundedAt } from "../../shared/player-grounding.js";
+import { fallDamageFromDistance, stepAirSupply } from "../../shared/survival-hazards.js";
 import { maxDurabilityForItemKey, shouldApplyDurabilityDamage, damageStackRecord, repairStackRecord } from "../../shared/item-durability.js";
 import { DurableObject } from "cloudflare:workers";
 import {
@@ -126,6 +127,11 @@ interface PlayerState {
   fallFlying: boolean;
   elytraVelocity?: Vec3;
   fallDistance?: number;
+  drowningTicks?: number;
+  suffocationTicks?: number;
+  lavaDamageTicks?: number;
+  fireDamageTicks?: number;
+  lastAirStatsAt?: number;
   lastElytraWearAt?: number;
   lastRocketAt?: number;
   digToolItemId?: number;
@@ -599,6 +605,7 @@ export class Room extends DurableObject<Env> {
         const dt = Math.max(0.05, Math.min(1, (now - me.lastPosAt) / 1000));
         const distance = Math.hypot(next[0]-me.p[0], next[1]-me.p[1], next[2]-me.p[2]);
         const previousPosition: Vec3 = [...me.p];
+        const wasGrounded = isPlayerGroundedAt(previousPosition, (bx, by, bz) => this.blockAt(bx, by, bz, me.dimensionId));
         // A rejected position must not grant fall/critical-hit or movement state.
         const movementStateBeforeValidation = {
           verticalVelocity: me.verticalVelocity,
@@ -657,6 +664,8 @@ export class Room extends DurableObject<Env> {
           }
           me.p = next;
         }
+        const groundedNow = isPlayerGroundedAt(me.p, (bx, by, bz) => this.blockAt(bx, by, bz, me.dimensionId));
+        await this.updatePlayerEnvironmentalHazards(ws, me, dt, wasGrounded, groundedNow, wasFallFlying);
         if (me.fallFlying && me.lastElytraWearAt === undefined) me.lastElytraWearAt = now;
         if (me.fallFlying && now - (me.lastElytraWearAt ?? now) >= 1000) {
           me.lastElytraWearAt = now;
@@ -2570,6 +2579,113 @@ export class Room extends DurableObject<Env> {
       await updatePlayerSave(this.ctx.storage, st.cid, { location });
       st.lastLocationPersistAt = now;
     } catch (error) { console.warn("failed to persist player location", error); }
+  }
+
+  private async updatePlayerEnvironmentalHazards(
+    ws: WebSocket,
+    me: PlayerState,
+    dt: number,
+    wasGrounded: boolean,
+    groundedNow: boolean,
+    wasFallFlying: boolean,
+  ) {
+    const mode = me.vitals.gameMode;
+    if (mode !== "survival" && mode !== "adventure") {
+      me.fallDistance = 0;
+      me.drowningTicks = me.suffocationTicks = me.lavaDamageTicks = me.fireDamageTicks = 0;
+      me.vitals.airSupply = 300;
+      return;
+    }
+
+    const elapsed = Math.max(1, Math.min(20, Math.round(dt * 20)));
+    const feetX = Math.floor(me.p[0]), feetY = Math.floor(me.p[1] - 0.06), feetZ = Math.floor(me.p[2]);
+    const feetId = this.blockAt(feetX, feetY, feetZ, me.dimensionId);
+    const feetKey = String(BLOCKS[feetId]?.key ?? "").replace(/^minecraft:/, "");
+    const feetInWater = feetKey === "water" || feetKey === "bubble_column";
+
+    if (!wasGrounded && groundedNow && !wasFallFlying && !me.fallFlying && !me.swimming && !feetInWater) {
+      const fallDamage = fallDamageFromDistance(me.fallDistance ?? 0, feetKey, !!me.sneak,
+        me.vitals.activeEffects.some(effect => effect.effectId === "slow_falling"));
+      if (fallDamage > 0) await this.applyEnvironmentalDamage(ws, me, fallDamage, "fall");
+    }
+    if (groundedNow) me.fallDistance = 0;
+
+    const headId = this.blockAt(Math.floor(me.p[0]), Math.floor(me.p[1] + 1.4), Math.floor(me.p[2]), me.dimensionId);
+    const headKey = String(BLOCKS[headId]?.key ?? "").replace(/^minecraft:/, "");
+    const headWater = headKey === "water" || headKey === "bubble_column";
+    const headLava = headKey.includes("lava");
+    const waterBreathing = me.vitals.activeEffects.some(effect => effect.effectId === "water_breathing" || effect.effectId === "conduit_power");
+    const previousAir = me.vitals.airSupply ?? 300;
+    me.vitals.airSupply = stepAirSupply(previousAir, headWater, waterBreathing, elapsed);
+
+    const hazards: Array<{ cause: DamageCause; damage: number }> = [];
+    if (headWater && me.vitals.airSupply <= 0) {
+      me.drowningTicks = (me.drowningTicks ?? 0) + elapsed;
+      if (me.drowningTicks >= 20) {
+        me.drowningTicks -= 20;
+        hazards.push({ cause: "drowning", damage: 2 });
+      }
+    } else me.drowningTicks = 0;
+
+    if (BLOCKS[headId]?.solid && !headWater && !headLava) {
+      me.suffocationTicks = (me.suffocationTicks ?? 0) + elapsed;
+      if (me.suffocationTicks >= 10) {
+        me.suffocationTicks -= 10;
+        hazards.push({ cause: "suffocation", damage: 1 });
+      }
+    } else me.suffocationTicks = 0;
+
+    if (headLava || feetKey.includes("lava")) {
+      me.lavaDamageTicks = (me.lavaDamageTicks ?? 0) + elapsed;
+      me.fireDamageTicks = 0;
+      if (me.lavaDamageTicks >= 20) {
+        me.lavaDamageTicks -= 20;
+        hazards.push({ cause: "lava", damage: 4 });
+      }
+    } else {
+      me.lavaDamageTicks = 0;
+      if (headKey.includes("fire") || feetKey.includes("fire")) {
+        me.fireDamageTicks = (me.fireDamageTicks ?? 0) + elapsed;
+        if (me.fireDamageTicks >= 20) {
+          me.fireDamageTicks -= 20;
+          hazards.push({ cause: "fire", damage: 1 });
+        }
+      } else me.fireDamageTicks = 0;
+    }
+
+    for (const hazard of hazards) {
+      await this.applyEnvironmentalDamage(ws, me, hazard.damage, hazard.cause);
+      if (me.vitals.dead) break;
+    }
+
+    const now = Date.now();
+    if (me.vitals.airSupply !== previousAir && now - (me.lastAirStatsAt ?? 0) >= 300) {
+      me.lastAirStatsAt = now;
+      await this.persistVitals(me);
+      this.sendStats(me);
+    }
+  }
+
+  private async applyEnvironmentalDamage(ws: WebSocket, me: PlayerState, raw: number, cause: DamageCause) {
+    if (me.vitals.dead || raw <= 0 || (me.vitals.gameMode !== "survival" && me.vitals.gameMode !== "adventure")) return;
+    const now = Date.now();
+    if (now - me.lastDamageAt < 250) return;
+    me.lastDamageAt = now;
+    const mitigated = cause === "drowning" || cause === "suffocation"
+      ? raw
+      : cause === "fall"
+        ? applyArmorReduction(raw, [], BLOCKS, me.itemEnchantments, "fall", me.armorSlots)
+        : applyArmorReduction(raw, me.armorSlots, BLOCKS, me.itemEnchantments, cause);
+    const wasDead = me.vitals.dead;
+    applyDamage(me.vitals, mitigated, cause);
+    addExhaustion(me.vitals, 0.1);
+    if (!wasDead && me.vitals.dead) {
+      await this.applyVanishingCurseOnDeath(ws, me);
+      await this.handleDeathDrops(ws, me);
+      this.broadcast({ t: "chat", id: "", name: "", text: `${me.name} は環境ダメージで死亡した` });
+    }
+    await this.persistVitals(me);
+    this.sendStats(me, !wasDead && me.vitals.dead ? "death" : undefined);
   }
 
   private async persistVitals(st: PlayerState) {

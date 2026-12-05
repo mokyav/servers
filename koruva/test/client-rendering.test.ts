@@ -8,6 +8,7 @@ import { MINECRAFT_BLOCK_ALPHA_TEST_TEXTURES } from "../shared/minecraft-block-a
 import { resolveBlockTextureResource } from "../shared/legacy-texture-aliases.js";
 import { canToggleFlight, isSpectatorFlightLocked } from "../shared/flight-mode.js";
 import { itemDropTexturePath } from "../shared/drop-item-texture.js";
+import { dropRenderCopies } from "../src/client/drops";
 import { blockMaterial, blockSoundFallback } from "../src/client/sound";
 import { applyMobHurtTint, MOB_HURT_FLASH_DURATION_MS, MOB_INTERPOLATION_DELAY_MS, interpolateMobPose, disposeMobResources } from "../src/client/mobs";
 import * as THREE from "three";
@@ -231,6 +232,19 @@ test("spectator flight cannot be toggled off", () => {
   assert.equal(isSpectatorFlightLocked("creative"), false);
   assert.equal(canToggleFlight("survival"), false);
   assert.equal(canToggleFlight("adventure"), false);
+});
+
+test("dropped item stacks use vanilla-style layered copy counts", () => {
+  assert.equal(dropRenderCopies(0), 1);
+  assert.equal(dropRenderCopies(1), 1);
+  assert.equal(dropRenderCopies(2), 2);
+  assert.equal(dropRenderCopies(16), 2);
+  assert.equal(dropRenderCopies(17), 3);
+  assert.equal(dropRenderCopies(32), 3);
+  assert.equal(dropRenderCopies(33), 4);
+  assert.equal(dropRenderCopies(48), 4);
+  assert.equal(dropRenderCopies(49), 5);
+  assert.equal(dropRenderCopies(64), 5);
 });
 
 test("items with an official item sprite use it even when the item is also a placeable block", () => {

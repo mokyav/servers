@@ -47,7 +47,7 @@ export function smeltingRecipe(itemId, station = "furnace") {
   };
 }
 export function fuelBurnTicks(itemId) { return sourceFuelBurnTicks(itemId); }
-export function isSmeltableItem(itemId, station = "furnace") { return recipes.has(`${station}:${itemId}`); }
+export function isSmeltableItem(itemId, station) { return station ? recipes.has(`${station}:${itemId}`) : [...recipes.keys()].some((key) => key.endsWith(`:${itemId}`)); }
 export function isFuelItem(itemId) { return fuelBurnTicks(itemId) > 0; }
 export function createFurnaceState() {
   return { inputItemId: 0, inputCount: 0, fuelItemId: 0, fuelCount: 0, burnTicks: 0, cookTicks: 0, outputItemId: 0, outputCount: 0 };

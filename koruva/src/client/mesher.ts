@@ -366,7 +366,7 @@ export function buildChunkMesh(world: World, chunk: Chunk, tileUV: TileUV): Chun
                 const offset: [number, number, number] = [0, 0, 0];
                 offset[axis] = sign;
                 const neighbourId = meshNeighbourAt(x + offset[0], y + offset[1], z + offset[2]);
-                if (neighbourId > 0 && isFullOpaqueCube(neighbourId)) continue;
+                if (neighbourId > 0 && isFullOpaqueCubeBlock(neighbourId)) continue;
               }
             }
           }
@@ -450,7 +450,7 @@ export function buildChunkMesh(world: World, chunk: Chunk, tileUV: TileUV): Chun
               const nd = BLOCKS[nid];
               // 隣が部分ブロックなら面を残す。接する部分での同一平面重なりは視覚上不可視。
               const faceHasBinaryAlpha = usesBinaryAlphaTexture(def.tiles[f.which]);
-              if (isFullOpaqueCube(nid) && !faceHasBinaryAlpha) continue;
+              if (isFullOpaqueCubeBlock(nid) && !faceHasBinaryAlpha) continue;
               if (nid === id && def.cullSame && !faceHasBinaryAlpha) continue;
               if (def.render === "liquid" && nd.render === "liquid") continue;
             }
@@ -473,7 +473,7 @@ export function buildChunkMesh(world: World, chunk: Chunk, tileUV: TileUV): Chun
                 const nd = BLOCKS[nid];
                 const faceHasBinaryAlpha = usesBinaryAlphaTexture(def.tiles[f.which]);
                 if (nd.render === "opaque") {
-                  if (isFullOpaqueCube(nid) && !faceHasBinaryAlpha) continue;
+                  if (isFullOpaqueCubeBlock(nid) && !faceHasBinaryAlpha) continue;
                   const nq: [number, number, number] = [aqx < 0 ? 3 : aqx > 3 ? 0 : qx, aqy < 0 ? 3 : aqy > 3 ? 0 : qy, aqz < 0 ? 3 : aqz > 3 ? 0 : qz];
                   // Do not let collision occupancy erase a face behind an alpha-cutout model.
                   if (!faceHasBinaryAlpha && !blockHasBinaryAlphaTexture(nid) && blockOccupiesSubcell(nid, nq[0], nq[1], nq[2])) continue;

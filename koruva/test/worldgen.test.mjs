@@ -397,6 +397,48 @@ test("v8 uses the 26.3 cave density field plus carvers in the 128-block Koruva w
   assert.ok(v8Air>v7Air*0.35,`v8 caves should not collapse to narrow tunnels, v7=${v7Air}, v8=${v8Air}`);
   assert.ok(v8Adjacent>v8Air*0.45,`v8 cave spaces should connect, got ${v8Adjacent}/${v8Air}`);
   assert.ok([...features.values()].reduce((a,b)=>a+b,0)>0,"new cave cells must feed Koruva's custom cave-block decoration");
+
+  // Measure the largest 3D open-space component across chunk boundaries, so a
+  // true connected cavern is distinguished from many disconnected narrow holes.
+  const regionSize = S * 3;
+  const region = new Uint16Array(regionSize * H128 * regionSize);
+  const regionIndex = (x,y,z) => (y * regionSize + z) * regionSize + x;
+  for(let cz=-1;cz<=1;cz++) for(let cx=-1;cx<=1;cx++) {
+    const chunk = genV8_128.generateChunk(seed,cx,cz,8);
+    for(let y=0;y<H128;y++) for(let z=0;z<S;z++) for(let x=0;x<S;x++) {
+      region[regionIndex((cx+1)*S+x,y,(cz+1)*S+z)] = chunk[idx128(x,y,z)];
+    }
+  }
+  const waterId = MINECRAFT_BLOCK_TO_RUNTIME_ID["minecraft:water"] ?? B.WATER;
+  const lavaId = MINECRAFT_BLOCK_TO_RUNTIME_ID["minecraft:lava"] ?? 0;
+  const isOpen = id => id === B.AIR || id === waterId || id === lavaId;
+  const visited = new Uint8Array(region.length);
+  const queue = new Int32Array(region.length);
+  let largestCavern = 0;
+  for(let start=0;start<region.length;start++) {
+    if(visited[start] || !isOpen(region[start])) continue;
+    let head=0,tail=0;
+    queue[tail++]=start;
+    visited[start]=1;
+    while(head<tail) {
+      const at=queue[head++];
+      const x=at%regionSize;
+      const z=Math.floor(at/regionSize)%regionSize;
+      const y=Math.floor(at/(regionSize*regionSize));
+      const candidates=[
+        x>0?at-1:-1, x+1<regionSize?at+1:-1,
+        z>0?at-regionSize:-1, z+1<regionSize?at+regionSize:-1,
+        y>0?at-regionSize*regionSize:-1, y+1<H128?at+regionSize*regionSize:-1,
+      ];
+      for(const next of candidates) {
+        if(next<0 || visited[next] || !isOpen(region[next])) continue;
+        visited[next]=1;
+        queue[tail++]=next;
+      }
+    }
+    if(tail>largestCavern) largestCavern=tail;
+  }
+  assert.ok(largestCavern>=256, `26.3 density + carvers should produce a connected cavern, largest=${largestCavern}`);
 });
 
 test("v8 does not alter saved worldgen versions 1-7 at the same world height", () => {

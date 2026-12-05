@@ -48,7 +48,7 @@ export interface EffectLayer { effectId: EffectId; durationTicks: number; amplif
 export interface PlayerVitals {
   health: number; maxHealth: number; foodLevel: number; foodSaturationLevel: number;
   foodExhaustionLevel: number; foodTickTimer: number; activeEffects: EffectLayer[];
-  absorptionAmount: number; gameMode: VitalsGameMode; dead: boolean; respawnTicks: number;
+  absorptionAmount: number; airSupply: number; gameMode: VitalsGameMode; dead: boolean; respawnTicks: number;
   eatingFoodId?: string; eatingTicksRemaining: number;
   naturalRegenTimer: number; starvationTimer: number; foodCounts: Record<string, number>; experience?: number;
 }
@@ -57,7 +57,7 @@ export interface TickResult { changed: boolean; event?: "death" | "respawn" }
 
 export function createVitals(gameMode: VitalsGameMode = "survival"): PlayerVitals {
   return { health: 20, maxHealth: 20, foodLevel: 20, foodSaturationLevel: 5, foodExhaustionLevel: 0,
-    foodTickTimer: 0, activeEffects: [], absorptionAmount: 0, gameMode, dead: false, respawnTicks: 0,
+    foodTickTimer: 0, activeEffects: [], absorptionAmount: 0, airSupply: 300, gameMode, dead: false, respawnTicks: 0,
     naturalRegenTimer: 0, starvationTimer: 0, eatingTicksRemaining: 0, foodCounts: { apple: 3, bread: 2 }, experience: 0 };
 }
 
@@ -69,6 +69,7 @@ export function normalizeVitals(raw: unknown, mode: VitalsGameMode): PlayerVital
   base.foodExhaustionLevel = n(x.foodExhaustionLevel, 0, 1000, 0);
   base.foodTickTimer = Math.floor(n(x.foodTickTimer, 0, 1e9, 0));
   base.absorptionAmount = n(x.absorptionAmount, 0, 1024, 0);
+  base.airSupply = Math.floor(n(x.airSupply, 0, 300, 300));
   base.dead = !!x.dead; base.respawnTicks = Math.floor(n(x.respawnTicks, 0, 1200, 0));
   base.naturalRegenTimer = Math.floor(n(x.naturalRegenTimer, 0, 1e9, 0));
   base.starvationTimer = Math.floor(n(x.starvationTimer, 0, 1e9, 0));

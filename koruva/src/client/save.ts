@@ -1,4 +1,4 @@
-import { DEFAULT_SKIN, type Skin } from "../../shared/protocol";
+import { DEFAULT_SKIN, type GameMode, type Skin } from "../../shared/protocol";
 import { isValidSoloSave } from "../../shared/save-validation.js";
 import type { SoloRedstoneSnapshot } from "../../shared/solo-redstone.js";
 
@@ -15,6 +15,7 @@ export interface PlayerSave {
   counts?: number[];
   health?: number;
   hunger?: number;
+  airSupply?: number;
   /** Minecraft-compatible slot layout (legacy saves are reconstructed from counts). */
   mainInventory?: number[];
   /** Per-slot stack sizes for Java-style inventory splitting/merging. */
@@ -42,6 +43,7 @@ export interface PlayerSave {
 export interface SoloSave {
   v: 1;
   seed: number;
+  gameMode?: GameMode;
   /** absent in legacy saves: read using generator v1 */
   worldgenVersion?: number;
   /** absent in old saves: defaults to Overworld */

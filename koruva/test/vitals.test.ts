@@ -36,3 +36,9 @@ const falling=createVitals("survival");addEffect(falling,"slow_falling",100,0);a
 assert.equal(addEffect(createVitals("survival"),"toString" as any,20,0),false);
 
 console.log("vitals tests passed");
+
+const air = createVitals("survival");
+assert.equal(air.airSupply, 300);
+const normalizedAir = normalizeVitals({ ...air, airSupply: 90 }, "survival");
+assert.equal(normalizedAir.airSupply, 90);
+assert.equal(normalizeVitals({ airSupply: 500 }, "survival").airSupply, 300);

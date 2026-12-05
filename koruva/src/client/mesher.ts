@@ -13,6 +13,8 @@ export interface MeshData {
   uvs: Float32Array;
   /** rgba: rgb=明るさ(面の向き×AO), a=自己発光 */
   colors: Float32Array;
+  /** Outward block-face normals, independent of model quad winding. */
+  faceNormals: Float32Array;
   indices: Uint32Array;
   vertexCount: number;
 }
@@ -54,6 +56,7 @@ class Builder {
   pos: number[] = [];
   uv: number[] = [];
   col: number[] = [];
+  faceNormals: number[] = [];
   idx: number[] = [];
   n = 0;
   finish(): MeshData | null {
@@ -62,6 +65,7 @@ class Builder {
       positions: new Float32Array(this.pos),
       uvs: new Float32Array(this.uv),
       colors: new Float32Array(this.col),
+      faceNormals: new Float32Array(this.faceNormals),
       indices: new Uint32Array(this.idx),
       vertexCount: this.n,
     };
@@ -106,6 +110,31 @@ function blockHasBinaryAlphaTexture(id: number): boolean {
   }
   blockAlphaTextureCache.set(id, found);
   return found;
+}
+
+const fullOpaqueCubeCache = new Map<number, boolean>();
+
+/**
+ * True only for a block whose complete voxel is rendered as opaque terrain.
+ * This mirrors the solid-render check used by the vanilla spectator camera:
+ * partial shapes, liquids, glass and alpha-cutout blocks do not activate X-ray.
+ */
+export function isFullOpaqueCubeBlock(id: number): boolean {
+  const cached = fullOpaqueCubeCache.get(id);
+  if (cached !== undefined) return cached;
+  const def = BLOCKS[id];
+  if (!def || def.render !== "opaque" || !def.solid || blockHasBinaryAlphaTexture(id)) {
+    fullOpaqueCubeCache.set(id, false);
+    return false;
+  }
+  let full = true;
+  for (let qy = 0; qy < 4 && full; qy++) for (let qz = 0; qz < 4 && full; qz++) {
+    for (let qx = 0; qx < 4; qx++) {
+      if (!blockOccupiesSubcell(id, qx, qy, qz)) { full = false; break; }
+    }
+  }
+  fullOpaqueCubeCache.set(id, full);
+  return full;
 }
 
 const MODEL_FACE_INDEX: Record<string, number> = { east: 0, west: 1, up: 2, down: 3, south: 4, north: 5 };
@@ -240,30 +269,10 @@ export function buildChunkMesh(world: World, chunk: Chunk, tileUV: TileUV): Chun
   // empty space so the underside of the bottom layer keeps its visible -Y face.
   const meshNeighbourAt = (x: number, y: number, z: number): number =>
     y < 0 || y >= WORLD_HEIGHT ? B.AIR : world.get(x, y, z);
-  const fullOpaqueCubeCache = new Map<number, boolean>();
-  const isFullOpaqueCube = (id: number): boolean => {
-    const cached = fullOpaqueCubeCache.get(id);
-    if (cached !== undefined) return cached;
-    const def = BLOCKS[id];
-    if (!def || def.render !== "opaque" || !def.solid || blockHasBinaryAlphaTexture(id)) {
-      // A full collision/model cube is not a full visual occluder when its
-      // texture has transparent pixels. Neighbour faces must remain behind the holes.
-      fullOpaqueCubeCache.set(id, false);
-      return false;
-    }
-    // "shape === cube" is a fallback category, not proof that an official model
-    // occupies all of its voxel. Check the shared 4×4×4 occupancy mask instead.
-    let full = true;
-    for (let qy = 0; qy < 4 && full; qy++) for (let qz = 0; qz < 4 && full; qz++) {
-      for (let qx = 0; qx < 4; qx++) if (!blockOccupiesSubcell(id, qx, qy, qz)) { full = false; break; }
-    }
-    fullOpaqueCubeCache.set(id, full);
-    return full;
-  };
   const opaqueAt = (x: number, y: number, z: number): boolean => {
     const b = meshNeighbourAt(x, y, z);
     // AO only treats completely filled opaque blocks as full occluders.
-    return b > 0 && isFullOpaqueCube(b);
+    return b > 0 && isFullOpaqueCubeBlock(b);
   };
 
   const emitFace = (target: Builder, def: typeof BLOCKS[number], x: number, y: number, z: number,
@@ -278,6 +287,7 @@ export function buildChunkMesh(world: World, chunk: Chunk, tileUV: TileUV): Chun
       const pz = center[2] + half * (f.n[2] + sa * f.a[2] + sb * f.b[2]);
       // Geometry is chunk-local; ChunkView applies the chunk world offset to the mesh.
       target.pos.push(px - ox, py, pz - oz);
+      target.faceNormals.push(...f.n);
       let level = 3;
       if (!def.emissive && def.render !== "liquid") {
         const nx = x + f.n[0], ny = y + f.n[1], nz = z + f.n[2];
@@ -356,7 +366,7 @@ export function buildChunkMesh(world: World, chunk: Chunk, tileUV: TileUV): Chun
                 const offset: [number, number, number] = [0, 0, 0];
                 offset[axis] = sign;
                 const neighbourId = meshNeighbourAt(x + offset[0], y + offset[1], z + offset[2]);
-                if (neighbourId > 0 && isFullOpaqueCube(neighbourId)) continue;
+                if (neighbourId > 0 && isFullOpaqueCubeBlock(neighbourId)) continue;
               }
             }
           }
@@ -395,6 +405,7 @@ export function buildChunkMesh(world: World, chunk: Chunk, tileUV: TileUV): Chun
             transformed = rotateBlockPoint(transformed, instance);
             // Keep model-backed vertices in the same chunk-local coordinate space as cube faces.
             faceTarget.pos.push(x - ox + transformed[0] / 16, y + transformed[1] / 16, z - oz + transformed[2] / 16);
+            faceTarget.faceNormals.push(...normal);
             emittedFace = true;
             const [pixelU, pixelV] = faceUvPixels(direction, local, from, to, face);
             let [tu, tv] = lockModelUv(pixelU / 16, pixelV / 16, direction, instance);
@@ -439,7 +450,7 @@ export function buildChunkMesh(world: World, chunk: Chunk, tileUV: TileUV): Chun
               const nd = BLOCKS[nid];
               // 隣が部分ブロックなら面を残す。接する部分での同一平面重なりは視覚上不可視。
               const faceHasBinaryAlpha = usesBinaryAlphaTexture(def.tiles[f.which]);
-              if (isFullOpaqueCube(nid) && !faceHasBinaryAlpha) continue;
+              if (isFullOpaqueCubeBlock(nid) && !faceHasBinaryAlpha) continue;
               if (nid === id && def.cullSame && !faceHasBinaryAlpha) continue;
               if (def.render === "liquid" && nd.render === "liquid") continue;
             }
@@ -462,7 +473,7 @@ export function buildChunkMesh(world: World, chunk: Chunk, tileUV: TileUV): Chun
                 const nd = BLOCKS[nid];
                 const faceHasBinaryAlpha = usesBinaryAlphaTexture(def.tiles[f.which]);
                 if (nd.render === "opaque") {
-                  if (isFullOpaqueCube(nid) && !faceHasBinaryAlpha) continue;
+                  if (isFullOpaqueCubeBlock(nid) && !faceHasBinaryAlpha) continue;
                   const nq: [number, number, number] = [aqx < 0 ? 3 : aqx > 3 ? 0 : qx, aqy < 0 ? 3 : aqy > 3 ? 0 : qy, aqz < 0 ? 3 : aqz > 3 ? 0 : qz];
                   // Do not let collision occupancy erase a face behind an alpha-cutout model.
                   if (!faceHasBinaryAlpha && !blockHasBinaryAlphaTexture(nid) && blockOccupiesSubcell(nid, nq[0], nq[1], nq[2])) continue;

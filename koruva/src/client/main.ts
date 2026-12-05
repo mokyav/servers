@@ -30,6 +30,7 @@ import { potionSpecForItemId } from "../../shared/potions.js";
 import { maxStackSizeForItemKey, maxInventoryCountForItemKey, inventoryStorageCapacity, stackComponentsEqual as inventoryStackComponentsEqual, mergeStackAmounts, splitStackInHalf } from "../../shared/inventory-stacks.js";
 import { consumePlayerCraftGrid, playerCraftGridToRecipeGrid } from "../../shared/inventory-crafting.js";
 import { ChunkView, INITIAL_WORLD_LOAD_RADIUS } from "./chunkview";
+import { isFullOpaqueCubeBlock } from "./mesher";
 import { DropEntities } from "./drops";
 import { MobModels } from "./mobs";
 import { ProjectileEntities } from "./projectiles";
@@ -3804,6 +3805,10 @@ class Game {
     this.time = this.mode === "room" && this.ready ? this.roomTime() : (this.time + dt / DAY_LENGTH_SEC) % 1;
     const sky = skyAt(this.time);
     const eye = this.camera.position;
+    const cameraBlockId = this.world.get(Math.floor(eye.x), Math.floor(eye.y), Math.floor(eye.z));
+    this.view.setSpectatorInsideSolid(
+      this.ready && this.gameMode === "spectator" && isFullOpaqueCubeBlock(cameraBlockId),
+    );
     const under = this.ready && inLiquid(this.world, eye.x, eye.y, eye.z);
     $("underwater").hidden = !under;
     let fog: [number, number, number] = sky.skyColor;

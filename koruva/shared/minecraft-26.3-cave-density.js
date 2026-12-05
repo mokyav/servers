@@ -38,8 +38,18 @@ const HASHED_NOISE_SEEDS = {
   "minecraft:pillar": ["-3107768430481484985","-3695634140662683108"],
   "minecraft:pillar_rareness": ["-8224298701182786352","325922074234395002"],
   "minecraft:pillar_thickness": ["1884979804952342669","-4270642750870317428"],
+  "minecraft:temperature": ["6664882324328353151","-587597586455377528"],
+  "minecraft:vegetation": ["-9098593809840990578","-1024370184382381107"],
+  "minecraft:continentalness": ["-8968799236159986078","-5789877984865097555"],
+  "minecraft:erosion": ["-3448470997537165352","5157273775208757888"],
+  "minecraft:ridge": ["-1168420988404094156","2012804684704589034"],
 };
 const HASHED_OCTAVE_SEEDS = {
+  "-16":["-4173781914402293358","-7690085512374011798"],
+  "-15":["9146326347560021237","-955544588430498797"],
+  "-14":["-288186606250610412","-5235201928609399341"],
+  "-13":["-3315623468378726710","-2582188670566161829"],
+  "-12":["-5649521212934510990","8900461776529241512"],
   "-11":["1141530288128540355","8405022147954297016"],
   "-10":["3950544105335881394","6623051330073944938"],
   "-9":["589938935082149425","5662732952352513153"],
@@ -77,6 +87,12 @@ const NOISE_PARAMETERS = {
   pillar: [0.9494731054427981,-7,2,null],
   pillar_rareness: [0.955388882960065,-8,1,null],
   pillar_thickness: [0.955388882960065,-8,1,null],
+  // Exact 26.3 climate-noise parameter tuples from worldgen/noise/*.json.
+  temperature: [1.2453007926713473,-10,6,[1.5,0,1,0,0,0]],
+  vegetation: [0.9494731054427978,-8,6,[1,1,0,0,0,0]],
+  continentalness: [0.8880832896205223,-9,9,[1,1,2,2,2,1,1,1,1]],
+  erosion: [1.063180125160734,-9,5,[1,1,0,1,1]],
+  ridge: [0.9147152149950137,-7,6,[1,2,1,0,0,0]],
 };
 
 const asU64 = value => BigInt.asUintN(64, value);
@@ -329,5 +345,19 @@ export function createMinecraft263CaveNoises(worldSeed) {
     sampleMainDensity:(x,y,z,terrainDensity)=>mainDensity(x,y,z,terrainDensity),
     sampleNoodleInputs:(x,y,z)=>noodleInputs(x,y,z),
     sampleNoodleDensity:(values)=>values.noodle<0?64:values.thickness+Math.max(Math.abs(values.ridgeA),Math.abs(values.ridgeB))*1.5,
+    // The 26.3 OverworldBiomeBuilder climate axes used for underground biome
+    // parameter selection. Shifted-noise coordinate warping remains separate.
+    sampleClimate:(x,z)=>{
+      activeNoiseCache=new Map();
+      try {
+        return {
+          temperature:n("temperature",x,0,z,0.25,0),
+          humidity:n("vegetation",x,0,z,0.25,0),
+          continentalness:n("continentalness",x,0,z,0.25,0),
+          erosion:n("erosion",x,0,z,0.25,0),
+          weirdness:n("ridge",x,0,z,0.25,0),
+        };
+      } finally { activeNoiseCache=null; }
+    },
   });
 }

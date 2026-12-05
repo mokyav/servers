@@ -354,8 +354,8 @@ export function createMinecraft263CaveNoises(worldSeed) {
       try {
         // ShiftA/ShiftB in client 26.3: offset noise at quarter scale,
         // multiplied by four; ShiftB swaps the two horizontal coordinates.
-        const shiftX=n("offset",x,0,z,0.25,0)*4;
-        const shiftZ=n("offset",z,0,x,0.25,0)*4;
+        const shiftX=noiseValues.offset(x*0.25,0,z*0.25)*4;
+        const shiftZ=noiseValues.offset(z*0.25,0,x*0.25)*4;
         const sx=x+shiftX, sz=z+shiftZ;
         return {
           temperature:n("temperature",sx,0,sz,0.25,0),

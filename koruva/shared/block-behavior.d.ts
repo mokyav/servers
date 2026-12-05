@@ -1,4 +1,5 @@
 export function blockToken(id:number, blocks: readonly unknown[]): string;
+export function blockHasFullSupportFace(id:number, face:"north"|"east"|"south"|"west"|"up"|"down", blocks: readonly unknown[]): boolean;
 export function isReplaceableBlock(id: number, blocks: readonly unknown[]): boolean;
 export function isFallingBlock(id: number, blocks: readonly unknown[]): boolean;
 export function neighborCells(x: number, y: number, z: number): Array<{x:number;y:number;z:number}>;

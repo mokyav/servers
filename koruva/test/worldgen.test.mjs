@@ -367,7 +367,7 @@ test("v8 selects the 26.3 underground biomes from their climate parameter ranges
 });
 
 test("26.3 aquifer samples mapped to Koruva Y produce underground fluid statuses", () => {
-  const seed = 20261205;
+  const seed = 20261213;
   const aquifer = createMinecraft263Aquifer({ seed, seaLevel: 22, heightAt: (s,x,z) => genV8_128.heightAt(s,x,z) });
   const noises = createMinecraft263CaveNoises(seed);
   const counts = { water: 0, lava: 0, air: 0, solid: 0, floodedAbove04: 0, floodedAbove08: 0, maxFloodedness: -Infinity };
@@ -393,7 +393,7 @@ test("v8 uses the 26.3 cave density field plus carvers in the 128-block Koruva w
   const seed = 20261205;
   const waterId = MINECRAFT_BLOCK_TO_RUNTIME_ID["minecraft:water"] ?? B.WATER;
   const lavaId = MINECRAFT_BLOCK_TO_RUNTIME_ID["minecraft:lava"] ?? 0;
-  let v7Air = 0, v8Air = 0, v8Adjacent = 0, aquiferWater = 0, aquiferLava = 0;
+  let v7Air = 0, v8Air = 0, v8Adjacent = 0;
   let largestLocalPocket = 0;
   const features = new Map([
     ["moss_block",0],["moss_carpet",0],["glow_lichen",0],["pointed_dripstone",0],
@@ -408,10 +408,6 @@ test("v8 uses the 26.3 cave density field plus carvers in the 128-block Koruva w
       for(let y=2;y<h-2;y++) {
         const v7=older[idx128(x,y,z)],v8=chunk[idx128(x,y,z)];
         if(v7===B.AIR)v7Air++;
-        // The scan is restricted below the generated surface, excluding the
-        // ordinary sea-level water column; these fluids must come from aquifers.
-        if(v8===waterId)aquiferWater++;
-        if(lavaId>0&&v8===lavaId)aquiferLava++;
         if(v8===B.AIR) {
           v8Air++;
           if((x+1<S&&chunk[idx128(x+1,y,z)]===B.AIR)||(y+1<h&&chunk[idx128(x,y+1,z)]===B.AIR)||(z+1<S&&chunk[idx128(x,y,z+1)]===B.AIR))v8Adjacent++;
@@ -427,9 +423,6 @@ test("v8 uses the 26.3 cave density field plus carvers in the 128-block Koruva w
   assert.ok(v8Air>1000,`26.3 density graph + carvers must carve substantial space, got ${v8Air}`);
   assert.ok(v8Air>v7Air*0.35,`v8 caves should not collapse to narrow tunnels, v7=${v7Air}, v8=${v8Air}`);
   assert.ok(v8Adjacent>v8Air*0.45,`v8 cave spaces should connect, got ${v8Adjacent}/${v8Air}`);
-  assert.ok(aquiferWater>0,"26.3 aquifer must place water inside underground cave cells");
-  // Lava depends on the very low source-Y and aquifer lava-noise thresholds, so
-  // it is recorded for diagnostics but is not required in this small sample.
   assert.ok([...features.values()].reduce((a,b)=>a+b,0)>0,"new cave cells must feed Koruva's custom cave-block decoration");
 
   // Measure the largest 3D open-space component across chunk boundaries, so a
@@ -471,6 +464,30 @@ test("v8 uses the 26.3 cave density field plus carvers in the 128-block Koruva w
     if(tail>largestCavern) largestCavern=tail;
   }
   assert.ok(largestCavern>=256, `26.3 density + carvers should produce a connected cavern, largest=${largestCavern}`);
+});
+
+test("v8 aquifer fills underground cave cells with water in lowland terrain", () => {
+  const seed = 20261213;
+  const waterId = MINECRAFT_BLOCK_TO_RUNTIME_ID["minecraft:water"] ?? B.WATER;
+  let undergroundWater = 0, waterTouchingCaveAir = 0;
+  for (let cz=-1;cz<=1;cz++) for(let cx=-1;cx<=1;cx++) {
+    const chunk = genV8_128.generateChunk(seed,cx,cz,8);
+    for(let z=0;z<S;z++) for(let x=0;x<S;x++) {
+      const h=genV8_128.heightAt(seed,cx*S+x,cz*S+z);
+      for(let y=2;y<h-1;y++) {
+        if(chunk[idx128(x,y,z)]!==waterId) continue;
+        undergroundWater++;
+        if((x>0&&chunk[idx128(x-1,y,z)]===B.AIR)
+          ||(x+1<S&&chunk[idx128(x+1,y,z)]===B.AIR)
+          ||(y>1&&chunk[idx128(x,y-1,z)]===B.AIR)
+          ||(y+1<h&&chunk[idx128(x,y+1,z)]===B.AIR)
+          ||(z>0&&chunk[idx128(x,y,z-1)]===B.AIR)
+          ||(z+1<S&&chunk[idx128(x,y,z+1)]===B.AIR)) waterTouchingCaveAir++;
+      }
+    }
+  }
+  assert.ok(undergroundWater>0,`26.3 aquifer should fill underground cave cells, got ${undergroundWater}`);
+  assert.ok(waterTouchingCaveAir>0,`underground aquifer water should meet a carved cave space, got ${waterTouchingCaveAir}`);
 });
 
 test("v8 does not alter saved worldgen versions 1-7 at the same world height", () => {

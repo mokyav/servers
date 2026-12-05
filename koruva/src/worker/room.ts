@@ -1170,14 +1170,27 @@ export class Room extends DurableObject<Env> {
         await this.updateBlockStatesAt(x, y, z, me.dimensionId); await this.updateBlockStatesAt(hx, y, hz, me.dimensionId); return;
       }
       case "dig-start": {
-        if (!this.take(me.setB, 30, 20)) return;
         const { x, y, z } = msg;
-        if (!isValidSet(x, y, z, 0) || y < 1) return;
+        const validTarget = Number.isSafeInteger(x) && Number.isSafeInteger(y) && Number.isSafeInteger(z);
+        if (!this.take(me.setB, 30, 20)) {
+          if (validTarget) this.send(ws, { t: "reject", x, y, z });
+          return;
+        }
+        if (!isValidSet(x, y, z, 0) || y < 1) {
+          if (validTarget) this.send(ws, { t: "reject", x, y, z });
+          return;
+        }
         const blockId = this.blockAt(x, y, z, me.dimensionId);
         const gm = this.meta!.mode ?? "creative";
-        if (blockId <= 0 || blockId === B.BEDROCK || (gm !== "survival" && !(gm === "adventure" && canAdventureEdit(0, blockId)))) return;
+        if (blockId <= 0 || blockId === B.BEDROCK || (gm !== "survival" && !(gm === "adventure" && canAdventureEdit(0, blockId)))) {
+          this.send(ws, { t: "reject", x, y, z });
+          return;
+        }
         const dx = x + 0.5 - me.p[0], dy = y + 0.5 - (me.p[1] + 1.6), dz = z + 0.5 - me.p[2];
-        if (dx * dx + dy * dy + dz * dz > SERVER_REACH * SERVER_REACH) return;
+        if (dx * dx + dy * dy + dz * dz > SERVER_REACH * SERVER_REACH) {
+          this.send(ws, { t: "reject", x, y, z });
+          return;
+        }
         const rawToolItemId = msg.toolItemId;
         const toolItemId = typeof rawToolItemId === "number" && Number.isSafeInteger(rawToolItemId) && rawToolItemId >= 0 && rawToolItemId < BLOCKS.length ? rawToolItemId : 0;
         if ((gm === "survival" || gm === "adventure") && toolItemId > 0 && (me.counts[toolItemId] ?? 0) <= 0) return;

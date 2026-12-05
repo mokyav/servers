@@ -366,7 +366,9 @@ test("v8 selects the 26.3 underground biomes from their climate parameter ranges
 
 test("v8 uses the 26.3 cave density field plus carvers in the 128-block Koruva world", () => {
   const seed = 20261205;
-  let v7Air = 0, v8Air = 0, v8Adjacent = 0;
+  const waterId = MINECRAFT_BLOCK_TO_RUNTIME_ID["minecraft:water"] ?? B.WATER;
+  const lavaId = MINECRAFT_BLOCK_TO_RUNTIME_ID["minecraft:lava"] ?? 0;
+  let v7Air = 0, v8Air = 0, v8Adjacent = 0, aquiferWater = 0, aquiferLava = 0;
   let largestLocalPocket = 0;
   const features = new Map([
     ["moss_block",0],["moss_carpet",0],["glow_lichen",0],["pointed_dripstone",0],
@@ -381,6 +383,10 @@ test("v8 uses the 26.3 cave density field plus carvers in the 128-block Koruva w
       for(let y=2;y<h-2;y++) {
         const v7=older[idx128(x,y,z)],v8=chunk[idx128(x,y,z)];
         if(v7===B.AIR)v7Air++;
+        // The scan is restricted below the generated surface, excluding the
+        // ordinary sea-level water column; these fluids must come from aquifers.
+        if(v8===waterId)aquiferWater++;
+        if(lavaId>0&&v8===lavaId)aquiferLava++;
         if(v8===B.AIR) {
           v8Air++;
           if((x+1<S&&chunk[idx128(x+1,y,z)]===B.AIR)||(y+1<h&&chunk[idx128(x,y+1,z)]===B.AIR)||(z+1<S&&chunk[idx128(x,y,z+1)]===B.AIR))v8Adjacent++;
@@ -396,6 +402,9 @@ test("v8 uses the 26.3 cave density field plus carvers in the 128-block Koruva w
   assert.ok(v8Air>1000,`26.3 density graph + carvers must carve substantial space, got ${v8Air}`);
   assert.ok(v8Air>v7Air*0.35,`v8 caves should not collapse to narrow tunnels, v7=${v7Air}, v8=${v8Air}`);
   assert.ok(v8Adjacent>v8Air*0.45,`v8 cave spaces should connect, got ${v8Adjacent}/${v8Air}`);
+  assert.ok(aquiferWater>0,"26.3 aquifer must place water inside underground cave cells");
+  // Lava depends on the very low source-Y and aquifer lava-noise thresholds, so
+  // it is recorded for diagnostics but is not required in this small sample.
   assert.ok([...features.values()].reduce((a,b)=>a+b,0)>0,"new cave cells must feed Koruva's custom cave-block decoration");
 
   // Measure the largest 3D open-space component across chunk boundaries, so a
@@ -409,8 +418,6 @@ test("v8 uses the 26.3 cave density field plus carvers in the 128-block Koruva w
       region[regionIndex((cx+1)*S+x,y,(cz+1)*S+z)] = chunk[idx128(x,y,z)];
     }
   }
-  const waterId = MINECRAFT_BLOCK_TO_RUNTIME_ID["minecraft:water"] ?? B.WATER;
-  const lavaId = MINECRAFT_BLOCK_TO_RUNTIME_ID["minecraft:lava"] ?? 0;
   const isOpen = id => id === B.AIR || id === waterId || id === lavaId;
   const visited = new Uint8Array(region.length);
   const queue = new Int32Array(region.length);

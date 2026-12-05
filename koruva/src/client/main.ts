@@ -10,7 +10,7 @@ import type { PerformanceSettings } from "./performance.js";
 import { addEffect, addExhaustion as addVanillaExhaustion, applyDamage, applyFood, createVitals, tickVitals, EFFECT_DEFS, type DamageCause, type EffectId, type PlayerVitals, canSprint } from "../../shared/vitals";
 import { fallDamageFromDistance, stepAirSupply } from "../../shared/survival-hazards.js";
 import { FOOD_DEFS, foodIdForItemKey } from "../../shared/food";
-import { DAY_LENGTH_SEC, REACH, WORLD_HEIGHT } from "../../shared/constants";
+import { DAY_LENGTH_SEC, MAX_COORD, REACH, WORLD_HEIGHT } from "../../shared/constants";
 import { DEFAULT_SKIN, type BanEntry, type GameMode, type PlayerInfo, type ServerMsg, type Skin } from "../../shared/protocol";
 import { NAME_RULE, validateName } from "../../shared/validate";
 import { isFuelItem, isSmeltableItem } from "../../shared/smelting.js";
@@ -89,6 +89,20 @@ class StatusParticles {
   private geometry = new THREE.BoxGeometry(0.055, 0.055, 0.055);
   private particles: { mesh: THREE.Mesh<THREE.BoxGeometry, THREE.MeshBasicMaterial>; velocity: THREE.Vector3; age: number; life: number }[] = [];
   private accumulator = 0;
+  private renderOriginX = 0;
+  private renderOriginZ = 0;
+
+  setRenderOrigin(x: number, z: number) {
+    const dx = x - this.renderOriginX, dz = z - this.renderOriginZ;
+    if (dx === 0 && dz === 0) return;
+    this.renderOriginX = x;
+    this.renderOriginZ = z;
+    for (const particle of this.particles) {
+      particle.mesh.position.x -= dx;
+      particle.mesh.position.z -= dz;
+    }
+  }
+
   update(dt: number, body: Body, effects: PlayerVitals["activeEffects"]) {
     const live = effects.filter(e => e.durationTicks > 0 && Object.prototype.hasOwnProperty.call(EFFECT_DEFS, e.effectId));
     if (live.length) {
@@ -99,7 +113,7 @@ class StatusParticles {
         const def = EFFECT_DEFS[effect.effectId];
         const material = new THREE.MeshBasicMaterial({ color: def.color, transparent: true, opacity: 0.9, depthWrite: false });
         const mesh = new THREE.Mesh(this.geometry, material);
-        mesh.position.set(body.x + (Math.random() - 0.5) * 0.8, body.y + 0.2 + Math.random() * 1.45, body.z + (Math.random() - 0.5) * 0.8);
+        mesh.position.set(body.x - this.renderOriginX + (Math.random() - 0.5) * 0.8, body.y + 0.2 + Math.random() * 1.45, body.z - this.renderOriginZ + (Math.random() - 0.5) * 0.8);
         this.group.add(mesh);
         this.particles.push({ mesh, velocity: new THREE.Vector3((Math.random() - 0.5) * 0.18, 0.16 + Math.random() * 0.24, (Math.random() - 0.5) * 0.18), age: 0, life: 0.75 + Math.random() * 0.8 });
       }
@@ -118,6 +132,14 @@ class Game {
   canvas = $<HTMLCanvasElement>("gl");
   renderer = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: false, powerPreference: "high-performance" });
   scene = new THREE.Scene();
+  // Keep world entities separate from the camera. Rebase this parent near the
+  // player so GPU Float32 matrices never receive ±30-million world coordinates.
+  worldRoot = new THREE.Group();
+  // Entity transforms are kept local to the render origin. This child cancels
+  // worldRoot's negative offset while preserving the shared world coordinate frame.
+  private entityRoot = new THREE.Group();
+  private renderOriginX = 0;
+  private renderOriginZ = 0;
   camera = new THREE.PerspectiveCamera(70, 1, 0.05, 400);
   world = new World(1);
   soloRedstone = createSoloRedstoneRuntime({
@@ -312,8 +334,12 @@ class Game {
     this.net.onPing = () => { if (!$("playerlist").hidden) this.showPlayers(true); };
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
-    this.scene.add(this.view.group, this.sky.group, this.remotes.group, this.drops.group, this.mobModels.group, this.projectileEntities.group);
-    this.scene.add(this.effectParticles.group);
+    this.scene.add(this.worldRoot, this.entityRoot);
+    // Sky and dynamic entities use camera-local coordinates; only chunk geometry
+    // is parented to the negatively rebased worldRoot.
+    this.scene.add(this.sky.group);
+    this.worldRoot.add(this.view.group);
+    this.entityRoot.add(this.remotes.group, this.drops.group, this.mobModels.group, this.projectileEntities.group, this.effectParticles.group);
     this.camera.rotation.order = "YXZ";
     this.scene.add(this.camera);
     this.highlight = new THREE.LineSegments(
@@ -321,7 +347,7 @@ class Game {
       new THREE.LineBasicMaterial({ color: 0x000000 }),
     );
     this.highlight.visible = false;
-    this.scene.add(this.highlight);
+    this.entityRoot.add(this.highlight);
 
     // Java 26.3 の実テクスチャ（destroy_stage_0..9）を採掘進行に合わせて重ねる。
     const textureLoader = new THREE.TextureLoader();
@@ -340,7 +366,7 @@ class Game {
     this.breakOverlay = new THREE.Mesh(new THREE.BoxGeometry(1.004, 1.004, 1.004), crackMaterials);
     this.breakOverlay.visible = false;
     this.breakOverlay.renderOrder = 5;
-    this.scene.add(this.breakOverlay);
+    this.entityRoot.add(this.breakOverlay);
 
     try {
       const s = JSON.parse(getRaw(K_SETTINGS) || "null");
@@ -2466,7 +2492,7 @@ class Game {
     this.pruneHotbar(); this.syncInventorySlots();
     if (!Object.keys(this.stackData).length) this.normalizeCurrentStackData(p.stackData);
     const validSpawn = Array.isArray(savedSpawn) && savedSpawn.length === 3 && savedSpawn.every(Number.isFinite)
-      && Math.abs(savedSpawn[0]) < 524288 && Math.abs(savedSpawn[2]) < 524288 && savedSpawn[1] >= 1 && savedSpawn[1] < WORLD_HEIGHT;
+      && Math.abs(savedSpawn[0]) <= MAX_COORD && Math.abs(savedSpawn[2]) <= MAX_COORD && savedSpawn[1] >= 1 && savedSpawn[1] < WORLD_HEIGHT;
     const safeSpawn = validSpawn ? null : this.safeDimensionSpawn(this.body.x, this.body.z);
     this.spawn = validSpawn ? [savedSpawn[0], savedSpawn[1], savedSpawn[2]]
       : safeSpawn ? [safeSpawn.x, safeSpawn.y, safeSpawn.z] : [this.body.x, this.body.y, this.body.z];
@@ -3225,7 +3251,7 @@ class Game {
     const eyeInWater = eyeBlockId > 0 && (eyeBlockKey === "minecraft:water" || eyeBlockKey === "minecraft:bubble_column");
     const need = miningTimeSeconds(id, B, this.vitals.activeEffects, toolId, BLOCKS, miningEnchantments, this.armorSlots, eyeInWater, !this.body.onGround);
     const progress = Math.min(1, this.digT / need);
-    this.breakOverlay.position.set(t.x + 0.5, t.y + 0.5, t.z + 0.5);
+    this.breakOverlay.position.set(t.x + 0.5 - this.renderOriginX, t.y + 0.5, t.z + 0.5 - this.renderOriginZ);
     const stage = Math.max(0, Math.min(9, Math.floor(progress * 10)));
     for (const material of this.breakOverlay.material) material.map = this.breakTextures[stage];
     this.breakOverlay.visible = true;
@@ -4030,11 +4056,12 @@ class Game {
     this.time = this.mode === "room" && this.ready ? this.roomTime() : (this.time + dt / DAY_LENGTH_SEC) % 1;
     const sky = skyAt(this.time);
     const eye = this.camera.position;
-    const cameraBlockId = this.world.get(Math.floor(eye.x), Math.floor(eye.y), Math.floor(eye.z));
+    const eyeX = eye.x + this.renderOriginX, eyeZ = eye.z + this.renderOriginZ;
+    const cameraBlockId = this.world.get(Math.floor(eyeX), Math.floor(eye.y), Math.floor(eyeZ));
     this.view.setSpectatorInsideSolid(
       this.ready && this.gameMode === "spectator" && isFullOpaqueCubeBlock(cameraBlockId),
     );
-    const under = this.ready && inLiquid(this.world, eye.x, eye.y, eye.z);
+    const under = this.ready && inLiquid(this.world, eyeX, eye.y, eyeZ);
     $("underwater").hidden = !under;
     let fog: [number, number, number] = sky.skyColor;
     // The chunk ring includes whole chunk rectangles, not only chunk centers.
@@ -4346,11 +4373,31 @@ class Game {
       const h = raycast(this.world, cx, cy, cz, ox, oy, oz, 4);
       const dist = h ? Math.max(0.5, Math.hypot(h.x + 0.5 - cx, h.y + 0.5 - cy, h.z + 0.5 - cz) - 0.9) : 4;
       this.camera.rotation.set(this.thirdPersonFront ? -this.pitch : this.pitch, this.yaw + (this.thirdPersonFront ? Math.PI : 0), 0);
-      this.camera.position.set(cx + ox * dist, cy + oy * dist, cz + oz * dist);
+      this.updateRenderOrigin(cx, cz);
+      this.camera.position.set(cx + ox * dist - this.renderOriginX, cy + oy * dist, cz + oz * dist - this.renderOriginZ);
     } else {
       this.camera.rotation.set(this.pitch, this.yaw, 0);
-      this.camera.position.set(cx, cy, cz);
+      this.updateRenderOrigin(cx, cz);
+      this.camera.position.set(cx - this.renderOriginX, cy, cz - this.renderOriginZ);
     }
+  }
+
+  private updateRenderOrigin(x: number, z: number) {
+    // 4096-block snapping keeps the camera and visible chunks near the origin.
+    // Server, saves, physics and raycasts continue using authoritative world coords.
+    const nextX = Math.floor(x / 4096) * 4096;
+    const nextZ = Math.floor(z / 4096) * 4096;
+    if (nextX === this.renderOriginX && nextZ === this.renderOriginZ) return;
+    this.renderOriginX = nextX;
+    this.renderOriginZ = nextZ;
+    this.worldRoot.position.set(-nextX, 0, -nextZ);
+    this.remotes.setRenderOrigin(nextX, nextZ);
+    this.drops.setRenderOrigin(nextX, nextZ);
+    this.mobModels.setRenderOrigin(nextX, nextZ);
+    this.projectileEntities.setRenderOrigin(nextX, nextZ);
+    this.effectParticles.setRenderOrigin(nextX, nextZ);
+    // Raycasters can run before the next renderer pass; refresh local entity matrices now.
+    this.entityRoot.updateWorldMatrix(true, true);
   }
 
   /** Vanilla Camera#tickFov smoothing and Camera#calculateFov interpolation. */
@@ -4373,24 +4420,24 @@ class Game {
     this.camera.updateWorldMatrix(true, false);
     const origin = this.camera.position;
     const direction = this.camera.getWorldDirection(new THREE.Vector3());
-    this.target = raycast(this.world, origin.x, origin.y, origin.z, direction.x, direction.y, direction.z, REACH);
-    if (this.target) { this.highlight.visible = true; this.highlight.position.set(this.target.x + 0.5, this.target.y + 0.5, this.target.z + 0.5); }
+    this.target = raycast(this.world, origin.x + this.renderOriginX, origin.y, origin.z + this.renderOriginZ, direction.x, direction.y, direction.z, REACH);
+    if (this.target) { this.highlight.visible = true; this.highlight.position.set(this.target.x + 0.5 - this.renderOriginX, this.target.y + 0.5, this.target.z + 0.5 - this.renderOriginZ); }
     else this.highlight.visible = false;
   }
 
   updateOwnModel(dt: number, daylight: number) {
     const skinKey = JSON.stringify(this.profile.skin);
     if (!this.ownModel || this.ownSkinKey !== skinKey) {
-      if (this.ownModel) { this.scene.remove(this.ownModel.root); this.ownModel.dispose(); }
+      if (this.ownModel) { this.entityRoot.remove(this.ownModel.root); this.ownModel.dispose(); }
       this.ownModel = new PlayerModel(this.profile.skin, null);
       this.ownSkinKey = skinKey;
-      this.scene.add(this.ownModel.root);
+      this.entityRoot.add(this.ownModel.root);
     }
     const m = this.ownModel;
     m.root.visible = this.thirdPerson && this.ready;
     if (!m.root.visible) return;
     const p = this.interpolatedBodyPosition();
-    m.root.position.set(p.x, p.y, p.z);
+    m.root.position.set(p.x - this.renderOriginX, p.y, p.z - this.renderOriginZ);
     m.root.rotation.y = this.yaw + Math.PI;
     m.setSneak(this.sneaking);
     m.animate(dt, this.playerMoveSpeed);

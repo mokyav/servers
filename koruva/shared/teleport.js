@@ -1,3 +1,4 @@
+import { MAX_COORD, WORLD_HEIGHT } from "./constants.ts";
 const NUMBER = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/;
 function parseCoordinate(token, origin) {
   if (typeof token !== "string") return NaN;
@@ -14,6 +15,6 @@ function parseCoordinate(token, origin) {
 export function parseTeleportPosition(args, origin) {
   if (!Array.isArray(args) || args.length !== 3 || !Array.isArray(origin) || origin.length < 3 || !origin.slice(0, 3).every(Number.isFinite)) return null;
   const position = args.map((value, i) => parseCoordinate(value, origin[i]));
-  if (!position.every(Number.isFinite) || Math.abs(position[0]) > 100000 || Math.abs(position[2]) > 100000 || position[1] < 1 || position[1] >= 128) return null;
+  if (!position.every(Number.isFinite) || Math.abs(position[0]) > MAX_COORD || Math.abs(position[2]) > MAX_COORD || position[1] < 1 || position[1] >= WORLD_HEIGHT) return null;
   return position;
 }

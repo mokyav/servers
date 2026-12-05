@@ -47,7 +47,7 @@ export function smeltingRecipe(itemId, station = "furnace") {
   };
 }
 export function fuelBurnTicks(itemId) { return sourceFuelBurnTicks(itemId); }
-export function isSmeltableItem(itemId) { return [...recipes.keys()].some((key) => key.endsWith(`:${itemId}`)); }
+export function isSmeltableItem(itemId, station = "furnace") { return recipes.has(`${station}:${itemId}`); }
 export function isFuelItem(itemId) { return fuelBurnTicks(itemId) > 0; }
 export function createFurnaceState() {
   return { inputItemId: 0, inputCount: 0, fuelItemId: 0, fuelCount: 0, burnTicks: 0, cookTicks: 0, outputItemId: 0, outputCount: 0 };
@@ -68,10 +68,10 @@ export function normalizeFurnaceState(value) {
     outputItemId, outputCount: outputItemId ? outputCount : 0,
   };
 }
-export function insertFurnaceItems(value, slot, itemId, count = 1) {
+export function insertFurnaceItems(value, slot, itemId, count = 1, station = "furnace") {
   const state = normalizeFurnaceState(value);
   if ((slot !== "input" && slot !== "fuel") || !Number.isSafeInteger(itemId) || itemId <= 0 || !Number.isSafeInteger(count) || count <= 0
-      || !(slot === "input" ? isSmeltableItem(itemId) : isFuelItem(itemId))) return { ok: false, moved: 0, state };
+      || !(slot === "input" ? isSmeltableItem(itemId, station) : isFuelItem(itemId))) return { ok: false, moved: 0, state };
   const idKey = `${slot}ItemId`, countKey = `${slot}Count`;
   if (state[idKey] && state[idKey] !== itemId) return { ok: false, moved: 0, state };
   const moved = Math.min(FURNACE_MAX_STACK - state[countKey], count);

@@ -81,5 +81,6 @@ export function miningTimeSeconds(
   blocks?: typeof import("./blocks").BLOCKS,
   itemEnchantments?: Record<string, Record<string, number>>,
   armorSlots?: number[],
-  underwater?: boolean
+  underwater?: boolean,
+  airborne?: boolean
 ): number;

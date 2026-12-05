@@ -381,10 +381,15 @@ test("v8 uses the 26.3 cave density field plus carvers in the 128-block Koruva w
   assert.ok([...features.values()].reduce((a,b)=>a+b,0)>0,"new cave cells must feed Koruva's custom cave-block decoration");
 });
 
-test("v8 does not alter saved worldgen versions 1-7", () => {
+test("v8 does not alter saved worldgen versions 1-7 at the same world height", () => {
   const seed=20261123;
-  assert.equal(sha(genV8_128.generateChunk(seed,-2,1,4)),"f8bde7b17fc466efb762d4cf1b38e23e7a331a0311ec963dedc2aee414c631fa");
-  assert.equal(sha(genV8_128.generateChunk(seed,-2,1,5)),"227c2c36ab54bd344e6b71f8d123b6cc9d3667b3fd37daccde9768629ce3506f");
-  assert.equal(sha(genV8_128.generateChunk(seed,-2,1,6)),"ab2d8d5c0657ef744ce54d1344748fa17e243066c4a0a18ad78f52ed027a066e");
-  assert.equal(sha(genV8_128.generateChunk(seed,-2,1,7)),sha(genV7_128.generateChunk(seed,-2,1,7)));
+  // Production-height compatibility is compared against the previous generator
+  // configured with the same 128-block world, not against its 64-block test fixture.
+  for (const version of [1,2,3,4,5,6,7]) {
+    assert.equal(
+      sha(genV8_128.generateChunk(seed,-2,1,version)),
+      sha(genV7_128.generateChunk(seed,-2,1,version)),
+      `worldgen version ${version} must remain byte-identical at height 128`,
+    );
+  }
 });

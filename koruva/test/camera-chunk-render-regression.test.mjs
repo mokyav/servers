@@ -14,7 +14,7 @@ test("block targeting ray starts at the rendered camera and follows its world di
   assert.match(aim, /this\.camera\.updateWorldMatrix\(true, false\)/);
   assert.match(aim, /const origin = this\.camera\.position/);
   assert.match(aim, /this\.camera\.getWorldDirection\(new THREE\.Vector3\(\)\)/);
-  assert.match(aim, /raycast\(this\.world, origin\.x, origin\.y, origin\.z, direction\.x, direction\.y, direction\.z, REACH\)/);
+  assert.match(aim, /raycast\(this\.world, origin\.x \+ this\.renderOriginX, origin\.y, origin\.z \+ this\.renderOriginZ, direction\.x, direction\.y, direction\.z, REACH\)/);
   assert.doesNotMatch(aim, /this\.body\.x|this\.body\.y|this\.body\.z|this\.yaw|this\.pitch/,
     "target ray must not use a separate player-body origin or independently reconstructed direction");
 });
@@ -51,7 +51,7 @@ test("V cycles through first person, rear third person, and front third person",
   assert.match(main, /thirdPersonFront = false/);
   assert.match(main, /三人称視点（前）/);
   assert.match(main, /this\.yaw \+ \(this\.thirdPersonFront \? Math\.PI : 0\)/);
-  assert.match(main, /this\.camera\.position\.set\(cx \+ ox \* dist, cy \+ oy \* dist, cz \+ oz \* dist\)/);
+  assert.match(main, /this\.camera\.position\.set\(cx \+ ox \* dist - this\.renderOriginX, cy \+ oy \* dist, cz \+ oz \* dist - this\.renderOriginZ\)/);
 });
 
 test("initial entry waits for the fully meshed four-chunk radius, not the full render distance", () => {

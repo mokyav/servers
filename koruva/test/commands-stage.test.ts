@@ -27,8 +27,4 @@ const blockInput = "/setblock ~ ~ ~ oa";
 assert.ok(suggestCommand(blockInput, blockInput.length, { ...ctx, blocks: ["oak_stairs", "stone"] })?.options.includes("oak_stairs"));
 const setblockMode = "/setblock ~ ~ ~ oak_stairs ";
 assert.deepEqual(suggestCommand(setblockMode, setblockMode.length, ctx)?.options, ["replace", "keep"]);
-const blockInput = "/setblock ~ ~ ~ oa";
-assert.ok(suggestCommand(blockInput, blockInput.length, { ...ctx, blocks: ["oak_stairs", "stone"] })?.options.includes("oak_stairs"));
-const setblockMode = "/setblock ~ ~ ~ oak_stairs ";
-assert.deepEqual(suggestCommand(setblockMode, setblockMode.length, ctx)?.options, ["replace", "keep"]);
 console.log("stage command-completion tests passed");

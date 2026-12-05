@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  PROCESSING_RECIPES, processingRecipeFor, fuelBurnTicks,
+  PROCESSING_RECIPES, processingRecipeFor, smithingRecipeFor, fuelBurnTicks,
   createFurnaceState, stepFurnace, applyStonecutting,
 } from '../shared/processing.js';
 import { MINECRAFT_ITEM_TO_RUNTIME_ID as ids } from '../shared/minecraft-item-runtime.js';
@@ -58,4 +58,16 @@ test('furnace rejects incompatible output and invalid stations safely', () => {
   assert.equal(result.cooked, 0);
   assert.equal(result.state.inputCount, 1);
   assert.equal(processingRecipeFor('not-a-station', ids['minecraft:iron_ore']), null);
+});
+
+test('netherite pickaxe smithing recipe uses the upgrade template, diamond pickaxe and netherite ingot',()=>{
+  const recipe = smithingRecipeFor(
+    ids['minecraft:netherite_upgrade_smithing_template'],
+    ids['minecraft:diamond_pickaxe'],
+    ids['minecraft:netherite_ingot'],
+  );
+  assert.ok(recipe);
+  assert.equal(recipe.output.itemId, ids['minecraft:netherite_pickaxe']);
+  assert.equal(recipe.output.count, 1);
+  assert.equal(smithingRecipeFor(ids['minecraft:netherite_upgrade_smithing_template'], ids['minecraft:iron_pickaxe'], ids['minecraft:netherite_ingot']), null);
 });

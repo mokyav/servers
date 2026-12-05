@@ -266,11 +266,23 @@ interface Remote {
 export class RemotePlayers {
   readonly group = new THREE.Group();
   private map = new Map<string, Remote>();
+  private renderOriginX = 0;
+  private renderOriginZ = 0;
+
+  setRenderOrigin(x: number, z: number) {
+    if (x === this.renderOriginX && z === this.renderOriginZ) return;
+    this.renderOriginX = x;
+    this.renderOriginZ = z;
+    for (const r of this.map.values()) {
+      r.model.root.position.x = r.target[0] - x;
+      r.model.root.position.z = r.target[2] - z;
+    }
+  }
 
   add(info: PlayerInfo) {
     this.remove(info.id);
     const model = new PlayerModel(info.skin, info.name);
-    model.root.position.set(...info.p);
+    model.root.position.set(info.p[0] - this.renderOriginX, info.p[1], info.p[2] - this.renderOriginZ);
     model.root.userData.playerId = info.id;
     model.setSneak(!!info.sneak);
     model.setFallFlying(!!info.fallFlying);
@@ -313,9 +325,9 @@ export class RemotePlayers {
     const k = 1 - Math.exp(-dt * 14);
     for (const r of this.map.values()) {
       const p = r.model.root.position;
-      p.x += (r.target[0] - p.x) * k;
+      p.x += (r.target[0] - this.renderOriginX - p.x) * k;
       p.y += (r.target[1] - p.y) * k;
-      p.z += (r.target[2] - p.z) * k;
+      p.z += (r.target[2] - this.renderOriginZ - p.z) * k;
       let d = r.yawT - r.yaw;
       d = Math.atan2(Math.sin(d), Math.cos(d));
       r.yaw += d * k;

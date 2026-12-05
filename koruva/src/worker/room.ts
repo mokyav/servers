@@ -3190,7 +3190,7 @@ export class Room extends DurableObject<Env> {
         this.sys(ws, "使い方: /tp <player> | /tp <target> <player> | /tp [target] <x> <y> <z>"); return;
       }
       if (!targets.length) { this.sys(ws, "対象プレイヤーが見つかりません"); return; }
-      if (!destination && !position) { this.sys(ws, "座標が不正か範囲外です (x/z: ±${MAX_COORD.toLocaleString("en-US")}, y: 1..${WORLD_HEIGHT})"); return; }
+      if (!destination && !position) { this.sys(ws, `座標が不正か範囲外です (x/z: ±${MAX_COORD.toLocaleString("en-US")}, y: 1..${WORLD_HEIGHT})`); return; }
       const destinationDimension = destination?.st.dimensionId ?? me.dimensionId;
       if (targets.some(target => target.st.dimensionId !== destinationDimension)) {
         this.sys(ws, "異なるディメンション間のテレポートは未対応です"); return;

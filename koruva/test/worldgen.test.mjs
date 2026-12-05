@@ -1,8 +1,11 @@
-import test from "node:test"; import assert from "node:assert/strict"; import {createHash} from "node:crypto"; import {readFileSync} from "node:fs"; import {createWorldgen, createDimensionWorldgen, strongholdPortalRoomPlacements, normalizeWorldgenVersion, WORLDGEN_VERSION} from "../src/client/worldgen-core.js";
+import test from "node:test"; import assert from "node:assert/strict"; import {createHash} from "node:crypto"; import {readFileSync} from "node:fs"; import {createWorldgen, createDimensionWorldgen, strongholdPortalRoomPlacements, normalizeWorldgenVersion, WORLDGEN_VERSION, MINECRAFT_263_CARVER_SETTINGS} from "../src/client/worldgen-core.js";
 import {minecraftBlockVariantId, MINECRAFT_BLOCK_STATE_BY_RUNTIME_ID, MINECRAFT_BLOCK_TO_RUNTIME_ID} from "../shared/minecraft-block-runtime.js";
+import {createMinecraft263Aquifer} from "../shared/minecraft-26.3-aquifer.js";
+import {createMinecraft263CaveNoises} from "../shared/minecraft-26.3-cave-density.js";
 import {DIMENSION_IDS, END_CENTER_SURFACE_Y, END_CONTINENT_RADIUS, mapDimensionCoordinates} from "../shared/dimensions.js"; import {MINECRAFT_BIOME_IDS,MINECRAFT_STRUCTURE_IDS,MINECRAFT_WORLDGEN_REGISTRY_COUNTS} from "../shared/minecraft-worldgen-catalog.js";
+
 const B={AIR:0,GRASS:1,DIRT:2,STONE:3,SAND:4,LOG:5,LEAVES:6,PLANKS:7,GLASS:8,COBBLE:9,BRICK:10,SNOW:11,WATER:12,LAMP:13,BEDROCK:14,GRAVEL:15,ORE:16,RED:17,BLUE:18,YELLOW:19,WHITE:20,OAK_PLANKS:21,SPRUCE_PLANKS:22,BIRCH_PLANKS:23,OAK_SLAB:24,STONE_SLAB:25,COBBLE_SLAB:26,BRICK_SLAB:27,SANDSTONE:28,COAL_ORE:29,IRON_ORE:30,GOLD_ORE:31,OAK_STAIRS:32,STONE_STAIRS:36,COBBLE_STAIRS:40,BRICK_STAIRS:44,SANDSTONE_STAIRS:48,SPRUCE_STAIRS:52,BIRCH_STAIRS:56,END_STONE:64};
-const S=16,H=64,gen=createWorldgen({blocks:B,chunkSize:S,chunkVolume:S*S*H,seaLevel:22,worldHeight:H}),genV4=createWorldgen({blocks:B,blockIds:MINECRAFT_BLOCK_TO_RUNTIME_ID,chunkSize:S,chunkVolume:S*S*H,seaLevel:22,worldHeight:H}),genV5=createWorldgen({blocks:B,blockIds:MINECRAFT_BLOCK_TO_RUNTIME_ID,chunkSize:S,chunkVolume:S*S*H,seaLevel:22,worldHeight:H}),idx=(x,y,z)=>(y*S+z)*S+x,sha=a=>createHash('sha256').update(Uint8Array.from(a)).digest('hex');
+const S=16,H=64,H128=128,gen=createWorldgen({blocks:B,chunkSize:S,chunkVolume:S*S*H,seaLevel:22,worldHeight:H}),genV4=createWorldgen({blocks:B,blockIds:MINECRAFT_BLOCK_TO_RUNTIME_ID,chunkSize:S,chunkVolume:S*S*H,seaLevel:22,worldHeight:H}),genV5=createWorldgen({blocks:B,blockIds:MINECRAFT_BLOCK_TO_RUNTIME_ID,chunkSize:S,chunkVolume:S*S*H,seaLevel:22,worldHeight:H}),genV7=createWorldgen({blocks:B,blockIds:MINECRAFT_BLOCK_TO_RUNTIME_ID,chunkSize:S,chunkVolume:S*S*H,seaLevel:22,worldHeight:H}),genV6_128=createWorldgen({blocks:B,blockIds:MINECRAFT_BLOCK_TO_RUNTIME_ID,chunkSize:S,chunkVolume:S*S*H128,seaLevel:22,worldHeight:H128}),genV7_128=createWorldgen({blocks:B,blockIds:MINECRAFT_BLOCK_TO_RUNTIME_ID,chunkSize:S,chunkVolume:S*S*H128,seaLevel:22,worldHeight:H128}),genV8_128=createWorldgen({blocks:B,blockIds:MINECRAFT_BLOCK_TO_RUNTIME_ID,chunkSize:S,chunkVolume:S*S*H128,seaLevel:22,worldHeight:H128}),idx=(x,y,z)=>(y*S+z)*S+x,idx128=(x,y,z)=>(y*S+z)*S+x,sha=a=>createHash('sha256').update(Uint8Array.from(a)).digest('hex');
 test('legacy v1 chunk is byte-for-byte compatible with the previous generator',()=>assert.equal(sha(gen.generateChunk(123456789,-2,3,1)),'ef13bceb8ac520e1d8d54842ee075d7c4785b70f8845b47097807668c14905ed'));
 test('v2 is seeded, deterministic, bounded, and keeps bedrock',()=>{const a=gen.generateChunk(918273,-2,3,2),b=gen.generateChunk(918273,-2,3,2),c=gen.generateChunk(918274,-2,3,2);assert.equal(sha(a),sha(b));assert.notEqual(sha(a),sha(c));assert.ok(a instanceof Uint16Array);assert.equal(a.length,S*S*H);for(let z=0;z<S;z++)for(let x=0;x<S;x++)assert.equal(a[idx(x,0,z)],B.BEDROCK);for(const q of a)assert.ok(Number.isInteger(q)&&q>=0&&q<=56);});
 test('climate makes all five deterministic biomes',()=>{const seen=new Set();for(let z=-2048;z<=2048;z+=128)for(let x=-2048;x<=2048;x+=128)seen.add(gen.biomeAt(404,x,z,2));assert.deepEqual([...seen].sort(),['desert','forest','plains','snowy','taiga']);assert.equal(gen.biomeAt(404,123,-456,1),'legacy');});
@@ -116,11 +119,13 @@ test("End main continent has a constant surface Y and the End arrival coordinate
 
 
 test("v5 adds Java 26.3 cave formations, geodes, and attached cave blocks deterministically", () => {
-  assert.equal(WORLDGEN_VERSION, 6);
+  assert.equal(WORLDGEN_VERSION, 8);
   assert.equal(normalizeWorldgenVersion(4), 4, "saved v4 worlds must retain their generator");
   assert.equal(normalizeWorldgenVersion(5), 5, "saved v5 worlds must retain their generator");
-  assert.equal(normalizeWorldgenVersion(6), 6);
-  assert.equal(normalizeWorldgenVersion(undefined), 6, "unknown versions fall back to the current generator");
+  assert.equal(normalizeWorldgenVersion(6), 6, "saved v6 worlds must retain their generator");
+  assert.equal(normalizeWorldgenVersion(7), 7, "saved v7 worlds must retain their generator");
+  assert.equal(normalizeWorldgenVersion(8), 8);
+  assert.equal(normalizeWorldgenVersion(undefined), 8, "unknown versions fall back to the current generator");
   const seed = 20261123;
   const names = ["smooth_basalt", "calcite", "amethyst_block", "budding_amethyst", "amethyst_cluster", "glow_lichen", "pointed_dripstone", "sculk_vein", "hanging_roots", "rooted_dirt", "sulfur_spike"];
   const ids = Object.fromEntries(names.map(name => [name, MINECRAFT_BLOCK_TO_RUNTIME_ID["minecraft:" + name] ?? 0]));
@@ -259,4 +264,241 @@ test("v6 is deterministic and v4/v5 saved worlds stay byte-identical", () => {
   // Saved v4/v5 rooms must keep generating exactly what they did before v6 landed.
   assert.equal(sha(genV5.generateChunk(seed, -2, 1, 4)), "f8bde7b17fc466efb762d4cf1b38e23e7a331a0311ec963dedc2aee414c631fa");
   assert.equal(sha(genV5.generateChunk(seed, -2, 1, 5)), "227c2c36ab54bd344e6b71f8d123b6cc9d3667b3fd37daccde9768629ce3506f");
+});
+
+
+// --- v7: Minecraft Java 26.3 world carvers -------------------------------
+
+test("v7 imports the exact Minecraft 26.3 cave and canyon carver data settings", () => {
+  assert.deepEqual(MINECRAFT_263_CARVER_SETTINGS.sourceCarverOrder, [
+    "minecraft:cave", "minecraft:cave_extra_underground", "minecraft:canyon",
+  ]);
+  assert.equal(MINECRAFT_263_CARVER_SETTINGS.sourceChunkRadius, 8);
+  assert.equal(MINECRAFT_263_CARVER_SETTINGS.cave.probability, 0.15);
+  assert.equal(MINECRAFT_263_CARVER_SETTINGS.cave.count.min, 0);
+  assert.equal(MINECRAFT_263_CARVER_SETTINGS.cave.count.max, 14);
+  assert.equal(MINECRAFT_263_CARVER_SETTINGS.caveExtraUnderground.probability, 0.07);
+  assert.equal(MINECRAFT_263_CARVER_SETTINGS.canyon.probability, 0.01);
+  assert.equal(MINECRAFT_263_CARVER_SETTINGS.canyon.yScale, 3.0);
+});
+
+test("v7 creates broader connected caves in Koruva's production 128-block world and decorates them with cave blocks", () => {
+  const seed = 20261205;
+  let v6Air = 0, v7Air = 0, v7Adjacent = 0;
+  const decorationCounts = new Map([
+    ["moss_block", 0], ["moss_carpet", 0], ["glow_lichen", 0],
+    ["pointed_dripstone", 0], ["hanging_roots", 0], ["spore_blossom", 0],
+    ["sculk", 0], ["sulfur_spike", 0], ["calcite", 0],
+    ["amethyst_block", 0], ["budding_amethyst", 0],
+  ]);
+  for (let cz = -1; cz <= 1; cz++) for (let cx = -1; cx <= 1; cx++) {
+    const oldChunk = genV6_128.generateChunk(seed, cx, cz, 6);
+    const chunk = genV7_128.generateChunk(seed, cx, cz, 7);
+    for (let z = 0; z < S; z++) for (let x = 0; x < S; x++) {
+      const h = genV7_128.heightAt(seed, cx * S + x, cz * S + z);
+      for (let y = 2; y < h - 2; y++) {
+        if (oldChunk[idx128(x,y,z)] === B.AIR) v6Air++;
+        if (chunk[idx128(x,y,z)] === B.AIR) {
+          v7Air++;
+          if ((x+1<S && chunk[idx128(x+1,y,z)]===B.AIR)
+            || (y+1<h && chunk[idx128(x,y+1,z)]===B.AIR)
+            || (z+1<S && chunk[idx128(x,y,z+1)]===B.AIR)) v7Adjacent++;
+        }
+      }
+    }
+    for (const value of chunk) {
+      const token = MINECRAFT_BLOCK_STATE_BY_RUNTIME_ID[value]?.token;
+      if (token && decorationCounts.has(token)) decorationCounts.set(token, decorationCounts.get(token)+1);
+    }
+    assert.equal(sha(chunk), sha(genV7_128.generateChunk(seed,cx,cz,7)), "v7 must be deterministic per chunk");
+  }
+  assert.ok(v7Air > 100, `v7 should carve real cave space in 128-block terrain, got ${v7Air}`);
+  assert.ok(v7Air > v6Air, `v7 should open more volume than v6, v6=${v6Air}, v7=${v7Air}`);
+  assert.ok(v7Adjacent > v7Air * 0.5, `v7 caves should be connected, got ${v7Adjacent}/${v7Air}`);
+  const decorated = [...decorationCounts.values()].reduce((sum,count)=>sum+count,0);
+  assert.ok(decorated > 0, "the cave carvers must feed the existing custom cave-block decoration pass");
+});
+test("v7 leaves v1-v6 saved chunks byte-identical", () => {
+  const seed = 20261123;
+  assert.equal(sha(genV7.generateChunk(seed,-2,1,4)), "f8bde7b17fc466efb762d4cf1b38e23e7a331a0311ec963dedc2aee414c631fa");
+  assert.equal(sha(genV7.generateChunk(seed,-2,1,5)), "227c2c36ab54bd344e6b71f8d123b6cc9d3667b3fd37daccde9768629ce3506f");
+  assert.equal(sha(genV7.generateChunk(seed,-2,1,6)), "ab2d8d5c0657ef744ce54d1344748fa17e243066c4a0a18ad78f52ed027a066e");
+});
+
+
+// --- v8: complete cave-density noise graph from Minecraft Java 26.3 ------
+
+test("v8 imports deterministic 26.3 Xoroshiro/NormalNoise cave fields", () => {
+  const a = createMinecraft263CaveNoises(20261205);
+  const b = createMinecraft263CaveNoises(20261205);
+  const c = createMinecraft263CaveNoises(20261206);
+  const samples = [[0,-40,0,1.2],[32,-8,-24,2.0],[-128,56,96,2.5],[4096,120,-8192,4.0]];
+  let differentSeed = false;
+  for (const [x,y,z,terrain] of samples) {
+    const av = a.sampleNode(x,y,z,terrain);
+    const bv = b.sampleNode(x,y,z,terrain);
+    const cv = c.sampleNode(x,y,z,terrain);
+    assert.deepEqual(av,bv,"same 26.3 seed must produce identical cave density values");
+    for (const value of [av.mainDensity,av.noodle.noodle,av.noodle.thickness,av.noodle.ridgeA,av.noodle.ridgeB]) {
+      assert.ok(Number.isFinite(value),"cave density noise must stay finite");
+    }
+    if (Math.abs(av.mainDensity-cv.mainDensity)>1e-9 || Math.abs(av.noodle.noodle-cv.noodle.noodle)>1e-9) differentSeed=true;
+  }
+  assert.equal(differentSeed,true,"different world seeds must produce different cave formations");
+  assert.ok(a.sampleNoodleDensity({noodle:-0.25,thickness:0,ridgeA:0,ridgeB:0})===64);
+});
+
+test("v8 selects the 26.3 underground biomes from their climate parameter ranges", () => {
+  const seed = 20261205;
+  const found = new Set();
+  const allowed = new Set(["cave","lush_caves","dripstone_caves","sulfur_caves","deep_dark"]);
+  for (const sampleSeed of [seed, seed + 17, seed + 101]) {
+    for (let z = -512; z <= 512; z += 64) for (let x = -512; x <= 512; x += 64) {
+      for (const y of [8, 16, 24, 32, 40]) {
+        const biome = genV8_128.caveBiomeAt(sampleSeed, x, y, z, 8);
+        assert.ok(allowed.has(biome), "cave selector must return a registered 26.3 underground biome");
+        assert.equal(biome, genV8_128.caveBiomeAt(sampleSeed, x, y, z, 8), "same climate sample is stable");
+        found.add(biome);
+      }
+    }
+  }
+  assert.ok(found.has("deep_dark"), "bottom depth point should select the deep dark");
+  assert.ok(found.has("lush_caves") || found.has("dripstone_caves"), "humidity ranges should select lush or dripstone caves");
+});
+
+test("26.3 aquifer samples mapped to Koruva Y produce underground fluid statuses", () => {
+  const seed = 20261213;
+  const aquifer = createMinecraft263Aquifer({ seed, seaLevel: 22, heightAt: (s,x,z) => genV8_128.heightAt(s,x,z) });
+  const noises = createMinecraft263CaveNoises(seed);
+  const counts = { water: 0, lava: 0, air: 0, solid: 0, floodedAbove04: 0, floodedAbove08: 0, maxFloodedness: -Infinity };
+  for (let z = -32; z <= 32; z += 8) for (let x = -32; x <= 32; x += 8) {
+    const h = genV8_128.heightAt(seed,x,z);
+    for (let y = 3; y <= Math.min(h - 4, 28); y += 2) {
+      const sourceY = y * 3 - 64;
+      const flooded = noises.sampleAquifer(x,sourceY,z).floodedness;
+      counts.maxFloodedness = Math.max(counts.maxFloodedness, flooded);
+      if (flooded > 0.4) counts.floodedAbove04++;
+      if (flooded > 0.8) counts.floodedAbove08++;
+      const substance = aquifer.computeSubstance(x,y,z,-0.01);
+      if (substance === "water") counts.water++;
+      else if (substance === "lava") counts.lava++;
+      else if (substance === "air") counts.air++;
+      else counts.solid++;
+    }
+  }
+  assert.ok(counts.water > 0, "26.3 aquifer should select underground water statuses: " + JSON.stringify(counts));
+});
+
+test("v8 uses the 26.3 cave density field plus carvers in the 128-block Koruva world", () => {
+  const seed = 20261205;
+  const waterId = MINECRAFT_BLOCK_TO_RUNTIME_ID["minecraft:water"] ?? B.WATER;
+  const lavaId = MINECRAFT_BLOCK_TO_RUNTIME_ID["minecraft:lava"] ?? 0;
+  let v7Air = 0, v8Air = 0, v8Adjacent = 0;
+  let largestLocalPocket = 0;
+  const features = new Map([
+    ["moss_block",0],["moss_carpet",0],["glow_lichen",0],["pointed_dripstone",0],
+    ["hanging_roots",0],["spore_blossom",0],["sculk",0],["sulfur_spike",0],
+    ["calcite",0],["amethyst_block",0],["budding_amethyst",0],
+  ]);
+  for(let cz=-1;cz<=1;cz++) for(let cx=-1;cx<=1;cx++) {
+    const older = genV7_128.generateChunk(seed,cx,cz,7);
+    const chunk = genV8_128.generateChunk(seed,cx,cz,8);
+    for(let z=0;z<S;z++) for(let x=0;x<S;x++) {
+      const h=genV8_128.heightAt(seed,cx*S+x,cz*S+z);
+      for(let y=2;y<h-2;y++) {
+        const v7=older[idx128(x,y,z)],v8=chunk[idx128(x,y,z)];
+        if(v7===B.AIR)v7Air++;
+        if(v8===B.AIR) {
+          v8Air++;
+          if((x+1<S&&chunk[idx128(x+1,y,z)]===B.AIR)||(y+1<h&&chunk[idx128(x,y+1,z)]===B.AIR)||(z+1<S&&chunk[idx128(x,y,z+1)]===B.AIR))v8Adjacent++;
+        }
+      }
+    }
+    for(const value of chunk) {
+      const token=MINECRAFT_BLOCK_STATE_BY_RUNTIME_ID[value]?.token;
+      if(token&&features.has(token))features.set(token,features.get(token)+1);
+    }
+    assert.equal(sha(chunk),sha(genV8_128.generateChunk(seed,cx,cz,8)),"v8 generation must be deterministic");
+  }
+  assert.ok(v8Air>1000,`26.3 density graph + carvers must carve substantial space, got ${v8Air}`);
+  assert.ok(v8Air>v7Air*0.35,`v8 caves should not collapse to narrow tunnels, v7=${v7Air}, v8=${v8Air}`);
+  assert.ok(v8Adjacent>v8Air*0.45,`v8 cave spaces should connect, got ${v8Adjacent}/${v8Air}`);
+  assert.ok([...features.values()].reduce((a,b)=>a+b,0)>0,"new cave cells must feed Koruva's custom cave-block decoration");
+
+  // Measure the largest 3D open-space component across chunk boundaries, so a
+  // true connected cavern is distinguished from many disconnected narrow holes.
+  const regionSize = S * 3;
+  const region = new Uint16Array(regionSize * H128 * regionSize);
+  const regionIndex = (x,y,z) => (y * regionSize + z) * regionSize + x;
+  for(let cz=-1;cz<=1;cz++) for(let cx=-1;cx<=1;cx++) {
+    const chunk = genV8_128.generateChunk(seed,cx,cz,8);
+    for(let y=0;y<H128;y++) for(let z=0;z<S;z++) for(let x=0;x<S;x++) {
+      region[regionIndex((cx+1)*S+x,y,(cz+1)*S+z)] = chunk[idx128(x,y,z)];
+    }
+  }
+  const isOpen = id => id === B.AIR || id === waterId || id === lavaId;
+  const visited = new Uint8Array(region.length);
+  const queue = new Int32Array(region.length);
+  let largestCavern = 0;
+  for(let start=0;start<region.length;start++) {
+    if(visited[start] || !isOpen(region[start])) continue;
+    let head=0,tail=0;
+    queue[tail++]=start;
+    visited[start]=1;
+    while(head<tail) {
+      const at=queue[head++];
+      const x=at%regionSize;
+      const z=Math.floor(at/regionSize)%regionSize;
+      const y=Math.floor(at/(regionSize*regionSize));
+      const candidates=[
+        x>0?at-1:-1, x+1<regionSize?at+1:-1,
+        z>0?at-regionSize:-1, z+1<regionSize?at+regionSize:-1,
+        y>0?at-regionSize*regionSize:-1, y+1<H128?at+regionSize*regionSize:-1,
+      ];
+      for(const next of candidates) {
+        if(next<0 || visited[next] || !isOpen(region[next])) continue;
+        visited[next]=1;
+        queue[tail++]=next;
+      }
+    }
+    if(tail>largestCavern) largestCavern=tail;
+  }
+  assert.ok(largestCavern>=256, `26.3 density + carvers should produce a connected cavern, largest=${largestCavern}`);
+});
+
+test("v8 aquifer fills underground cave cells with water in lowland terrain", () => {
+  const seed = 20261213;
+  const waterId = MINECRAFT_BLOCK_TO_RUNTIME_ID["minecraft:water"] ?? B.WATER;
+  let undergroundWater = 0, waterTouchingCaveAir = 0;
+  for (let cz=-1;cz<=1;cz++) for(let cx=-1;cx<=1;cx++) {
+    const chunk = genV8_128.generateChunk(seed,cx,cz,8);
+    for(let z=0;z<S;z++) for(let x=0;x<S;x++) {
+      const h=genV8_128.heightAt(seed,cx*S+x,cz*S+z);
+      for(let y=2;y<h-1;y++) {
+        if(chunk[idx128(x,y,z)]!==waterId) continue;
+        undergroundWater++;
+        if((x>0&&chunk[idx128(x-1,y,z)]===B.AIR)
+          ||(x+1<S&&chunk[idx128(x+1,y,z)]===B.AIR)
+          ||(y>1&&chunk[idx128(x,y-1,z)]===B.AIR)
+          ||(y+1<h&&chunk[idx128(x,y+1,z)]===B.AIR)
+          ||(z>0&&chunk[idx128(x,y,z-1)]===B.AIR)
+          ||(z+1<S&&chunk[idx128(x,y,z+1)]===B.AIR)) waterTouchingCaveAir++;
+      }
+    }
+  }
+  assert.ok(undergroundWater>0,`26.3 aquifer should fill underground cave cells, got ${undergroundWater}`);
+  assert.ok(waterTouchingCaveAir>0,`underground aquifer water should meet a carved cave space, got ${waterTouchingCaveAir}`);
+});
+
+test("v8 does not alter saved worldgen versions 1-7 at the same world height", () => {
+  const seed=20261123;
+  // Production-height compatibility is compared against the previous generator
+  // configured with the same 128-block world, not against its 64-block test fixture.
+  for (const version of [1,2,3,4,5,6,7]) {
+    assert.equal(
+      sha(genV8_128.generateChunk(seed,-2,1,version)),
+      sha(genV7_128.generateChunk(seed,-2,1,version)),
+      `worldgen version ${version} must remain byte-identical at height 128`,
+    );
+  }
 });

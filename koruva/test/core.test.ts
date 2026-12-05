@@ -2,7 +2,8 @@ import { World } from "../src/client/world";
 import { buildChunkMesh } from "../src/client/mesher";
 import { generateChunk, heightAt } from "../src/client/worldgen";
 import { B, BLOCK_COUNT, BLOCKS, TILE_KEYS } from "../shared/blocks";
-import { isValidSet } from "../shared/validate";
+import { isValidSet, sanitizeVec3 } from "../shared/validate";
+import { MAX_COORD } from "../shared/constants";
 import { localIndex } from "../shared/coords";
 
 let fail = 0;
@@ -59,6 +60,10 @@ ok(w.exportEdits().some((v, i, arr) => i % 4 === 0 && v === -1 && arr[i + 2] ===
 
 // 検証
 ok(isValidSet(1, 10, 1, B.STONE) && !isValidSet(1, 0, 1, B.STONE) && !isValidSet(1, 10, 1, B.BEDROCK) && !isValidSet(1.5, 10, 1, 1) && !isValidSet(1, 10, 1, BLOCK_COUNT + 1), "isValidSet");
+ok(isValidSet(MAX_COORD, 64, -MAX_COORD, B.STONE) && isValidSet(-MAX_COORD, 64, MAX_COORD, B.STONE), "ワールド境界の端でブロック編集");
+ok(!isValidSet(MAX_COORD + 1, 64, 0, B.STONE) && !isValidSet(0, 64, -MAX_COORD - 1, B.STONE), "ワールド境界の外側を拒否");
+const borderPosition = sanitizeVec3([MAX_COORD + 500, 64, -MAX_COORD - 500], [0, 64, 0]);
+ok(borderPosition[0] === MAX_COORD && borderPosition[2] === -MAX_COORD, "復元座標をワールド境界内に補正");
 ok(localIndex(-1, 3, -1) === (3 * 16 + 15) * 16 + 15, "localIndex 負座標");
 ok(BLOCKS.length > 1000, "ブロック定義とMinecraft IDレジストリ");
 console.log(fail ? `${fail} FAILED` : "ALL PASSED");

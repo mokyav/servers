@@ -1,8 +1,9 @@
 import { MINECRAFT_BIOME_IDS } from "../../shared/minecraft-worldgen-catalog.js";
 import { minecraftBlockVariantId } from "../../shared/minecraft-block-runtime.js";
+import { createMinecraft263CaveNoises } from "../../shared/minecraft-26.3-cave-density.js";
 import { END_CENTER_SURFACE_Y, END_CONTINENT_RADIUS, END_OUTER_ISLAND_MIN_DISTANCE } from "../../shared/dimensions.js";
 
-const LEGACY_WORLDGEN_VERSION = 1, WORLDGEN_VERSION = 7;
+const LEGACY_WORLDGEN_VERSION = 1, WORLDGEN_VERSION = 8;
 
 /**
  * Worldgen settings copied from client(3).zip:
@@ -132,7 +133,7 @@ function noise3(s, x, y, z) {
   return lerp(lerp(lerp(a, b, fx), lerp(c, d, fx), fy), lerp(lerp(e, f, fx), lerp(g, h, fx), fy), fz);
 }
 export { LEGACY_WORLDGEN_VERSION, WORLDGEN_VERSION };
-export function normalizeWorldgenVersion(v) { return v === 1 ? 1 : v === 2 ? 2 : v === 3 ? 3 : v === 4 ? 4 : v === 5 ? 5 : v === 6 ? 6 : 7; }
+export function normalizeWorldgenVersion(v) { return v === 1 ? 1 : v === 2 ? 2 : v === 3 ? 3 : v === 4 ? 4 : v === 5 ? 5 : v === 6 ? 6 : v === 7 ? 7 : 8; }
 
 
 // Minecraft 26.3 WorldgenRandom#setLargeFeatureSeed + LegacyRandomSource.
@@ -240,6 +241,17 @@ export function createWorldgen({ blocks: B, blockIds = {}, chunkSize: S, chunkVo
   const idx = (x, y, z) => (y * S + z) * S + x;
   const block = (name, fallback) => Number.isInteger(blockIds[`minecraft:${name}`]) ? blockIds[`minecraft:${name}`] : fallback;
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  // One bounded noise set per active world seed. New cave noise is expensive to
+  // initialise, but deterministic and independent of chunk request order.
+  let caveNoiseSeed = null;
+  let caveNoiseSet = null;
+  function caveNoisesFor(seed) {
+    if (caveNoiseSeed !== seed || !caveNoiseSet) {
+      caveNoiseSet = createMinecraft263CaveNoises(seed);
+      caveNoiseSeed = seed;
+    }
+    return caveNoiseSet;
+  }
 
   function heightAt(seed, x, z) {
     const cont = Math.min(1, Math.max(0, (fbm(seed, x / 160, z / 160, 3) - .5) * 1.9 + .5));
@@ -630,6 +642,101 @@ export function createWorldgen({ blocks: B, blockIds = {}, chunkSize: S, chunkVo
         if (canyonRandom.nextFloat() <= MINECRAFT_263_CARVER_SETTINGS.canyon.probability) {
           carveCanyonV7(data, caveKinds, rockIds, seed, targetCx, targetCz, sourceCx, sourceCz, ox, oz, canyonRandom);
         }
+      }
+    }
+  }
+
+  /**
+   * Minecraft 26.3 overworld/final_density cave subgraph.
+   *
+   * The 26.3 NoiseSettings are 384 blocks tall with 8-block density cells.
+   * Koruva keeps its 128-block world, so source Y is mapped by y26.3=3*y-64.
+   * X/Z and horizontal cell size remain vanilla scale. Its existing terrain
+   * height field is adapted to a signed-distance sloped_cheese input; all cave
+   * noises, density-function ordering, thresholds and interpolation cells
+   * below come from the supplied 26.3 data/bytecode.
+   */
+  function carveMinecraft263DensityCavesV8(data, caveKinds, rockIds, seed, cx, cz, ox, oz, surfaceHeights) {
+    const noises = caveNoisesFor(seed);
+    const gridX = S / 4 + 1, gridZ = S / 4 + 1;
+    const gridY = 384 / 8 + 1;
+    const gridSize = gridX * gridZ * gridY;
+    const main = new Float32Array(gridSize);
+    const noodle = new Float32Array(gridSize);
+    const noodleThickness = new Float32Array(gridSize);
+    const noodleRidgeA = new Float32Array(gridSize);
+    const noodleRidgeB = new Float32Array(gridSize);
+    const nodeIndex = (gx, gy, gz) => (gy * gridZ + gz) * gridX + gx;
+
+    for (let gy = 0; gy < gridY; gy++) {
+      const sourceY = -64 + gy * 8;
+      for (let gz = 0; gz < gridZ; gz++) {
+        const worldZ = oz + gz * 4;
+        for (let gx = 0; gx < gridX; gx++) {
+          const worldX = ox + gx * 4;
+          const surfaceY = heightAt(seed, worldX, worldZ);
+          // Density proxy adapter only: preserve Koruva's existing terrain,
+          // while using the source cave graph to shape its underground volume.
+          const slopedCheese = ((surfaceY * 3 - 64) - sourceY) * 0.025;
+          const sampled = noises.sampleNode(worldX, sourceY, worldZ, slopedCheese);
+          const i = nodeIndex(gx, gy, gz);
+          main[i] = sampled.mainDensity;
+          noodle[i] = sampled.noodle.noodle;
+          noodleThickness[i] = sampled.noodle.thickness;
+          noodleRidgeA[i] = sampled.noodle.ridgeA;
+          noodleRidgeB[i] = sampled.noodle.ridgeB;
+        }
+      }
+    }
+
+    const lerp = (delta, start, end) => Math.fround(start + Math.fround(delta * Math.fround(end - start)));
+    const interpolate = (values, gx, gy, gz, tx, ty, tz) => {
+      const i000 = values[nodeIndex(gx, gy, gz)];
+      const i100 = values[nodeIndex(gx + 1, gy, gz)];
+      const i010 = values[nodeIndex(gx, gy + 1, gz)];
+      const i110 = values[nodeIndex(gx + 1, gy + 1, gz)];
+      const i001 = values[nodeIndex(gx, gy, gz + 1)];
+      const i101 = values[nodeIndex(gx + 1, gy, gz + 1)];
+      const i011 = values[nodeIndex(gx, gy + 1, gz + 1)];
+      const i111 = values[nodeIndex(gx + 1, gy + 1, gz + 1)];
+      const z0 = lerp(ty, lerp(tx, i000, i100), lerp(tx, i010, i110));
+      const z1 = lerp(ty, lerp(tx, i001, i101), lerp(tx, i011, i111));
+      return lerp(tz, z0, z1);
+    };
+    const squeeze = value => {
+      const v = Math.max(-1, Math.min(1, value));
+      return v / 2 - (v * v * v) / 24;
+    };
+
+    for (let z = 0; z < S; z++) for (let x = 0; x < S; x++) {
+      const h = surfaceHeights[z * S + x];
+      const gxFloat = x / 4, gzFloat = z / 4;
+      const gx = Math.min(gridX - 2, Math.floor(gxFloat));
+      const gz = Math.min(gridZ - 2, Math.floor(gzFloat));
+      const tx = gxFloat - gx, tz = gzFloat - gz;
+      for (let y = 3; y <= h - 4; y++) {
+        const index = idx(x, y, z);
+        if (!rockIds.has(data[index])) continue;
+        // Source Y=-64+3*y; the vanilla 8-block Y cells map to 8/3 Koruva blocks.
+        const gyFloat = (3 * y) / 8;
+        const gy = Math.min(gridY - 2, Math.floor(gyFloat));
+        const ty = gyFloat - gy;
+        const density = squeeze(interpolate(main, gx, gy, gz, tx, ty, tz));
+        const noodleValues = {
+          noodle: interpolate(noodle, gx, gy, gz, tx, ty, tz),
+          thickness: interpolate(noodleThickness, gx, gy, gz, tx, ty, tz),
+          ridgeA: interpolate(noodleRidgeA, gx, gy, gz, tx, ty, tz),
+          ridgeB: interpolate(noodleRidgeB, gx, gy, gz, tx, ty, tz),
+        };
+        const noodleDensity = noises.sampleNoodleDensity(noodleValues);
+        if (Math.min(density, noodleDensity) > 0) continue;
+        const worldX = ox + x, worldZ = oz + z;
+        const caveBiome = caveBiomeAtV4(seed, worldX, y, worldZ);
+        caveKinds[index] = caveBiome === "lush_caves" ? 1
+          : caveBiome === "dripstone_caves" ? 2
+            : caveBiome === "deep_dark" ? 3
+              : caveBiome === "sulfur_caves" ? 4 : 5;
+        data[index] = caveFluidV4(seed, worldX, y, worldZ, block("water", B.WATER), block("lava", B.LAVA));
       }
     }
   }
@@ -1110,26 +1217,29 @@ export function createWorldgen({ blocks: B, blockIds = {}, chunkSize: S, chunkVo
       for (let y = h + 1; y <= SEA; y++) data[idx(x, y, z)] = water;
     }
 
-    // Koruva's established 3D cave-density field remains the base cave layer.
-    // Minecraft 26.3's CaveWorldCarver/CanyonWorldCarver run as the additional
-    // carving stage, matching the vanilla order (density terrain first, carvers after).
+    // v8 ports the cave density subgraph from 26.3 final_density, including
+    // cave-cheese caverns, 3D/2D spaghetti, entrances, noodle and pillars.
+    // v1-v7 preserve their historical cave density exactly.
     const caveAt = version >= 6 ? caveV6 : caveV4;
-    for (let z = 0; z < S; z++) for (let x = 0; x < S; x++) {
-      const wx = ox + x, wz = oz + z, h = surfaceHeights[z * S + x];
-      for (let y = 3; y <= h - 4; y++) {
-        const index = idx(x, y, z);
-        if (!rockIds.has(data[index]) || !caveAt(seed, wx, y, wz, h)) continue;
-        const caveBiome = caveBiomeAtV4(seed, wx, y, wz);
-        caveKinds[index] = caveBiome === "lush_caves" ? 1
-          : caveBiome === "dripstone_caves" ? 2
-            : caveBiome === "deep_dark" ? 3
-              : caveBiome === "sulfur_caves" ? 4 : 5;
-        data[index] = caveFluidV4(seed, wx, y, wz, water, lava);
+    if (version >= 8) {
+      carveMinecraft263DensityCavesV8(data, caveKinds, rockIds, seed, cx, cz, ox, oz, surfaceHeights);
+    } else {
+      for (let z = 0; z < S; z++) for (let x = 0; x < S; x++) {
+        const wx = ox + x, wz = oz + z, h = surfaceHeights[z * S + x];
+        for (let y = 3; y <= h - 4; y++) {
+          const index = idx(x, y, z);
+          if (!rockIds.has(data[index]) || !caveAt(seed, wx, y, wz, h)) continue;
+          const caveBiome = caveBiomeAtV4(seed, wx, y, wz);
+          caveKinds[index] = caveBiome === "lush_caves" ? 1
+            : caveBiome === "dripstone_caves" ? 2
+              : caveBiome === "deep_dark" ? 3
+                : caveBiome === "sulfur_caves" ? 4 : 5;
+          data[index] = caveFluidV4(seed, wx, y, wz, water, lava);
+        }
       }
     }
     if (version >= 7) {
-      // New worlds add the 26.3 cave branches, rooms and canyons on top of
-      // Koruva's cave-density layer. Saved v1-v6 generation stays unchanged.
+      // Keep actual 26.3 CaveWorldCarver/CanyonWorldCarver after density caves.
       carveMinecraft263CavesV7(data, caveKinds, rockIds, seed, cx, cz, ox, oz);
     }
 

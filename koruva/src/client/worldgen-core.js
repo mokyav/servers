@@ -1217,26 +1217,26 @@ export function createWorldgen({ blocks: B, blockIds = {}, chunkSize: S, chunkVo
       for (let y = h + 1; y <= SEA; y++) data[idx(x, y, z)] = water;
     }
 
-    // v8 ports the cave density subgraph from 26.3 final_density, including
-    // cave-cheese caverns, 3D/2D spaghetti, entrances, noodle and pillars.
-    // v1-v7 preserve their historical cave density exactly.
+    // Koruva's prior 3D cave field remains the broad base network. Minecraft
+    // 26.3 final_density cave functions are layered over it, then the actual
+    // CaveWorldCarver/CanyonWorldCarver stage runs below. This keeps the existing
+    // cavern volume while adding vanilla cheese caverns, spaghetti, noodle and pillars.
     const caveAt = version >= 6 ? caveV6 : caveV4;
+    for (let z = 0; z < S; z++) for (let x = 0; x < S; x++) {
+      const wx = ox + x, wz = oz + z, h = surfaceHeights[z * S + x];
+      for (let y = 3; y <= h - 4; y++) {
+        const index = idx(x, y, z);
+        if (!rockIds.has(data[index]) || !caveAt(seed, wx, y, wz, h)) continue;
+        const caveBiome = caveBiomeAtV4(seed, wx, y, wz);
+        caveKinds[index] = caveBiome === "lush_caves" ? 1
+          : caveBiome === "dripstone_caves" ? 2
+            : caveBiome === "deep_dark" ? 3
+              : caveBiome === "sulfur_caves" ? 4 : 5;
+        data[index] = caveFluidV4(seed, wx, y, wz, water, lava);
+      }
+    }
     if (version >= 8) {
       carveMinecraft263DensityCavesV8(data, caveKinds, rockIds, seed, cx, cz, ox, oz, surfaceHeights);
-    } else {
-      for (let z = 0; z < S; z++) for (let x = 0; x < S; x++) {
-        const wx = ox + x, wz = oz + z, h = surfaceHeights[z * S + x];
-        for (let y = 3; y <= h - 4; y++) {
-          const index = idx(x, y, z);
-          if (!rockIds.has(data[index]) || !caveAt(seed, wx, y, wz, h)) continue;
-          const caveBiome = caveBiomeAtV4(seed, wx, y, wz);
-          caveKinds[index] = caveBiome === "lush_caves" ? 1
-            : caveBiome === "dripstone_caves" ? 2
-              : caveBiome === "deep_dark" ? 3
-                : caveBiome === "sulfur_caves" ? 4 : 5;
-          data[index] = caveFluidV4(seed, wx, y, wz, water, lava);
-        }
-      }
     }
     if (version >= 7) {
       // Keep actual 26.3 CaveWorldCarver/CanyonWorldCarver after density caves.

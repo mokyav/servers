@@ -7,7 +7,7 @@ const read = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
 test("keyboard actions use remappable bindings while mobile controls keep default codes", () => {
   const main = read("../src/client/main.ts");
   const controls = read("../src/client/controls.js");
-  assert.match(main, /this\.keybinds: Keybinds/);
+  assert.match(main, /private keybinds: Keybinds/);
   assert.match(main, /this\.physicalKeys\.has\(this\.keybinds\[action\]\)/);
   assert.match(main, /this\.mobileKeys\.has\(DEFAULT_KEYBINDS\[action\]\)/);
   assert.match(main, /this\.handleKeybindCapture\(e\)/);

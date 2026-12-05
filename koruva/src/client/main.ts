@@ -2564,6 +2564,10 @@ class Game {
       }
       case "chat": if (m.name === "") this.chat.add(m.text); else this.chat.add(m.text, m.name); break;
       case "reject": {
+        // A rejected dig-start has no pending block edit to roll back. Clear its
+        // local wait state so rate limits or out-of-reach targets cannot leave
+        // the mining input stuck waiting for an acknowledgement that won't come.
+        if (this.digKey === `${m.x},${m.y},${m.z}` && !this.digReady) this.stopDig();
         // Multi-block placements (doors/beds) are rolled back atomically from one
         // rejection message. The server owns online inventory consumption, so a
         // rejected optimistic placement must not locally refund an unspent item.

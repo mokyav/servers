@@ -161,7 +161,7 @@ export function applyVanillaHorizontalMovement(
   inputZ: number,
   movementSpeed: number,
   blockFriction: number,
-  sprinting: boolean,
+  _sprinting: boolean,
   dt: number,
   airSpeedPerTick?: number,
 ): HorizontalMoveVelocity {

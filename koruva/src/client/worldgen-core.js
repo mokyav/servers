@@ -245,12 +245,30 @@ export function createWorldgen({ blocks: B, blockIds = {}, chunkSize: S, chunkVo
   // initialise, but deterministic and independent of chunk request order.
   let caveNoiseSeed = null;
   let caveNoiseSet = null;
+  let caveClimateCacheSeed = null;
+  let caveClimateCache = new Map();
   function caveNoisesFor(seed) {
     if (caveNoiseSeed !== seed || !caveNoiseSet) {
       caveNoiseSet = createMinecraft263CaveNoises(seed);
       caveNoiseSeed = seed;
+      caveClimateCacheSeed = seed;
+      caveClimateCache.clear();
     }
     return caveNoiseSet;
+  }
+  function caveClimateFor(seed, x, z) {
+    const noises = caveNoisesFor(seed);
+    if (caveClimateCacheSeed !== seed) {
+      caveClimateCacheSeed = seed;
+      caveClimateCache.clear();
+    }
+    const key = `${x},${z}`;
+    const cached = caveClimateCache.get(key);
+    if (cached) return cached;
+    const value = noises.sampleClimate(x, z);
+    if (caveClimateCache.size >= 8192) caveClimateCache.clear();
+    caveClimateCache.set(key, value);
+    return value;
   }
 
   function heightAt(seed, x, z) {
@@ -393,7 +411,7 @@ export function createWorldgen({ blocks: B, blockIds = {}, chunkSize: S, chunkVo
   ]);
   const climateRangeDistance = (value, range) => value < range[0] ? range[0] - value : value > range[1] ? value - range[1] : 0;
   function caveBiomeAtV8(seed, x, y, z) {
-    const climate = caveNoisesFor(seed).sampleClimate(x, z);
+    const climate = caveClimateFor(seed, x, z);
     // Overworld depth gradient: source min_y=-64 / height=384, compressed
     // vertically to Koruva's 128-block range. Blend offset is zero in new worlds.
     const sourceY = -64 + y * 3;
@@ -402,7 +420,9 @@ export function createWorldgen({ blocks: B, blockIds = {}, chunkSize: S, chunkVo
       climate.temperature, climate.humidity, climate.continentalness,
       climate.erosion, depth, climate.weirdness, 0,
     ];
-    let bestName = "cave", bestDistance = Infinity;
+    // Surface biome parameter points use depth=0. The cave points only win
+    // when their climate distance is closer than that surface-depth baseline.
+    let bestName = "cave", bestDistance = depth * depth;
     for (const point of CAVE_BIOME_PARAMETER_POINTS_263) {
       let distance = 0;
       for (let axis = 0; axis < values.length; axis++) {
@@ -574,7 +594,7 @@ export function createWorldgen({ blocks: B, blockIds = {}, chunkSize: S, chunkVo
         const roomRadius = f32(1 + f32(random.nextFloat() * 6));
         const roomHorizontalRadius = 1.5 + sinF(f32(1.5707963705062866)) * roomRadius;
         carveCarverEllipsoid(data, caveKinds, rockIds, seed, targetCx, targetCz, ox, oz,
-          x, y + 1, z, roomHorizontalRadius, roomHorizontalRadius * roomVerticalMultiplier, skipChecker);
+          x, y + 1, z, roomHorizontalRadius, roomHorizontalRadius * roomVerticalMultiplier, skipChecker, caveBiomeFn);
         branchCount += 1 + random.nextInt(4);
       }
 
@@ -1590,7 +1610,12 @@ export function createWorldgen({ blocks: B, blockIds = {}, chunkSize: S, chunkVo
     if (v === 3) return generateChunkV3(seed, cx, cz, 3);
     return generateChunkV4(seed, cx, cz, v);
   }
-  return { rand2, heightAt, biomeAt, treeAt, caveBiomeAt: caveBiomeAtV4, caveAt: caveV4, generateChunk, biomeIds: MINECRAFT_BIOME_IDS };
+  function caveBiomeAt(seed, x, y, z, version = WORLDGEN_VERSION) {
+    return normalizeWorldgenVersion(version) >= 8
+      ? caveBiomeAtV8(seed, x, y, z)
+      : caveBiomeAtV4(seed, x, y, z);
+  }
+  return { rand2, heightAt, biomeAt, treeAt, caveBiomeAt, caveAt: caveV4, generateChunk, biomeIds: MINECRAFT_BIOME_IDS };
 }
 
 // Simplified, deterministic dimension generators; biome registry IDs are vanilla 26.3 names.

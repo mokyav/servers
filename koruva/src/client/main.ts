@@ -4276,6 +4276,20 @@ class Game {
     } else {
       moveBody(this.world, b, dt, this.sneaking, horizontalMove ?? undefined);
     }
+    // Keep solo/spectator physics inside the same horizontal border enforced by
+    // server movement validation and saved-player restoration.
+    const boundedX = Math.max(-MAX_COORD, Math.min(MAX_COORD, b.x));
+    const boundedZ = Math.max(-MAX_COORD, Math.min(MAX_COORD, b.z));
+    if (boundedX !== b.x) {
+      b.x = boundedX;
+      b.vx = 0;
+      if (horizontalMove) horizontalMove.vx = 0;
+    }
+    if (boundedZ !== b.z) {
+      b.z = boundedZ;
+      b.vz = 0;
+      if (horizontalMove) horizontalMove.vz = 0;
+    }
     if (horizontalMove) {
       // Collision may zero a component; do not animate or step against that wall.
       if (b.vx === 0) horizontalMove.vx = 0;

@@ -38,7 +38,7 @@ import { DropEntities } from "./drops";
 import { MobModels } from "./mobs";
 import { ProjectileEntities } from "./projectiles";
 import { Net, checkRoom, createRoom } from "./net";
-import { EYE_H, PLAYER_H, PLAYER_W, FixedStepClock, PLAYER_TICK_RATE, PLAYER_TICK_SECONDS, applyVanillaHorizontalMovement, applyWaterVerticalInput, sprintJumpImpulse, vanillaPlayerFovModifier, vanillaWaterMovementParameters, collides, inLiquid, moveBody, raycast, type Body, type RayHit } from "./physics";
+import { EYE_H, PLAYER_H, PLAYER_W, FixedStepClock, PLAYER_TICK_RATE, PLAYER_TICK_SECONDS, applyVanillaHorizontalMovement, applyWaterVerticalInput, applyFlyingVerticalInput, sprintJumpImpulse, vanillaPlayerFovModifier, vanillaWaterMovementParameters, collides, inLiquid, moveBody, raycast, type Body, type RayHit } from "./physics";
 import { PlayerModel, RemotePlayers } from "./remote";
 import {
   K_SETTINGS, clientId, deleteSolo, getRaw, loadHostToken, loadProfile, loadRoomPlayer, loadSolo, saveHostToken, saveProfile, saveRoomPlayer, saveSolo,
@@ -4080,7 +4080,8 @@ class Game {
 
     const ix = active ? (this.isActionDown("right") ? 1 : 0) - (this.isActionDown("left") ? 1 : 0) : 0;
     const iz = active ? (this.isActionDown("forward") ? 1 : 0) - (this.isActionDown("backward") ? 1 : 0) : 0;
-    this.sneaking = active && this.isActionDown("sneak") && !this.fly && this.gameMode !== "spectator";
+    const sneakInput = active && this.isActionDown("sneak");
+    this.sneaking = sneakInput && !this.fly && this.gameMode !== "spectator";
     // Java版 LocalPlayer#canStartSprinting は ClientInput#hasForwardImpulse()
     // (前進入力、= zza > 0 相当)を必須条件にしている。Shiftキーだけでは
     // ダッシュは始まらない(その場でShiftを押してもダッシュしない)。
@@ -4159,11 +4160,15 @@ class Game {
         this.autosave(true);
       }
     } else if (feetWater) {
-      // Player#travel applies the swimming look-vector acceleration before LivingEntity#travelInWater.
-      if (headWater) {
+      // Keep fluid drag/horizontal movement while routing vertical controls by movement mode.
+      if (this.fly) {
+        const flyingSpeedPerTick = sprint ? 0.1 : 0.05;
+        applyFlyingVerticalInput(b, jump, sneakInput, flyingSpeedPerTick);
+      } else {
         const lookY = -Math.sin(this.pitch);
         const fluidAbove = inLiquid(this.world, b.x, b.y + 0.9, b.z);
-        applyWaterVerticalInput(b, lookY, jump, this.sneaking, fluidAbove);
+        // Keep jump active while only the feet remain submerged, allowing a surface exit.
+        applyWaterVerticalInput(b, lookY, jump, sneakInput, fluidAbove);
       }
       const depthStrider = getItemEnchantment(this.itemEnchantments, this.armorSlots[3] ?? 0, "depth_strider");
       const waterEfficiency = Math.min(1, depthStrider / 3) * (b.onGround ? 1 : 0.5);
@@ -4181,7 +4186,7 @@ class Game {
         falling,
         gravityMode: "fluid",
       };
-      applyFlyingVerticalScale = this.fly;
+      // Fluid drag already governs vertical flight here; do not apply dry-flight scaling.
     } else if (feetLava) {
       // LivingEntity#travelInLava: 0.02 blocks/tick input, then fluid-dependent drag.
       const shallow = !headLava;
@@ -4209,8 +4214,7 @@ class Game {
       if (this.fly) {
         // Player#getFlyingSpeed is 0.05 blocks/tick, doubled while sprinting.
         const flyingSpeedPerTick = sprint ? 0.1 : 0.05;
-        const up = (jump ? 1 : 0) - (this.sneaking ? 1 : 0);
-        if (up !== 0) b.vy += up * flyingSpeedPerTick * 20 * 0.98;
+        applyFlyingVerticalInput(b, jump, sneakInput, flyingSpeedPerTick);
         horizontalMove = applyVanillaHorizontalMovement(
           b, wx, wz, movementSpeedAttribute, blockFriction, sprint, dt, flyingSpeedPerTick, movementInputMultiplier,
         );

@@ -68,9 +68,9 @@ export interface HorizontalMoveVelocity {
 }
 
 /**
- * Apply the vertical input used while the player's head is submerged.
- * Jump and sneak explicitly override the view direction so the player can
- * swim up/down without having to pitch the camera.
+ * Apply water vertical input. Jump remains usable at the surface so a player
+ * whose head has already emerged can still finish climbing out of the water.
+ * Looking upward alone still requires water above the player.
  */
 export function applyWaterVerticalInput(
   body: Pick<Body, "vy">,
@@ -81,11 +81,22 @@ export function applyWaterVerticalInput(
 ): void {
   const look = Number.isFinite(lookY) ? Math.max(-1, Math.min(1, lookY)) : 0;
   const verticalInput = jump ? 1 : sneak ? -1 : look;
-  // Upward swimming input must not lift the player through the water surface.
-  // Jump controls vertical swimming only while water still covers the player.
-  if (verticalInput > 0 && !fluidAbove) return;
-  const acceleration = verticalInput < -0.2 ? 0.085 : 0.06;
+  if (verticalInput > 0 && !fluidAbove && !jump) return;
+  // Make upward swimming stronger; keep downward input unchanged.
+  const acceleration = verticalInput < -0.2 ? 0.085 : verticalInput > 0.2 ? 0.12 : 0.06;
   body.vy += (verticalInput * 20 - body.vy) * acceleration;
+}
+
+/** Apply creative/spectator flight's jump-up and sneak-down velocity input. */
+export function applyFlyingVerticalInput(
+  body: Pick<Body, "vy">,
+  jump: boolean,
+  sneak: boolean,
+  flyingSpeedPerTick: number,
+): void {
+  if (!Number.isFinite(flyingSpeedPerTick) || flyingSpeedPerTick <= 0) return;
+  const verticalInput = (jump ? 1 : 0) - (sneak ? 1 : 0);
+  if (verticalInput !== 0) body.vy += verticalInput * flyingSpeedPerTick * 20 * 0.98;
 }
 
 export interface VanillaWaterMovementParameters {

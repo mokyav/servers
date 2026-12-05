@@ -1,5 +1,5 @@
 import { World } from "../src/client/world";
-import { FixedStepClock, PLAYER_TICK_RATE, PLAYER_TICK_SECONDS, applyVanillaHorizontalMovement, applyWaterVerticalInput, sprintJumpImpulse, vanillaPlayerFovModifier, vanillaWaterMovementParameters, collides, moveBody, raycast, type Body } from "../src/client/physics";
+import { FixedStepClock, PLAYER_TICK_RATE, PLAYER_TICK_SECONDS, applyVanillaHorizontalMovement, applyWaterVerticalInput, applyFlyingVerticalInput, sprintJumpImpulse, vanillaPlayerFovModifier, vanillaWaterMovementParameters, collides, moveBody, raycast, type Body } from "../src/client/physics";
 import { getModelCollisionMask, modelCollisionCellIsSolid } from "../src/client/model-collision";
 import { B, BLOCK_COUNT, BLOCKS, MINECRAFT_BLOCK_TO_ID, MINECRAFT_ITEM_TO_RUNTIME_ID, blockHasPartialModelShape, blockPlacementId } from "../shared/blocks";
 import { canPlaceBlockAt } from "../shared/block-behavior.js";
@@ -255,7 +255,27 @@ ok(sneaking.x < 1.36, `スニーク中は足場の端で止まる x=${sneaking.x
   ok(shallowSurface.vy === 0, "水面上に水がないとき視点だけで上昇しない");
   const surfaceJump = { vy: 0 };
   applyWaterVerticalInput(surfaceJump, 0, true, false, false);
-  ok(surfaceJump.vy === 0, "水面付近で頭上に水がないときジャンプ入力で跳ねない");
+  ok(surfaceJump.vy > 0, "水面で頭が水上に出ていてもジャンプを続けて水から上がれる");
+  const surfaceLook = { vy: 0 };
+  applyWaterVerticalInput(surfaceLook, 1, false, false, false);
+  ok(surfaceLook.vy === 0, "水面上ではジャンプなしの視点入力だけで上昇しない");
+
+  const sustainedSwimUp = { vy: 0 };
+  for (let tick = 0; tick < 10; tick++) {
+    applyWaterVerticalInput(sustainedSwimUp, 0, true, false, true);
+    sustainedSwimUp.vy *= 0.8;
+  }
+  ok(sustainedSwimUp.vy > 5, `上向きの水泳入力で十分な上昇速度が得られる vy=${sustainedSwimUp.vy.toFixed(2)}`);
+
+  const flightUp = { vy: 0 };
+  applyFlyingVerticalInput(flightUp, true, false, 0.05);
+  ok(Math.abs(flightUp.vy - 0.98) < 1e-9, "飛行中のジャンプ入力で上昇する");
+  const flightDown = { vy: 0 };
+  applyFlyingVerticalInput(flightDown, false, true, 0.05);
+  ok(Math.abs(flightDown.vy + 0.98) < 1e-9, "飛行中のスニーク入力で降下する");
+  const flightNeutral = { vy: 2 };
+  applyFlyingVerticalInput(flightNeutral, false, false, 0.05);
+  ok(flightNeutral.vy === 2, "飛行中に上下キーを押していなければ縦速度を変えない");
 
   const ordinaryWater = vanillaWaterMovementParameters(0.1, false, 0, false);
   ok(Math.abs(ordinaryWater.movementSpeedPerTick - 0.02) < 1e-9, "vanilla water input starts at 0.02 blocks/tick");

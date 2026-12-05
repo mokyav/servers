@@ -2,7 +2,6 @@ import * as THREE from "three";
 import { BLOCKS } from "../../shared/blocks";
 import { MAX_EXPERIENCE } from "../../shared/experience";
 import { itemDropTexturePath } from "../../shared/drop-item-texture.js";
-import { getRenderedDropAmount } from "../../shared/item-drop.js";
 import { ATLAS_READY_EVENT, tileUV } from "./atlas";
 import type { World } from "./world";
 
@@ -30,29 +29,24 @@ interface Drop {
   born: number;
 }
 
-/** ブロック種別ごとの小さな立方体ジオメトリ(アトラスのタイルに UV を合わせる) */
-function makeGeometry(id: number): THREE.BoxGeometry {
-  const g = new THREE.BoxGeometry(SIZE, SIZE, SIZE);
+/** ブロックのドロップ表示用。アトラスの側面テクスチャを1枚の両面Planeに貼る。 */
+function makeBlockSpriteGeometry(id: number): THREE.PlaneGeometry {
+  const geometry = new THREE.PlaneGeometry(SIZE * 0.86, SIZE * 0.86);
   const def = BLOCKS[id];
-  const uv = g.getAttribute("uv") as THREE.BufferAttribute;
-  // BoxGeometry の面順: +x, -x, +y, -y, +z, -z(各4頂点)
-  const tiles = [def.tiles.side, def.tiles.side, def.tiles.top, def.tiles.bottom, def.tiles.side, def.tiles.side];
-  for (let f = 0; f < 6; f++) {
-    const [u0, v0, u1, v1] = tileUV(tiles[f]);
-    for (let i = 0; i < 4; i++) {
-      const k = f * 4 + i;
-      uv.setXY(k, u0 + uv.getX(k) * (u1 - u0), v0 + uv.getY(k) * (v1 - v0));
-    }
+  const [u0, v0, u1, v1] = tileUV(def.tiles.side);
+  const uv = geometry.getAttribute("uv") as THREE.BufferAttribute;
+  for (let i = 0; i < uv.count; i++) {
+    uv.setXY(i, u0 + uv.getX(i) * (u1 - u0), v0 + uv.getY(i) * (v1 - v0));
   }
   uv.needsUpdate = true;
-  return g;
+  return geometry;
 }
 
 /** ドロップアイテム(エンティティ)。落下・回転・上下に浮遊し、近づくと回収対象になる。 */
 export class DropEntities {
   readonly group = new THREE.Group();
   private map = new Map<string, Drop>();
-  private geos = new Map<number, THREE.BoxGeometry>();
+  private blockSpriteGeos = new Map<number, THREE.PlaneGeometry>();
   private mat: THREE.MeshBasicMaterial;
   private xpMat: THREE.MeshBasicMaterial;
   private xpGeo: THREE.SphereGeometry | null = null;
@@ -68,18 +62,14 @@ export class DropEntities {
     tex.magFilter = THREE.NearestFilter;
     tex.minFilter = THREE.NearestFilter;
     tex.generateMipmaps = false;
-    this.mat = new THREE.MeshBasicMaterial({ map: tex, alphaTest: 0.5 });
+    this.mat = new THREE.MeshBasicMaterial({ map: tex, alphaTest: 0.5, side: THREE.DoubleSide });
     this.xpMat = new THREE.MeshBasicMaterial({ color: 0x80ff52, toneMapped: false });
   }
 
-  private createItemSprite(material: THREE.MeshBasicMaterial): THREE.Group {
+  /** アイテム画像1枚を両面表示する。回転はDrop本体のY軸回転に任せる。 */
+  private createItemSprite(material: THREE.MeshBasicMaterial): THREE.Mesh {
     if (!this.itemSpriteGeo) this.itemSpriteGeo = new THREE.PlaneGeometry(SIZE * 0.86, SIZE * 0.86);
-    const sprite = new THREE.Group();
-    const front = new THREE.Mesh(this.itemSpriteGeo, material);
-    const cross = new THREE.Mesh(this.itemSpriteGeo, material);
-    cross.rotation.y = Math.PI / 2;
-    sprite.add(front, cross);
-    return sprite;
+    return new THREE.Mesh(this.itemSpriteGeo, material);
   }
 
   private replaceDropVisual(drop: Drop, replacement: THREE.Object3D) {
@@ -95,71 +85,37 @@ export class DropEntities {
   private replaceWithItemSprites(itemId: number, material: THREE.MeshBasicMaterial) {
     for (const drop of this.map.values()) {
       if (drop.itemId !== itemId || drop.xp !== undefined) continue;
-      this.replaceDropVisual(drop, this.createItemSpriteStack(material, drop.count));
+      this.replaceDropVisual(drop, this.createItemSprite(material));
     }
   }
 
   private replaceWithBlockItems(itemId: number) {
     for (const drop of this.map.values()) {
       if (drop.itemId !== itemId || drop.xp !== undefined) continue;
-      this.replaceDropVisual(drop, this.createBlockStack(itemId, drop.count));
+      this.replaceDropVisual(drop, this.createBlockSprite(itemId));
     }
   }
 
-  private createItemSpriteStack(material: THREE.MeshBasicMaterial, count: number): THREE.Group {
-    const stack = new THREE.Group();
-    const amount = getRenderedDropAmount(count);
-    const spacing = (1 / 16) * 1.5;
-    for (let index = 0; index < amount; index++) {
-      const sprite = this.createItemSprite(material);
-      sprite.position.z = (index - (amount - 1) / 2) * spacing;
-      stack.add(sprite);
-    }
-    return stack;
+  private createBlockSprite(itemId: number): THREE.Mesh {
+    let geometry = this.blockSpriteGeos.get(itemId);
+    if (!geometry) this.blockSpriteGeos.set(itemId, (geometry = makeBlockSpriteGeometry(itemId)));
+    return new THREE.Mesh(geometry, this.mat);
   }
 
-  private seededRandom(seed: number): () => number {
-    let state = (seed ^ 0x9e3779b9) >>> 0;
-    return () => {
-      state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
-      return state / 0x100000000;
-    };
-  }
-
-  private createBlockStack(itemId: number, count: number): THREE.Group {
-    let geometry = this.geos.get(itemId);
-    if (!geometry) this.geos.set(itemId, (geometry = makeGeometry(itemId)));
-    const stack = new THREE.Group();
-    const amount = getRenderedDropAmount(count);
-    const random = this.seededRandom(itemId);
-    for (let index = 0; index < amount; index++) {
-      const item = new THREE.Mesh(geometry, this.mat);
-      if (index > 0) {
-        item.position.set(
-          (random() * 2 - 1) * 0.15,
-          (random() * 2 - 1) * 0.15,
-          (random() * 2 - 1) * 0.15,
-        );
-      }
-      stack.add(item);
-    }
-    return stack;
-  }
-
-  private createDropVisual(itemId: number, count: number): THREE.Group {
+  private createDropVisual(itemId: number): THREE.Object3D {
     const texturePath = itemDropTexturePath(BLOCKS[itemId]);
-    if (!texturePath) return this.createBlockStack(itemId, count);
+    if (!texturePath) return this.createBlockSprite(itemId);
     const cached = this.itemSpriteMaterials.get(itemId);
-    if (cached) return this.createItemSpriteStack(cached, count);
+    if (cached) return this.createItemSprite(cached);
     if (!this.itemSpriteFailed.has(itemId)) {
       if (!this.itemSpriteLoading.has(itemId)) this.itemSpriteMaterial(itemId);
       if (!this.itemSpriteFailed.has(itemId) && !this.itemSpriteMaterials.has(itemId)) {
         return new THREE.Group();
       }
       const loaded = this.itemSpriteMaterials.get(itemId);
-      if (loaded) return this.createItemSpriteStack(loaded, count);
+      if (loaded) return this.createItemSprite(loaded);
     }
-    return this.createBlockStack(itemId, count);
+    return this.createBlockSprite(itemId);
   }
 
   private itemSpriteMaterial(itemId: number): THREE.MeshBasicMaterial | null {
@@ -209,7 +165,6 @@ export class DropEntities {
     const next = Number.isSafeInteger(count) ? Math.max(1, Math.min(64, count)) : 1;
     drop.count = next;
     drop.claimedAt = 0;
-    this.replaceDropVisual(drop, this.createDropVisual(drop.itemId, next));
   }
 
   add(eid: string, x: number, y: number, z: number, itemId: number, count = 1) {
@@ -217,7 +172,7 @@ export class DropEntities {
     const existing = this.map.get(eid);
     if (existing) { if (existing.itemId !== undefined) existing.count = normalizedCount; return; }
     if (!Number.isSafeInteger(itemId) || itemId < 1 || itemId >= BLOCKS.length || !BLOCKS[itemId]) return;
-    const mesh = this.createDropVisual(itemId, normalizedCount);
+    const mesh = this.createDropVisual(itemId);
     const d: Drop = {
       eid, itemId, count: normalizedCount, mesh, x: x + 0.5, y: y + SIZE / 2 + 0.05, z: z + 0.5, vy: 0, age: 0,
       phase: Math.random() * Math.PI * 2, landed: false, claimedAt: 0, born: performance.now(),

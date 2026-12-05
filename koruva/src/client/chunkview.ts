@@ -79,7 +79,7 @@ export class ChunkView {
   private atlasCanvas: HTMLCanvasElement;
   private atlasTexture: THREE.CanvasTexture;
   private liquidMat: THREE.ShaderMaterial;
-  private entries = new Map<number, Entry>();
+  private entries = new Map<string, Entry>();
   private urgent = new Set<Chunk>();
   private statsDirty = true;
   renderDistance = 6;
@@ -283,7 +283,7 @@ export class ChunkView {
     return m;
   }
 
-  private dispose(key: number) {
+  private dispose(key: string) {
     const e = this.entries.get(key);
     if (!e) return;
     for (const m of [e.solid, e.cutout, e.translucent, e.liquid]) {

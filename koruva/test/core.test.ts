@@ -3,7 +3,7 @@ import { buildChunkMesh } from "../src/client/mesher";
 import { generateChunk, heightAt } from "../src/client/worldgen";
 import { B, BLOCK_COUNT, BLOCKS, TILE_KEYS } from "../shared/blocks";
 import { isValidSet, sanitizeVec3 } from "../shared/validate";
-import { MAX_COORD } from "../shared/constants";
+import { MAX_COORD, WORLD_HEIGHT } from "../shared/constants";
 import { localIndex, chunkCoord } from "../shared/coords";
 import { normalizeDimensionEditList } from "../shared/dimension-state.js";
 

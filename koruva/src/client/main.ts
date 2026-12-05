@@ -52,7 +52,7 @@ import { DIMENSION_IDS, findSafeSpawn, isDimensionId, mapDimensionCoordinates } 
 import { findPortalAt } from "../../shared/dimension-portals.js";
 import { PORTAL_BLOCK_IDS, PORTAL_DELAY_CREATIVE_MS, PORTAL_DELAY_SURVIVAL_MS, buildPortalEdits, findNearestPortal, findPortalBuildSite, portalCollapseEdits, tryLightPortal } from "../../shared/portal.js";
 import { MINECRAFT_BLOCK_TO_RUNTIME_ID, MINECRAFT_BLOCK_STATE_BY_RUNTIME_ID } from "../../shared/minecraft-block-runtime.js";
-import { blockToken, canBlockStay, canPlaceBlockAt, isFallingBlock, isReplaceableBlock, neighborCells, pairedBlockPosition, requiresBlockSupport } from "../../shared/block-behavior.js";
+import { blockToken, blockHasFullSupportFace, canBlockStay, canPlaceBlockAt, isFallingBlock, isReplaceableBlock, neighborCells, pairedBlockPosition, requiresBlockSupport } from "../../shared/block-behavior.js";
 import { LEGACY_WORLDGEN_VERSION, normalizeWorldgenVersion, WORLDGEN_VERSION } from "./worldgen";
 import { readMinecraftSkin } from "./skin-upload";
 import { DEFAULT_SKIN_IMAGE } from "./default-skin";
@@ -3726,7 +3726,7 @@ class Game {
     if (y < 1 || y + 1 >= WORLD_HEIGHT) return;
     if (this.gameMode === "survival" && (this.counts[itemId] ?? 0) <= 0) { this.deny("そのドアを持っていません"); return; }
     const lowerCurrent = this.world.get(x, y, z), upperCurrent = this.world.get(x, y + 1, z);
-    if (!isReplaceableBlock(lowerCurrent, BLOCKS) || !isReplaceableBlock(upperCurrent, BLOCKS) || !BLOCKS[this.world.get(x, y - 1, z)]?.solid) return;
+    if (!isReplaceableBlock(lowerCurrent, BLOCKS) || !isReplaceableBlock(upperCurrent, BLOCKS) || !blockHasFullSupportFace(this.world.get(x, y - 1, z), "up", BLOCKS)) return;
     const body = this.body, hw = PLAYER_W / 2;
     const overlaps = (cy: number) => body.x + hw > x && body.x - hw < x + 1 && body.y + PLAYER_H > cy && body.y < cy + 1 && body.z + hw > z && body.z - hw < z + 1;
     if (overlaps(y) || overlaps(y + 1)) return;
@@ -3751,7 +3751,7 @@ class Game {
     const [dx, dz] = ({ north: [0,-1], east: [1,0], south: [0,1], west: [-1,0] } as Record<string,[number,number]>)[facing] ?? [0,-1];
     const hx = x + dx, hz = z + dz, head = blockStateVariantId(footId, { part: "head" });
     const replaceable = (id: number) => isReplaceableBlock(id, BLOCKS);
-    if (!head || head === footId && BLOCKS[head]?.state?.part !== "head" || !replaceable(this.world.get(x,y,z)) || !replaceable(this.world.get(hx,y,hz)) || !BLOCKS[this.world.get(x,y-1,z)]?.solid || !BLOCKS[this.world.get(hx,y-1,hz)]?.solid) return;
+    if (!head || head === footId && BLOCKS[head]?.state?.part !== "head" || !replaceable(this.world.get(x,y,z)) || !replaceable(this.world.get(hx,y,hz)) || !blockHasFullSupportFace(this.world.get(x,y-1,z), "up", BLOCKS) || !blockHasFullSupportFace(this.world.get(hx,y-1,hz), "up", BLOCKS)) return;
     const body = this.body, hw = PLAYER_W / 2;
     const overlaps = (bx:number,bz:number) => body.x+hw>bx && body.x-hw<bx+1 && body.y+PLAYER_H>y && body.y<y+1 && body.z+hw>bz && body.z-hw<bz+1;
     if (overlaps(x,z) || overlaps(hx,hz)) return;

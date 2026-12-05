@@ -81,7 +81,7 @@ export type ClientMsg =
   | { t: "attack"; mobId: string; heldItemId: number; slotKey?: string };
 
 export type ServerMsg =
-  | { t: "init"; id: string; code: string; seed: number; dimensionId?: string; p?: Vec3; r?: Rot; worldgenVersion?: number; now: number; t0: number; players: PlayerInfo[]; editCount: number; mode: GameMode; host: boolean; vitals?: PlayerVitals; drops?: { eid: string; x: number; y: number; z: number; b?: number; itemId?: number; xp?: number; count?: number }[] ; counts: number[]; mobs: MobInfo[]; projectiles?: ProjectileInfo[]; armorSlots?: number[]; itemEnchantments?: Record<string, Record<string, number>>; stackData?: Record<string, unknown>; elytraDamage?: number }
+  | { t: "init"; id: string; code: string; seed: number; dimensionId?: string; p?: Vec3; r?: Rot; spawn?: Vec3; worldgenVersion?: number; now: number; t0: number; players: PlayerInfo[]; editCount: number; mode: GameMode; host: boolean; vitals?: PlayerVitals; drops?: { eid: string; x: number; y: number; z: number; b?: number; itemId?: number; xp?: number; count?: number }[] ; counts: number[]; mobs: MobInfo[]; projectiles?: ProjectileInfo[]; armorSlots?: number[]; itemEnchantments?: Record<string, Record<string, number>>; stackData?: Record<string, unknown>; elytraDamage?: number }
   | { t: "dimension"; dimensionId: string; seed: number; worldgenVersion?: number; p: Vec3; r: Rot; players: PlayerInfo[]; drops?: { eid: string; x: number; y: number; z: number; b?: number; itemId?: number; xp?: number; count?: number }[]; mobs?: MobInfo[]; projectiles?: ProjectileInfo[] }
   | { t: "teleport"; p: Vec3; r: Rot }
   | { t: "edits"; list: number[]; done: boolean } // [x,y,z,b, x,y,z,b, ...]
@@ -97,7 +97,7 @@ export type ServerMsg =
   | { t: "gone"; eid: string; by: string } // by = 回収したプレイヤーID(期限切れ等は空)
   | { t: "drop-item-result"; slotKey: string; itemId: number; count: number; remaining: number; accepted: boolean }
   | { t: "mode"; mode: GameMode }
-  | { t: "stats"; id: string; vitals: PlayerVitals; event?: "death" | "respawn" }
+  | { t: "stats"; id: string; vitals: PlayerVitals; event?: "death" | "respawn"; p?: Vec3 }
   | { t: "kicked"; reason: string }
   | { t: "bans"; list: BanEntry[] }
   | { t: "error"; message: string }

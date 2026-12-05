@@ -171,6 +171,13 @@ ok(sneaking.x < 1.36, `スニーク中は足場の端で止まる x=${sneaking.x
   ok(Math.abs(airborneSprint.vx - 0.463736) < 1e-9 && Math.abs(sprintAirStep.vx - 0.5096) < 1e-9,
     `Java 26.3 sprint air acceleration vx=${sprintAirStep.vx}`);
 
+  const eatingJump: Body = { x: 0, y: 0, z: 0, vx: 4, vy: 8, vz: 0, onGround: false };
+  const eatingAirStep = applyVanillaHorizontalMovement(eatingJump, 1, 0, 0.1, 0.6, true, 0.05, 0.026 * 0.2);
+  const ordinaryJump: Body = { ...eatingJump };
+  const ordinaryAirStep = applyVanillaHorizontalMovement(ordinaryJump, 1, 0, 0.1, 0.6, true, 0.05);
+  ok(eatingJump.vx < ordinaryJump.vx && eatingAirStep.vx < ordinaryAirStep.vx,
+    "食事中のダッシュジャンプは空中入力も20%に低下し、前進速度がより自然に減衰する");
+
   // Render-rate changes must not change the terminal velocity or practical travel distance.
   const travelDistances: number[] = [];
   for (const hz of [20, 30, 60, 144]) {

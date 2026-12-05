@@ -25,6 +25,25 @@ const normal=createVitals("survival");normal.foodLevel=0;normal.foodSaturationLe
 const hard=createVitals("survival");hard.foodLevel=0;hard.foodSaturationLevel=0;hard.health=1;for(let i=0;i<80;i++)tickVitals(hard,"hard");assert.equal(hard.dead,true);
 const respawn=createVitals("survival");applyDamage(respawn,20,"generic");assert.equal(respawn.dead,true);for(let i=0;i<60;i++)tickVitals(respawn);assert.equal(respawn.health,20);assert.equal(respawn.foodLevel,20);assert.equal(respawn.foodSaturationLevel,5);
 
+const clippedSaturatedRegen=createVitals("survival");
+clippedSaturatedRegen.health=19.5;clippedSaturatedRegen.foodLevel=20;clippedSaturatedRegen.foodSaturationLevel=3;clippedSaturatedRegen.naturalRegenTimer=9;
+tickVitals(clippedSaturatedRegen);
+assert.equal(clippedSaturatedRegen.health,20);
+assert.equal(clippedSaturatedRegen.foodExhaustionLevel,3,"Java 26.3 charges the full saturation cost even when healing is clipped");
+
+const clippedHungryRegen=createVitals("survival");
+clippedHungryRegen.health=19.5;clippedHungryRegen.foodLevel=18;clippedHungryRegen.foodSaturationLevel=0;clippedHungryRegen.naturalRegenTimer=79;
+tickVitals(clippedHungryRegen);
+assert.equal(clippedHungryRegen.health,20);
+assert.equal(clippedHungryRegen.foodExhaustionLevel,6,"Java 26.3 charges 6 exhaustion for natural healing even when clipped");
+
+const slowRegen=createVitals("survival");
+slowRegen.health=19;slowRegen.foodLevel=18;slowRegen.foodSaturationLevel=0;
+for(let i=0;i<79;i++)tickVitals(slowRegen);
+assert.equal(slowRegen.health,19,"18 food without saturation waits 80 ticks");
+tickVitals(slowRegen);
+assert.equal(slowRegen.health,20,"18 food without saturation heals one HP at 80 ticks");
+
 const stacked=createVitals("survival");addEffect(stacked,"speed",240,0);addEffect(stacked,"speed",80,2);
 const restored=normalizeVitals(JSON.parse(JSON.stringify(stacked)),"survival");
 assert.equal(restored.activeEffects.find(e=>e.effectId==="speed")?.hiddenEffect?.amplifier,0);

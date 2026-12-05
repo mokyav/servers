@@ -9,7 +9,7 @@ test("absolute and relative coordinates resolve against the command source", () 
 test("invalid coordinates and out-of-world positions are rejected", () => {
   assert.equal(parseTeleportPosition(["x", "2", "3"], [0, 0, 0]), null);
   assert.equal(parseTeleportPosition(["~bad", "2", "3"], [0, 0, 0]), null);
-  assert.equal(parseTeleportPosition(["100001", "2", "3"], [0, 0, 0]), [100001, 2, 3]);
+  assert.deepEqual(parseTeleportPosition(["100001", "2", "3"], [0, 0, 0]), [100001, 2, 3]);
   assert.deepEqual(parseTeleportPosition([String(MAX_COORD), "2", String(-MAX_COORD)], [0, 0, 0]), [MAX_COORD, 2, -MAX_COORD]);
   assert.equal(parseTeleportPosition([String(MAX_COORD + 1), "2", "3"], [0, 0, 0]), null);
   assert.equal(parseTeleportPosition([String(-MAX_COORD - 1), "2", "3"], [0, 0, 0]), null);

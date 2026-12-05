@@ -137,6 +137,26 @@ interface PlayerAttachment extends Omit<PlayerState, "counts"> {
   countsEncoding: "sparse-v1";
 }
 
+/** Server-side support check using the same 4x4x4 block occupancy masks as client collision. */
+function isPlayerGroundedAt(position: Vec3, getBlock: (x: number, y: number, z: number) => number): boolean {
+  const supportY = Math.floor(position[1] - 1e-4);
+  const localY = position[1] - supportY;
+  if (localY <= 0 || localY > 1.001) return false;
+  const qy = Math.max(0, Math.min(3, Math.floor((localY - 1e-4) * 4)));
+  for (const ox of [-0.24, 0, 0.24]) {
+    for (const oz of [-0.24, 0, 0.24]) {
+      const sampleX = position[0] + ox;
+      const sampleZ = position[2] + oz;
+      const bx = Math.floor(sampleX);
+      const bz = Math.floor(sampleZ);
+      const qx = Math.max(0, Math.min(3, Math.floor((sampleX - bx) * 4)));
+      const qz = Math.max(0, Math.min(3, Math.floor((sampleZ - bz) * 4)));
+      if (blockOccupiesSubcell(getBlock(bx, supportY, bz), qx, qy, qz)) return true;
+    }
+  }
+  return false;
+}
+
 const EDIT_BATCH = 3000;
 const MAX_DROPS = 300;
 const MAX_MOBS = 100;
@@ -1314,7 +1334,13 @@ export class Room extends DurableObject<Env> {
           const toolEnchantments = withStackEnchantments(me.itemEnchantments, me.stackData, brokenToolSlotKey, brokenToolItemId);
           const armorEnchantments = { ...toolEnchantments };
           for (let slot = 0; slot < me.armorSlots.length; slot++) Object.assign(armorEnchantments, withStackEnchantments(me.itemEnchantments, me.stackData, `armor:${slot}`, me.armorSlots[slot]));
-          const requiredMs = miningTimeSeconds(brokenBlockId, B, me.vitals.activeEffects, brokenToolItemId, BLOCKS, armorEnchantments, me.armorSlots, me.swimming) * 1000;
+          // Match the client's Java 26.3 mining inputs: water is checked at eye height,
+          // and airborne status is derived from server-side block occupancy, not client flags.
+          const eyeBlockId = this.blockAt(Math.floor(me.p[0]), Math.floor(me.p[1] + 1.62), Math.floor(me.p[2]), me.dimensionId);
+          const eyeBlockKey = BLOCKS[eyeBlockId]?.key ?? "";
+          const eyeInWater = eyeBlockId > 0 && (eyeBlockKey === "minecraft:water" || eyeBlockKey === "minecraft:bubble_column");
+          const airborne = !isPlayerGroundedAt(me.p, (bx, by, bz) => this.blockAt(bx, by, bz, me.dimensionId));
+          const requiredMs = miningTimeSeconds(brokenBlockId, B, me.vitals.activeEffects, brokenToolItemId, BLOCKS, armorEnchantments, me.armorSlots, eyeInWater, airborne) * 1000;
           if (me.digTarget !== target || me.digStartedAt === undefined || !Number.isFinite(requiredMs) || Date.now() - me.digStartedAt < requiredMs) { this.send(ws, { t: "reject", x, y, z }); return; }
           me.digTarget = undefined; me.digToolItemId = undefined; me.digToolSlotKey = undefined; me.digStartedAt = undefined;
           if (gm === "survival") {

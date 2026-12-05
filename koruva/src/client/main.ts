@@ -32,7 +32,7 @@ import { DropEntities } from "./drops";
 import { MobModels } from "./mobs";
 import { ProjectileEntities } from "./projectiles";
 import { Net, checkRoom, createRoom } from "./net";
-import { EYE_H, PLAYER_H, PLAYER_W, FixedStepClock, PLAYER_TICK_RATE, PLAYER_TICK_SECONDS, applyVanillaHorizontalMovement, sprintJumpImpulse, vanillaPlayerFovModifier, vanillaWaterMovementParameters, collides, inLiquid, moveBody, raycast, type Body, type RayHit } from "./physics";
+import { EYE_H, PLAYER_H, PLAYER_W, FixedStepClock, PLAYER_TICK_RATE, PLAYER_TICK_SECONDS, applyVanillaHorizontalMovement, applyWaterVerticalInput, sprintJumpImpulse, vanillaPlayerFovModifier, vanillaWaterMovementParameters, collides, inLiquid, moveBody, raycast, type Body, type RayHit } from "./physics";
 import { PlayerModel, RemotePlayers } from "./remote";
 import {
   K_SETTINGS, clientId, deleteSolo, getRaw, loadHostToken, loadProfile, loadRoomPlayer, loadSolo, saveHostToken, saveProfile, saveRoomPlayer, saveSolo,
@@ -3066,9 +3066,18 @@ class Game {
     if (key !== this.digKey || toolId !== this.digToolId) {
       if (this.digKey !== "" && this.mode === "room") this.net.send({ t: "dig-cancel" });
       this.digKey = key; this.digToolId = toolId; this.digT = 0;
-      // Match Java's client-first mining: animate locally immediately and notify the server in parallel.
-      this.digReady = true;
-      if (this.mode === "room" && (this.gameMode === "survival" || this.gameMode === "adventure")) this.net.send({ t: "dig-start", x: t.x, y: t.y, z: t.z, toolItemId: toolId, slotKey: `hotbar:${this.sel}` });
+      // In multiplayer, wait for the server's dig-ready acknowledgement before
+      // advancing the local timer. Otherwise latency lets the client finish
+      // before the server's authoritative mining clock has started.
+      const needsServerDigAck = this.mode === "room" && this.net.connected &&
+        (this.gameMode === "survival" || this.gameMode === "adventure");
+      this.digReady = !needsServerDigAck;
+      if (needsServerDigAck) this.net.send({ t: "dig-start", x: t.x, y: t.y, z: t.z, toolItemId: toolId, slotKey: `hotbar:${this.sel}` });
+    }
+    if (!this.digReady) {
+      this.breakOverlay.visible = false;
+      $("breakbar").hidden = true;
+      return;
     }
     this.digT += dt;
     this.digSoundT -= dt;
@@ -3835,10 +3844,14 @@ class Game {
       if (headWater) {
         const lookY = -Math.sin(this.pitch);
         const fluidAbove = inLiquid(this.world, b.x, b.y + 0.9, b.z);
-        if (!(lookY > 0 && !jump && !fluidAbove)) {
-          const swimAcceleration = lookY < -0.2 ? 0.085 : 0.06;
-          b.vy += (lookY * 20 - b.vy) * swimAcceleration;
-        }
+        applyWaterVerticalInput(b, lookY, jump, this.sneaking, fluidAbove);
+      } else if (jump && this.jumpDelayTicks === 0) {
+        // A player whose feet are in shallow water but whose head is above it
+        // still needs a jump impulse to leave the water.
+        const jumpBoost = this.effectAmp("jump_boost");
+        const jumpPower = (0.42 + Math.max(0, jumpBoost + 1) * 0.1) * 20;
+        b.vy = Math.max(b.vy, jumpPower);
+        this.jumpDelayTicks = 10;
       }
       const depthStrider = getItemEnchantment(this.itemEnchantments, this.armorSlots[3] ?? 0, "depth_strider");
       const waterEfficiency = Math.min(1, depthStrider / 3) * (b.onGround ? 1 : 0.5);

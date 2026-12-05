@@ -1,5 +1,6 @@
 import test from "node:test"; import assert from "node:assert/strict"; import {createHash} from "node:crypto"; import {readFileSync} from "node:fs"; import {createWorldgen, createDimensionWorldgen, strongholdPortalRoomPlacements, normalizeWorldgenVersion, WORLDGEN_VERSION, MINECRAFT_263_CARVER_SETTINGS} from "../src/client/worldgen-core.js";
 import {minecraftBlockVariantId, MINECRAFT_BLOCK_STATE_BY_RUNTIME_ID, MINECRAFT_BLOCK_TO_RUNTIME_ID} from "../shared/minecraft-block-runtime.js";
+import {createMinecraft263Aquifer} from "../shared/minecraft-26.3-aquifer.js";
 import {DIMENSION_IDS, END_CENTER_SURFACE_Y, END_CONTINENT_RADIUS, mapDimensionCoordinates} from "../shared/dimensions.js"; import {MINECRAFT_BIOME_IDS,MINECRAFT_STRUCTURE_IDS,MINECRAFT_WORLDGEN_REGISTRY_COUNTS} from "../shared/minecraft-worldgen-catalog.js";
 import {createMinecraft263CaveNoises} from "../shared/minecraft-26.3-cave-density.js";
 const B={AIR:0,GRASS:1,DIRT:2,STONE:3,SAND:4,LOG:5,LEAVES:6,PLANKS:7,GLASS:8,COBBLE:9,BRICK:10,SNOW:11,WATER:12,LAMP:13,BEDROCK:14,GRAVEL:15,ORE:16,RED:17,BLUE:18,YELLOW:19,WHITE:20,OAK_PLANKS:21,SPRUCE_PLANKS:22,BIRCH_PLANKS:23,OAK_SLAB:24,STONE_SLAB:25,COBBLE_SLAB:26,BRICK_SLAB:27,SANDSTONE:28,COAL_ORE:29,IRON_ORE:30,GOLD_ORE:31,OAK_STAIRS:32,STONE_STAIRS:36,COBBLE_STAIRS:40,BRICK_STAIRS:44,SANDSTONE_STAIRS:48,SPRUCE_STAIRS:52,BIRCH_STAIRS:56,END_STONE:64};
@@ -362,6 +363,23 @@ test("v8 selects the 26.3 underground biomes from their climate parameter ranges
   }
   assert.ok(found.has("deep_dark"), "bottom depth point should select the deep dark");
   assert.ok(found.has("lush_caves") || found.has("dripstone_caves"), "humidity ranges should select lush or dripstone caves");
+});
+
+test("26.3 aquifer samples mapped to Koruva Y produce underground fluid statuses", () => {
+  const seed = 20261205;
+  const aquifer = createMinecraft263Aquifer({ seed, seaLevel: 22, heightAt: (s,x,z) => genV8_128.heightAt(s,x,z) });
+  const counts = { water: 0, lava: 0, air: 0, solid: 0 };
+  for (let z = -32; z <= 32; z += 8) for (let x = -32; x <= 32; x += 8) {
+    const h = genV8_128.heightAt(seed,x,z);
+    for (let y = 3; y <= Math.min(h - 4, 28); y += 2) {
+      const substance = aquifer.computeSubstance(x,y,z,-0.01);
+      if (substance === "water") counts.water++;
+      else if (substance === "lava") counts.lava++;
+      else if (substance === "air") counts.air++;
+      else counts.solid++;
+    }
+  }
+  assert.ok(counts.water > 0, "26.3 aquifer should select underground water statuses: " + JSON.stringify(counts));
 });
 
 test("v8 uses the 26.3 cave density field plus carvers in the 128-block Koruva world", () => {

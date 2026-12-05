@@ -800,7 +800,8 @@ class Game {
     if (target) this.attackMob(target, performance.now());
     else {
       this.mouseL = true;
-      if (!this.survival) { this.doBreak(); this.lastBreak = performance.now(); }
+      if (this.survival) this.updateDig(0);
+      else { this.doBreak(); this.lastBreak = performance.now(); }
     }
   }
   endPrimaryAction() { this.mouseL = false; }
@@ -2252,6 +2253,9 @@ class Game {
     });
     this.net.onClose = (reason, info) => {
       cancelSyncWatchdog();
+      this.rollbackPendingBlockEdits();
+      this.stopDig();
+      this.mouseL = false;
       syncWait.reject?.(new Error(reason));
       if (roomSessionToken !== this.roomSessionToken || this.state === "title" || this.mode !== "room") return;
       if (this.kickMsg || (info?.code !== undefined && info.code >= 4000 && info.code < 5000 && info.code !== 4005)) {
@@ -2788,6 +2792,16 @@ class Game {
     }
   }
 
+  /** Disconnect leaves no authoritative response for optimistic edits; restore their snapshots before reconnecting. */
+  rollbackPendingBlockEdits() {
+    for (const [key, previous] of this.pending) {
+      const [x, y, z] = key.split(",").map(Number);
+      if (![x, y, z, previous].every(Number.isSafeInteger)) continue;
+      this.world.setBlock(x, y, z, previous);
+    }
+    this.pending.clear();
+  }
+
   /** 反映できたら true */
   setLocal(x: number, y: number, z: number, b: number, drop?: number): boolean {
     const previous = this.world.get(x, y, z);
@@ -3052,17 +3066,25 @@ class Game {
     if (key !== this.digKey || toolId !== this.digToolId) {
       if (this.digKey !== "" && this.mode === "room") this.net.send({ t: "dig-cancel" });
       this.digKey = key; this.digToolId = toolId; this.digT = 0;
-      this.digReady = this.mode !== "room" || this.gameMode === "creative";
+      // Match Java's client-first mining: animate locally immediately and notify the server in parallel.
+      this.digReady = true;
       if (this.mode === "room" && (this.gameMode === "survival" || this.gameMode === "adventure")) this.net.send({ t: "dig-start", x: t.x, y: t.y, z: t.z, toolItemId: toolId, slotKey: `hotbar:${this.sel}` });
     }
-    if (!this.digReady) return;
     this.digT += dt;
     this.digSoundT -= dt;
     if (this.digSoundT <= 0) {
       this.digSoundT = 0.25;
       sound.block("hit", BLOCKS[id]?.key ?? "", [t.x + 0.5, t.y + 0.5, t.z + 0.5]);
     }
-    const need = miningTimeSeconds(id, B, this.vitals.activeEffects, toolId, BLOCKS, this.itemEnchantments, this.armorSlots, inLiquid(this.world, this.body.x, this.body.y + 0.3, this.body.z));
+    const miningEnchantments = withStackEnchantments(this.itemEnchantments, this.stackData, `hotbar:${this.sel}`, toolId);
+    for (let slot = 0; slot < this.armorSlots.length; slot++) {
+      const armorItemId = this.armorSlots[slot] ?? 0;
+      if (armorItemId > 0) Object.assign(miningEnchantments, withStackEnchantments(miningEnchantments, this.stackData, `armor:${slot}`, armorItemId));
+    }
+    const eyeBlockId = this.world.get(Math.floor(this.body.x), Math.floor(this.body.y + EYE_H), Math.floor(this.body.z));
+    const eyeBlockKey = BLOCKS[eyeBlockId]?.key ?? "";
+    const eyeInWater = eyeBlockId > 0 && (eyeBlockKey === "minecraft:water" || eyeBlockKey === "minecraft:bubble_column");
+    const need = miningTimeSeconds(id, B, this.vitals.activeEffects, toolId, BLOCKS, miningEnchantments, this.armorSlots, eyeInWater, !this.body.onGround);
     const progress = Math.min(1, this.digT / need);
     const bar = $("breakbar");
     bar.hidden = false;

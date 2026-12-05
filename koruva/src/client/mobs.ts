@@ -230,10 +230,11 @@ export class MobModels {
  private renderOriginZ=0;
  setRenderOrigin(x:number,z:number){
   if(x===this.renderOriginX&&z===this.renderOriginZ)return;
+  const dx=x-this.renderOriginX,dz=z-this.renderOriginZ;
   this.renderOriginX=x;this.renderOriginZ=z;
   for(const e of this.entries.values()){
-   e.root.position.x=e.info.x-x;
-   e.root.position.z=e.info.z-z;
+   e.root.position.x-=dx;
+   e.root.position.z-=dz;
    e.lastFramePosition=[e.root.position.x,e.root.position.y,e.root.position.z];
   }
  }

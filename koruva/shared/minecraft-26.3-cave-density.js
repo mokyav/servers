@@ -253,9 +253,19 @@ function createNoise(seed, name, params) {
   };
 }
 
+function minecraftBlockPositionSeed(x,y,z) {
+  let value=asI64(BigInt(Math.imul(x,3129871)) ^ (BigInt(z)*116129781n) ^ BigInt(y));
+  value=asI64(value*value*42317861n+value*11n);
+  return asI64(value>>16n);
+}
+
 export function createMinecraft263CaveNoises(worldSeed) {
   const baseRandom=new Xoroshiro128PlusPlus(...upgradedSeed(worldSeed));
   const positionalSeed=baseRandom.forkPositional();
+  const positionalRandomAt=(x,y,z)=>{
+    const positionSeed=minecraftBlockPositionSeed(x,y,z);
+    return new Xoroshiro128PlusPlus(positionSeed^positionalSeed[0],positionalSeed[1]);
+  };
   const noiseValues={};
   for(const [name,params] of Object.entries(NOISE_PARAMETERS)) {
     noiseValues[name]=createNoise(positionalSeed,name,params);
@@ -352,6 +362,7 @@ export function createMinecraft263CaveNoises(worldSeed) {
     }
   };
   return Object.freeze({
+    positionalRandomAt,
     sampleNode,
     sampleMainDensity:(x,y,z,terrainDensity)=>mainDensity(x,y,z,terrainDensity),
     sampleNoodleInputs:(x,y,z)=>noodleInputs(x,y,z),

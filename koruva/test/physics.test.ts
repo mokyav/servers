@@ -171,6 +171,17 @@ ok(sneaking.x < 1.36, `スニーク中は足場の端で止まる x=${sneaking.x
   ok(Math.abs(airborneSprint.vx - 0.463736) < 1e-9 && Math.abs(sprintAirStep.vx - 0.5096) < 1e-9,
     `Java 26.3 sprint air acceleration vx=${sprintAirStep.vx}`);
 
+  const eatingAir: Body = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, onGround: false };
+  const eatingAirStep = applyVanillaHorizontalMovement(eatingAir, 1, 0, 0.1, 0.6, true, 0.05, undefined, 0.2);
+  ok(Math.abs(eatingAir.vx - airborneSprint.vx * 0.2) < 1e-9
+    && Math.abs(eatingAirStep.vx - sprintAirStep.vx * 0.2) < 1e-9,
+    "food use scales air input to 20%, not carried momentum");
+
+  const carriedMomentum: Body = { x: 0, y: 0, z: 0, vx: 4, vy: 0, vz: 0, onGround: false };
+  applyVanillaHorizontalMovement(carriedMomentum, 0, 0, 0.1, 0.6, false, 0.05, undefined, 0.2);
+  ok(Math.abs(carriedMomentum.vx - 4 * 0.91) < 1e-9,
+    "food use preserves Java air drag on existing sprint-jump momentum");
+
   // Render-rate changes must not change the terminal velocity or practical travel distance.
   const travelDistances: number[] = [];
   for (const hz of [20, 30, 60, 144]) {

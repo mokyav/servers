@@ -91,6 +91,7 @@ interface PlayerState {
   skin: Skin;
   p: Vec3;
   r: Rot;
+  respawnPosition?: Vec3;
   joined: boolean;
   dimensionId: string;
   host: boolean;
@@ -546,6 +547,12 @@ export class Room extends DurableObject<Env> {
         }
         me.r = sanitizeRot(msg.r, [0, 0]);
       }
+      const safeRespawn = await this.safeDimensionArrival(
+        this.cachedBlockReader(me.dimensionId),
+        { x: me.p[0], y: me.p[1], z: me.p[2] },
+        8,
+      );
+      me.respawnPosition = [safeRespawn.x, safeRespawn.y, safeRespawn.z];
       me.joined = true;
       this.serializePlayer(ws, me);
       if (me.cid) await this.persistVersionedPlayerSave(me);
@@ -1805,10 +1812,47 @@ export class Room extends DurableObject<Env> {
       if (event === "death") {
         await this.applyVanishingCurseOnDeath(ws, st);
         await this.handleDeathDrops(ws, st);
-      } else if (event === "respawn") st.deathDropsHandled = false;
+      } else if (event === "respawn") {
+        st.deathDropsHandled = false;
+        st.p = [...(st.respawnPosition ?? st.p)];
+        st.verticalVelocity = 0;
+        st.fallDistance = 0;
+        st.drowningTicks = 0;
+        st.suffocationTicks = 0;
+        st.lavaDamageTicks = 0;
+        st.fireDamageTicks = 0;
+        st.lastAirStatsAt = undefined;
+        st.lastDamageAt = 0;
+        st.lastJumpAt = 0;
+        st.lastElytraWearAt = undefined;
+        st.lastRocketAt = undefined;
+        st.fallFlying = false;
+        st.elytraVelocity = [0, 0, 0];
+        st.sprint = false;
+        st.swimming = false;
+        st.sneak = false;
+        st.eatingSlotKey = undefined;
+        st.useStartedAt = undefined;
+        st.useStartedWeaponId = undefined;
+        st.useStartedSlotKey = undefined;
+        st.digTarget = undefined;
+        st.digStartedAt = undefined;
+        st.digToolItemId = undefined;
+        st.digToolSlotKey = undefined;
+        st.lastPosAt = Date.now();
+        st.lastLocationPersistAt = 0;
+      }
       if (ticks > 0) {
         this.serializePlayer(ws, st);
-        if (sync) { await this.persistVitals(st); this.sendStats(st, event); }
+        if (sync) {
+          await this.persistVitals(st);
+          this.sendStats(st, event);
+          if (event === "respawn") {
+            await this.persistPlayerLocation(st);
+            this.send(ws, { t: "teleport", p: [...st.p], r: [...st.r] });
+            this.broadcastDimension({ t: "pos", id: st.id, p: st.p, r: st.r }, st.dimensionId, ws);
+          }
+        }
       }
     }
     if (online.length && ticks > 0) {
@@ -3220,6 +3264,7 @@ export class Room extends DurableObject<Env> {
     const netherLink = (previous === DIMENSION_IDS.OVERWORLD && target === DIMENSION_IDS.NETHER) || (previous === DIMENSION_IDS.NETHER && target === DIMENSION_IDS.OVERWORLD);
     if (portalAuthorized && netherLink) destination = await this.ensureNetherPortalArrival(target, mapped);
     me.dimensionId = target; me.p = [destination.x, destination.y, destination.z];
+    me.respawnPosition = [...me.p];
     me.fallFlying = false;
     me.digTarget = undefined; me.digToolItemId = undefined; me.digStartedAt = undefined;
     this.serializePlayer(ws, me);

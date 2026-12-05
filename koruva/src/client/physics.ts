@@ -150,8 +150,9 @@ export function applyVanillaHorizontalMovement(
   sprinting: boolean,
   dt: number,
   airSpeedPerTick?: number,
+  inputMultiplier = 1,
 ): HorizontalMoveVelocity {
-  if (![inputX, inputZ, movementSpeed, blockFriction, dt].every(Number.isFinite) || dt <= 0) {
+  if (![inputX, inputZ, movementSpeed, blockFriction, dt, inputMultiplier].every(Number.isFinite) || dt <= 0) {
     return { vx: body.vx, vz: body.vz };
   }
   const inputLength = Math.hypot(inputX, inputZ);
@@ -165,7 +166,7 @@ export function applyVanillaHorizontalMovement(
     : Math.max(0, Number.isFinite(airSpeedPerTick) ? airSpeedPerTick! : (sprinting ? 0.026 : 0.02));
 
   // LocalPlayer#modifyInput scales the normalized input by 0.98.
-  const inputScale = 0.98;
+  const inputScale = 0.98 * Math.max(0, Math.min(1, inputMultiplier));
   const dragPerTick = groundFriction * 0.91;
   const drag = Math.pow(dragPerTick, ticks);
   const terminalPostDragSpeed = dragPerTick > 0 && dragPerTick < 1

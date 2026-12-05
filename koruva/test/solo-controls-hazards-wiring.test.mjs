@@ -31,12 +31,23 @@ test("eating slows movement and the breakbar is removed while block crack overla
   const main = read("../src/client/main.ts");
   const html = read("../src/client/index.html");
   const css = read("../src/client/style.css");
-  assert.match(main, /this\.foodUseSlotKey \|\| this\.localFoodUse\) speed \*= 0\.2/);
+  assert.match(main, /const movementInputMultiplier = \(this\.foodUseSlotKey \|\| this\.localFoodUse\) \? 0\.2 : 1/);
+  assert.match(main, /undefined, movementInputMultiplier/);
+  assert.doesNotMatch(main, /this\.foodUseSlotKey \|\| this\.localFoodUse\) speed \*= 0\.2/);
   assert.doesNotMatch(main, /breakbar/);
   assert.doesNotMatch(html, /id="breakbar"/);
   assert.doesNotMatch(css, /#breakbar/);
   assert.match(main, /this\.breakOverlay\.visible = true/);
   assert.match(main, /this\.breakOverlay\.material/);
+});
+
+test("solo survival uses shared vanilla exhaustion and natural regeneration ticks", () => {
+  const main = read("../src/client/main.ts");
+  const vitals = read("../shared/vitals.ts");
+  assert.match(main, /addVanillaExhaustion\(this\.vitals, n\)/);
+  assert.match(main, /this\.tickSoloVitals\(\)/);
+  assert.match(main, /tickVitals\(this\.vitals, "normal"\)/);
+  assert.match(vitals, /saturationCost/);
 });
 
 test("solo and room players receive fall, drowning and environmental damage", () => {

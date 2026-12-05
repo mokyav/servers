@@ -23,7 +23,11 @@ const puffer=createVitals("survival");puffer.foodCounts.pufferfish=1;assert.equa
 const easy=createVitals("survival");easy.foodLevel=0;easy.foodSaturationLevel=0;easy.health=10;for(let i=0;i<80;i++)tickVitals(easy,"easy");assert.equal(easy.health,10);
 const normal=createVitals("survival");normal.foodLevel=0;normal.foodSaturationLevel=0;normal.health=1;for(let i=0;i<80;i++)tickVitals(normal,"normal");assert.equal(normal.health,1);
 const hard=createVitals("survival");hard.foodLevel=0;hard.foodSaturationLevel=0;hard.health=1;for(let i=0;i<80;i++)tickVitals(hard,"hard");assert.equal(hard.dead,true);
-const respawn=createVitals("survival");applyDamage(respawn,20,"generic");assert.equal(respawn.dead,true);for(let i=0;i<60;i++)tickVitals(respawn);assert.equal(respawn.health,20);assert.equal(respawn.foodLevel,20);assert.equal(respawn.foodSaturationLevel,5);
+const respawn=createVitals("survival");addEffect(respawn,"speed",200,0);respawn.airSupply=0;respawn.foodExhaustionLevel=3;respawn.naturalRegenTimer=7;respawn.starvationTimer=9;applyDamage(respawn,20,"generic");assert.equal(respawn.dead,true);for(let i=0;i<60;i++)tickVitals(respawn);assert.equal(respawn.health,20);assert.equal(respawn.foodLevel,20);assert.equal(respawn.foodSaturationLevel,5);assert.equal(respawn.foodExhaustionLevel,0);assert.equal(respawn.airSupply,300);assert.equal(respawn.activeEffects.length,0);assert.equal(respawn.naturalRegenTimer,0);assert.equal(respawn.starvationTimer,0);
+
+const clippedRegen=createVitals("survival");clippedRegen.health=19.8;clippedRegen.foodSaturationLevel=6;for(let i=0;i<10;i++)tickVitals(clippedRegen);assert.equal(clippedRegen.health,20);assert.equal(clippedRegen.foodExhaustionLevel,6,"Java 26.3 spends min(saturation, 6) even when healing to max health");
+const slowRegen=createVitals("survival");slowRegen.health=18;slowRegen.foodLevel=18;slowRegen.foodSaturationLevel=0;for(let i=0;i<79;i++)tickVitals(slowRegen);assert.equal(slowRegen.health,18);tickVitals(slowRegen);assert.equal(slowRegen.health,19,"18 food regenerates one health every 80 ticks");
+const noRegen=createVitals("survival");noRegen.health=18;noRegen.foodLevel=17;for(let i=0;i<100;i++)tickVitals(noRegen);assert.equal(noRegen.health,18,"natural regeneration requires at least 18 food");
 
 const stacked=createVitals("survival");addEffect(stacked,"speed",240,0);addEffect(stacked,"speed",80,2);
 const restored=normalizeVitals(JSON.parse(JSON.stringify(stacked)),"survival");

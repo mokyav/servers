@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { BLOCKS } from "../../shared/blocks";
 import { MAX_EXPERIENCE } from "../../shared/experience";
 import { itemDropTexturePath } from "../../shared/drop-item-texture.js";
+import { getRenderedDropAmount } from "../../shared/item-drop.js";
 import { ATLAS_READY_EVENT, tileUV } from "./atlas";
 import type { World } from "./world";
 
@@ -81,18 +82,84 @@ export class DropEntities {
     return sprite;
   }
 
+  private replaceDropVisual(drop: Drop, replacement: THREE.Object3D) {
+    const previous = drop.mesh;
+    replacement.position.copy(previous.position);
+    replacement.rotation.copy(previous.rotation);
+    replacement.scale.copy(previous.scale);
+    this.group.remove(previous);
+    this.group.add(replacement);
+    drop.mesh = replacement;
+  }
+
   private replaceWithItemSprites(itemId: number, material: THREE.MeshBasicMaterial) {
     for (const drop of this.map.values()) {
       if (drop.itemId !== itemId || drop.xp !== undefined) continue;
-      const previous = drop.mesh;
-      const replacement = this.createItemSprite(material);
-      replacement.position.copy(previous.position);
-      replacement.rotation.copy(previous.rotation);
-      replacement.scale.copy(previous.scale);
-      this.group.remove(previous);
-      this.group.add(replacement);
-      drop.mesh = replacement;
+      this.replaceDropVisual(drop, this.createItemSpriteStack(material, drop.count));
     }
+  }
+
+  private replaceWithBlockItems(itemId: number) {
+    for (const drop of this.map.values()) {
+      if (drop.itemId !== itemId || drop.xp !== undefined) continue;
+      this.replaceDropVisual(drop, this.createBlockStack(itemId, drop.count));
+    }
+  }
+
+  private createItemSpriteStack(material: THREE.MeshBasicMaterial, count: number): THREE.Group {
+    const stack = new THREE.Group();
+    const amount = getRenderedDropAmount(count);
+    const spacing = (1 / 16) * 1.5;
+    for (let index = 0; index < amount; index++) {
+      const sprite = this.createItemSprite(material);
+      sprite.position.z = (index - (amount - 1) / 2) * spacing;
+      stack.add(sprite);
+    }
+    return stack;
+  }
+
+  private seededRandom(seed: number): () => number {
+    let state = (seed ^ 0x9e3779b9) >>> 0;
+    return () => {
+      state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+      return state / 0x100000000;
+    };
+  }
+
+  private createBlockStack(itemId: number, count: number): THREE.Group {
+    let geometry = this.geos.get(itemId);
+    if (!geometry) this.geos.set(itemId, (geometry = makeGeometry(itemId)));
+    const stack = new THREE.Group();
+    const amount = getRenderedDropAmount(count);
+    const random = this.seededRandom(itemId);
+    for (let index = 0; index < amount; index++) {
+      const item = new THREE.Mesh(geometry, this.mat);
+      if (index > 0) {
+        item.position.set(
+          (random() * 2 - 1) * 0.15,
+          (random() * 2 - 1) * 0.15,
+          (random() * 2 - 1) * 0.15,
+        );
+      }
+      stack.add(item);
+    }
+    return stack;
+  }
+
+  private createDropVisual(itemId: number, count: number): THREE.Group {
+    const texturePath = itemDropTexturePath(BLOCKS[itemId]);
+    if (!texturePath) return this.createBlockStack(itemId, count);
+    const cached = this.itemSpriteMaterials.get(itemId);
+    if (cached) return this.createItemSpriteStack(cached, count);
+    if (!this.itemSpriteFailed.has(itemId)) {
+      if (!this.itemSpriteLoading.has(itemId)) this.itemSpriteMaterial(itemId);
+      if (!this.itemSpriteFailed.has(itemId) && !this.itemSpriteMaterials.has(itemId)) {
+        return new THREE.Group();
+      }
+      const loaded = this.itemSpriteMaterials.get(itemId);
+      if (loaded) return this.createItemSpriteStack(loaded, count);
+    }
+    return this.createBlockStack(itemId, count);
   }
 
   private itemSpriteMaterial(itemId: number): THREE.MeshBasicMaterial | null {
@@ -121,11 +188,13 @@ export class DropEntities {
         () => {
           this.itemSpriteLoading.delete(itemId);
           this.itemSpriteFailed.add(itemId);
+          this.replaceWithBlockItems(itemId);
         },
       );
     } catch {
       this.itemSpriteLoading.delete(itemId);
       this.itemSpriteFailed.add(itemId);
+      this.replaceWithBlockItems(itemId);
     }
     return null;
   }
@@ -140,6 +209,7 @@ export class DropEntities {
     const next = Number.isSafeInteger(count) ? Math.max(1, Math.min(64, count)) : 1;
     drop.count = next;
     drop.claimedAt = 0;
+    this.replaceDropVisual(drop, this.createDropVisual(drop.itemId, next));
   }
 
   add(eid: string, x: number, y: number, z: number, itemId: number, count = 1) {
@@ -147,15 +217,7 @@ export class DropEntities {
     const existing = this.map.get(eid);
     if (existing) { if (existing.itemId !== undefined) existing.count = normalizedCount; return; }
     if (!Number.isSafeInteger(itemId) || itemId < 1 || itemId >= BLOCKS.length || !BLOCKS[itemId]) return;
-    const spriteMaterial = itemDropTexturePath(BLOCKS[itemId]) ? this.itemSpriteMaterial(itemId) : null;
-    let mesh: THREE.Object3D;
-    if (spriteMaterial) {
-      mesh = this.createItemSprite(spriteMaterial);
-    } else {
-      let g = this.geos.get(itemId);
-      if (!g) this.geos.set(itemId, (g = makeGeometry(itemId)));
-      mesh = new THREE.Mesh(g, this.mat);
-    }
+    const mesh = this.createDropVisual(itemId, normalizedCount);
     const d: Drop = {
       eid, itemId, count: normalizedCount, mesh, x: x + 0.5, y: y + SIZE / 2 + 0.05, z: z + 0.5, vy: 0, age: 0,
       phase: Math.random() * Math.PI * 2, landed: false, claimedAt: 0, born: performance.now(),
@@ -231,9 +293,9 @@ export class DropEntities {
         else if (world.isSolid(bx, Math.floor(d.y), bz) && d.y < 62) d.y += 1;
       }
 
-      const bob = d.landed ? Math.sin(d.age * 2.4 + d.phase) * 0.06 + 0.1 : 0;
+      const bob = d.landed ? Math.sin(d.age * 2 + d.phase) * 0.1 + 0.1 : 0;
       d.mesh.position.set(d.x, d.y + bob, d.z);
-      d.mesh.rotation.y = d.age * 1.6 + d.phase;
+      d.mesh.rotation.y = d.age + d.phase;
 
       if (canPickup && d.age >= PICKUP_DELAY && (d.claimedAt === 0 || now - d.claimedAt > 1500)) {
         const dx = d.x - px, dy = d.y - cy, dz = d.z - pz;

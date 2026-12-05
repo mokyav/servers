@@ -17,6 +17,18 @@ test("room wires server-selected initial inventory, shaped craft and mining hand
  assert.match(protocol,/t: \"dig-ready\"/);
 });
 
+test("multiplayer respawn resets server motion and teleports to the saved respawn point", () => {
+ assert.match(room, /respawnPosition\?: Vec3/);
+ assert.match(room, /st\.p = \[\.\.\.\(st\.respawnPosition \?\? st\.p\)\]/);
+ for (const field of ["verticalVelocity", "fallDistance", "drowningTicks", "suffocationTicks", "lavaDamageTicks", "fireDamageTicks", "lastAirStatsAt"]) {
+  assert.match(room, new RegExp(`st\\.${field} =`));
+ }
+ assert.match(room, /st\.fallFlying = false/);
+ assert.match(room, /st\.sprint = false/);
+ assert.match(room, /this\.send\(ws, \{ t: "teleport", p: \[\.\.\.st\.p\]/);
+ assert.match(main, /this\.keys\.clear\(\); this\.physicalKeys\.clear\(\); this\.mobileKeys\.clear\(\)/);
+});
+
 test("server Mob AI advances at 20 TPS with bounded catch-up and batched client updates",()=>{
  assert.match(room,/stepMobAI\(mob,\s*actors,\s*dt,\s*now,\s*solidAt\)/);
  assert.match(room,/await this\.tickMobs\(MOB_TICK_SECONDS,/);

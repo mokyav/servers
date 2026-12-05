@@ -7,7 +7,7 @@ import { craftFromGrid, craftGridForRecipe, craftRecipeFitsGrid, createCraftReci
 import { shouldUseTouchControls, clampJoystickDisplacement, joystickKeyCodes, wrapHotbarIndex, normalizeMobileControlPreferences, loadMobileControlPreferences, saveMobileControlPreferences } from "./mobile-controls.js";
 import { defaultPerformanceSettings, normalizePerformanceSettings, applyPerformanceLevel, AdaptiveRenderDistanceTuner } from "./performance.js";
 import type { PerformanceSettings } from "./performance.js";
-import { addEffect, applyDamage, applyFood, createVitals, EFFECT_DEFS, type DamageCause, type EffectId, type PlayerVitals, canSprint } from "../../shared/vitals";
+import { addEffect, addExhaustion as addVanillaExhaustion, applyDamage, applyFood, createVitals, tickVitals, EFFECT_DEFS, type DamageCause, type EffectId, type PlayerVitals, canSprint } from "../../shared/vitals";
 import { fallDamageFromDistance, stepAirSupply } from "../../shared/survival-hazards.js";
 import { FOOD_DEFS, foodIdForItemKey } from "../../shared/food";
 import { DAY_LENGTH_SEC, REACH, WORLD_HEIGHT } from "../../shared/constants";
@@ -3032,11 +3032,18 @@ class Game {
 
   addExhaustion(n: number) {
     if (!this.survival) return;
-    this.exhaustion += n;
-    while (this.exhaustion >= 1) {
-      this.exhaustion -= 1;
-      if (this.hunger > 0) { this.hunger--; renderHunger(this.hunger); }
+    if (this.mode === "room") {
+      this.exhaustion += n;
+      while (this.exhaustion >= 1) {
+        this.exhaustion -= 1;
+        if (this.hunger > 0) { this.hunger--; renderHunger(this.hunger); }
+      }
+      return;
     }
+    this.vitals.gameMode = this.gameMode;
+    this.vitals.foodLevel = this.hunger;
+    addVanillaExhaustion(this.vitals, n);
+    this.exhaustion = this.vitals.foodExhaustionLevel;
   }
 
   private updateSurvivalHudVisibility() {
@@ -3080,8 +3087,27 @@ class Game {
     const vision=$("visionfx"); vision.className=["blindness","darkness","nausea"].filter(id=>this.effectAmp(id as EffectId)>=0).join(" ");
     this.canvas.classList.toggle("nightvision", this.effectAmp("night_vision") >= 0 || this.effectAmp("conduit_power") >= 0);
     this.updateAirHud(this.wasUnder);
-    if(event==="death"||(!wasDead&&v.dead)){this.body.vx=this.body.vy=this.body.vz=0;toast("死亡しました",2500);}
-    if(event==="respawn"||(wasDead&&!v.dead)){this.body.x=this.spawn[0];this.body.y=this.spawn[1]+2;this.body.z=this.spawn[2];this.body.vx=this.body.vy=this.body.vz=0;toast("リスポーンしました",1800);}
+    if(event==="death"||(!wasDead&&v.dead)){
+      this.stopFoodUse();
+      this.body.vx=this.body.vy=this.body.vz=0;
+      toast("死亡しました",2500);
+    }
+    if(event==="respawn"||(wasDead&&!v.dead)){
+      this.stopFoodUse();
+      this.stopDig();
+      this.body = { x: this.spawn[0], y: this.spawn[1]+2, z: this.spawn[2], vx: 0, vy: 0, vz: 0, onGround: false };
+      this.fallFlying = false;
+      this.jumpDelayTicks = 0;
+      this.soloFallDistance = this.soloDrowningTicks = this.soloSuffocationTicks = this.soloLavaTicks = this.soloFireTicks = 0;
+      this.exhaustion = v.foodExhaustionLevel;
+      this.starveT = v.starvationTimer;
+      this.wasUnder = false;
+      this.keys.clear(); this.physicalKeys.clear(); this.mobileKeys.clear();
+      this.mobileJoystickKeys.clear(); this.mobileButtonKeys.clear();
+      this.mouseL = this.mouseR = false;
+      this.updateAirHud(false);
+      toast("リスポーンしました",1800);
+    }
   }
 
 
@@ -3265,6 +3291,35 @@ class Game {
     }
   }
 
+  private tickSoloVitals() {
+    if (this.mode !== "solo" || !this.survival) return;
+    const previousHealth = this.health;
+    const previousHunger = this.hunger;
+    const previousEffects = this.vitals.activeEffects.map((effect) => `${effect.effectId}:${effect.durationTicks}:${effect.amplifier}`).join("|");
+    this.vitals.gameMode = this.gameMode;
+    this.vitals.health = this.health;
+    this.vitals.foodLevel = this.hunger;
+    this.vitals.foodExhaustionLevel = this.exhaustion;
+    const result = tickVitals(this.vitals, "normal");
+    this.health = this.vitals.health;
+    this.hunger = this.vitals.foodLevel;
+    this.exhaustion = this.vitals.foodExhaustionLevel;
+    this.starveT = this.vitals.starvationTimer;
+    if (this.vitals.dead || result.event === "death" || this.health <= 0) {
+      this.die();
+      return;
+    }
+    if (this.health !== previousHealth) {
+      renderHearts(this.health, this.vitals.maxHealth, this.vitals.activeEffects.map((effect) => effect.effectId), this.vitals.absorptionAmount);
+    }
+    if (this.hunger !== previousHunger) renderHunger(this.hunger, this.vitals.activeEffects.some((effect) => effect.effectId === "hunger"));
+    const effects = this.vitals.activeEffects.map((effect) => `${effect.effectId}:${effect.durationTicks}:${effect.amplifier}`).join("|");
+    if (effects !== previousEffects) {
+      renderEffects("effects-hud", this.vitals.activeEffects);
+      if (!$("inventory").hidden) renderEffects("inventory-effects", this.vitals.activeEffects);
+    }
+  }
+
   hurt(n: number, cause: DamageCause = "fall") {
     if (!this.survival || n <= 0 || !this.ready) return;
     this.lastHurtSoundAt = performance.now() + 500;
@@ -3294,13 +3349,24 @@ class Game {
     else toast(`ダメージ -${n / 2}♥`);
   }
   die() {
-    const b = this.body;
+    this.stopFoodUse();
+    this.stopDig();
     this.vitals = createVitals(this.gameMode);
-    this.health = MAX_HP; renderHearts(this.health);
-    this.hunger = MAX_HUNGER; this.exhaustion = 0; this.starveT = 0; renderHunger(this.hunger);
+    this.health = this.vitals.health;
+    this.hunger = this.vitals.foodLevel;
+    this.exhaustion = this.vitals.foodExhaustionLevel;
+    this.starveT = this.vitals.starvationTimer;
+    this.fallFlying = false;
+    this.jumpDelayTicks = 0;
     this.soloFallDistance = this.soloDrowningTicks = this.soloSuffocationTicks = this.soloLavaTicks = this.soloFireTicks = 0;
-    b.x = this.spawn[0]; b.y = this.spawn[1] + 3; b.z = this.spawn[2]; b.vx = b.vy = b.vz = 0;
-    this.peakY = b.y; this.wasGround = false;
+    this.body = { x: this.spawn[0], y: this.spawn[1] + 2, z: this.spawn[2], vx: 0, vy: 0, vz: 0, onGround: false };
+    this.peakY = this.body.y; this.wasGround = false;
+    this.wasUnder = false;
+    this.keys.clear(); this.physicalKeys.clear(); this.mobileKeys.clear();
+    this.mobileJoystickKeys.clear(); this.mobileButtonKeys.clear();
+    this.mouseL = this.mouseR = false;
+    this.updateSurvivalHud();
+    this.autosave(true);
     toast("倒れました… リスポーンします");
     this.chat.add("あなたは倒れました");
   }
@@ -4064,7 +4130,7 @@ class Game {
         if (belowKey.endsWith("soul_sand") || belowKey.endsWith("soul_soil")) speed *= 1 + 0.3 * soulSpeed;
       }
     }
-    if (this.foodUseSlotKey || this.localFoodUse) speed *= 0.2;
+    const movementInputMultiplier = (this.foodUseSlotKey || this.localFoodUse) ? 0.2 : 1;
     const movementSpeedAttribute = Math.max(0, 0.1 * (speed / WALK_SPEED));
 
     const elytraId=MINECRAFT_ITEM_TO_RUNTIME_ID["minecraft:elytra"]??0;
@@ -4105,8 +4171,8 @@ class Game {
       const water = vanillaWaterMovementParameters(movementSpeedAttribute, sprint, waterEfficiency, dolphinsGrace);
       const falling = b.vy <= 0;
       const inputSpeed = water.movementSpeedPerTick * 20 * 0.98;
-      b.vx += wx * inputSpeed;
-      b.vz += wz * inputSpeed;
+      b.vx += wx * inputSpeed * movementInputMultiplier;
+      b.vz += wz * inputSpeed * movementInputMultiplier;
       horizontalMove = { vx: b.vx, vz: b.vz };
       fluidTravel = {
         horizontalDrag: water.horizontalDrag,
@@ -4121,8 +4187,8 @@ class Game {
       const shallow = !headLava;
       const falling = b.vy <= 0;
       const inputSpeed = 0.02 * 20 * 0.98;
-      b.vx += wx * inputSpeed;
-      b.vz += wz * inputSpeed;
+      b.vx += wx * inputSpeed * movementInputMultiplier;
+      b.vz += wz * inputSpeed * movementInputMultiplier;
       horizontalMove = { vx: b.vx, vz: b.vz };
       fluidTravel = {
         horizontalDrag: 0.5,
@@ -4146,7 +4212,7 @@ class Game {
         const up = (jump ? 1 : 0) - (this.sneaking ? 1 : 0);
         if (up !== 0) b.vy += up * flyingSpeedPerTick * 20 * 0.98;
         horizontalMove = applyVanillaHorizontalMovement(
-          b, wx, wz, movementSpeedAttribute, blockFriction, sprint, dt, flyingSpeedPerTick,
+          b, wx, wz, movementSpeedAttribute, blockFriction, sprint, dt, flyingSpeedPerTick, movementInputMultiplier,
         );
         // Player.travel scales vertical flying velocity by 0.6 after movement.
         applyFlyingVerticalScale = true;
@@ -4166,7 +4232,7 @@ class Game {
           }
           if (this.mode === "room" && this.survival) this.net.send({ t: "jump" });
         }
-        horizontalMove = applyVanillaHorizontalMovement(b, wx, wz, movementSpeedAttribute, blockFriction, sprint, dt);
+        horizontalMove = applyVanillaHorizontalMovement(b, wx, wz, movementSpeedAttribute, blockFriction, sprint, dt, undefined, movementInputMultiplier);
         applyVanillaGravityAfterMove = true;
       }
     }
@@ -4231,6 +4297,7 @@ class Game {
         this.soloFallDistance = 0;
       }
       this.updateSoloEnvironmentalHazards(ticks, headWater, headLava, feetLava, headFluidId, feetFluidId);
+      this.tickSoloVitals();
     }
     this.movementSounds(dt, wasOnGround, impactVy, inFeetFluid, this.playerMoveSpeed);
     if(b.onGround && this.fallFlying) this.fallFlying=false;

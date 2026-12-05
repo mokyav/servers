@@ -184,7 +184,7 @@ export function tickVitals(v: PlayerVitals, difficulty: Difficulty = "normal"): 
   if(isSurvival(v)){
     while(v.foodExhaustionLevel>=4){v.foodExhaustionLevel-=4;if(v.foodSaturationLevel>0)v.foodSaturationLevel=Math.max(0,v.foodSaturationLevel-1);else v.foodLevel=Math.max(0,v.foodLevel-1);}
     if(v.foodLevel===0){v.starvationTimer++;if(v.starvationTimer>=80){v.starvationTimer=0;const floor=difficulty==="easy"?10:difficulty==="normal"?1:0;if(v.health>floor)applyDamage(v,Math.min(1,v.health-floor),"starvation");}}else v.starvationTimer=0;
-    if(v.health<v.maxHealth&&v.foodLevel>=18){v.naturalRegenTimer++;const interval=v.foodLevel===20&&v.foodSaturationLevel>0?10:80;if(v.naturalRegenTimer>=interval){v.naturalRegenTimer=0;const amount=v.foodLevel===20&&v.foodSaturationLevel>0?Math.min(1,v.foodSaturationLevel/6):1;const healed=Math.min(amount,v.maxHealth-v.health);v.health+=healed;addExhaustion(v,6*healed);}}else v.naturalRegenTimer=0;
+    if(v.health<v.maxHealth&&v.foodLevel>=18){v.naturalRegenTimer++;const interval=v.foodLevel===20&&v.foodSaturationLevel>0?10:80;if(v.naturalRegenTimer>=interval){v.naturalRegenTimer=0;const saturationCost=Math.min(v.foodSaturationLevel,6);const amount=v.foodLevel===20&&v.foodSaturationLevel>0?saturationCost/6:1;const healed=Math.min(amount,v.maxHealth-v.health);v.health+=healed;addExhaustion(v,v.foodLevel===20&&v.foodSaturationLevel>0?saturationCost:6);}}else v.naturalRegenTimer=0;
   }
   if(v.dead)return{changed:true,event:"death"};return{changed:true};
 }

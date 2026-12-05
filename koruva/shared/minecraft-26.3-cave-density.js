@@ -233,7 +233,14 @@ export function createMinecraft263CaveNoises(worldSeed) {
   for(const [name,params] of Object.entries(NOISE_PARAMETERS)) {
     noiseValues[name]=createNoise(positionalSeed,name,params);
   }
-  const n=(name,x,y,z,xzScale=1,yScale=1)=>noiseValues[name](x*xzScale,y*yScale,z*xzScale);
+  let activeNoiseCache = null;
+  const n=(name,x,y,z,xzScale=1,yScale=1)=>{
+    const key=name+"|"+xzScale+"|"+yScale;
+    if(activeNoiseCache?.has(key)) return activeNoiseCache.get(key);
+    const value=noiseValues[name](x*xzScale,y*yScale,z*xzScale);
+    if(activeNoiseCache) activeNoiseCache.set(key,value);
+    return value;
+  };
   const clamp=(value,min,max)=>Math.max(min,Math.min(max,value));
   const cube=value=>F(F(value*value)*value);
   const gradient=(y,fromY,fromValue,toY,toValue)=>{
@@ -264,7 +271,6 @@ export function createMinecraft263CaveNoises(worldSeed) {
       spaghetti3dThickness(x,y,z),-1,1);
     return Math.min(left,right);
   };
-  const spaghetti2dThickness=x=>n("spaghetti_2d_thickness",x.y===undefined?x.x:x.x,x.y??0,x.z??0,2,1)*-0.34999996-0.95;
   const spaghetti2d=(x,y,z)=>{
     const modulator=n("spaghetti_2d_modulator",x,y,z,2,1);
     const horizontal= Math.abs(interval(modulator,[-0.75,-0.5,0.5,0.75],[
@@ -307,7 +313,19 @@ export function createMinecraft263CaveNoises(worldSeed) {
     const top=gradient(y,240,1,256,0);
     return 0.64*((1-bottom)*0.1171875+bottom*((1-top)*-0.078125+top*caves));
   };
+  const sampleNode=(x,y,z,terrainDensity)=>{
+    activeNoiseCache=new Map();
+    try {
+      return {
+        mainDensity:mainDensity(x,y,z,terrainDensity),
+        noodle:noodleInputs(x,y,z),
+      };
+    } finally {
+      activeNoiseCache=null;
+    }
+  };
   return Object.freeze({
+    sampleNode,
     sampleMainDensity:(x,y,z,terrainDensity)=>mainDensity(x,y,z,terrainDensity),
     sampleNoodleInputs:(x,y,z)=>noodleInputs(x,y,z),
     sampleNoodleDensity:(values)=>values.noodle<0?64:values.thickness+Math.max(Math.abs(values.ridgeA),Math.abs(values.ridgeB))*1.5,

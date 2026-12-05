@@ -131,6 +131,20 @@ export function sprintJumpImpulse(yaw: number): HorizontalMoveVelocity {
   };
 }
 
+/** Apply the vanilla ground-jump transition before Player#travel chooses air friction. */
+export function applyVanillaJump(body: Body, jumpVelocity: number, yaw: number, sprinting: boolean): void {
+  if (!Number.isFinite(jumpVelocity) || jumpVelocity < 0) return;
+  body.vy = Math.max(body.vy, jumpVelocity);
+  // JumpFromGround clears onGround before horizontal travel. Leaving it true
+  // incorrectly applies ground friction (block friction * 0.91) on the launch tick.
+  body.onGround = false;
+  if (sprinting) {
+    const impulse = sprintJumpImpulse(yaw);
+    body.vx += impulse.vx;
+    body.vz += impulse.vz;
+  }
+}
+
 /**
  * Reproduce Java 26.3's horizontal travel order.
  *
@@ -162,7 +176,7 @@ export function applyVanillaHorizontalMovement(
   const groundFriction = body.onGround ? Math.max(0, Math.min(1, blockFriction)) : 1;
   const accelerationPerTick = body.onGround
     ? Math.max(0, movementSpeed) * (groundFriction > 0.6 ? 0.216 / (groundFriction ** 3) : 1)
-    : Math.max(0, Number.isFinite(airSpeedPerTick) ? airSpeedPerTick! : (sprinting ? 0.026 : 0.02));
+    : Math.max(0, Number.isFinite(airSpeedPerTick) ? airSpeedPerTick! : movementSpeed * 0.2);
 
   // LocalPlayer#modifyInput scales the normalized input by 0.98.
   const inputScale = 0.98;

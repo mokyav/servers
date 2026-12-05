@@ -9,7 +9,7 @@ import { defaultPerformanceSettings, normalizePerformanceSettings, applyPerforma
 import type { PerformanceSettings } from "./performance.js";
 import { addEffect, applyFood, createVitals, EFFECT_DEFS, type EffectId, type PlayerVitals, canSprint } from "../../shared/vitals";
 import { FOOD_DEFS, foodIdForItemKey } from "../../shared/food";
-import { DAY_LENGTH_SEC, REACH, WORLD_HEIGHT } from "../../shared/constants";
+import { DAY_LENGTH_SEC, MAX_COORD, REACH, WORLD_HEIGHT } from "../../shared/constants";
 import { DEFAULT_SKIN, type BanEntry, type GameMode, type PlayerInfo, type ServerMsg, type Skin } from "../../shared/protocol";
 import { NAME_RULE, validateName } from "../../shared/validate";
 import { isFuelItem, isSmeltableItem } from "../../shared/smelting.js";
@@ -2390,7 +2390,7 @@ class Game {
     this.pruneHotbar(); this.syncInventorySlots();
     if (!Object.keys(this.stackData).length) this.normalizeCurrentStackData(p.stackData);
     const validSpawn = Array.isArray(savedSpawn) && savedSpawn.length === 3 && savedSpawn.every(Number.isFinite)
-      && Math.abs(savedSpawn[0]) < 524288 && Math.abs(savedSpawn[2]) < 524288 && savedSpawn[1] >= 1 && savedSpawn[1] < WORLD_HEIGHT;
+      && Math.abs(savedSpawn[0]) <= MAX_COORD && Math.abs(savedSpawn[2]) <= MAX_COORD && savedSpawn[1] >= 1 && savedSpawn[1] < WORLD_HEIGHT;
     const safeSpawn = validSpawn ? null : this.safeDimensionSpawn(this.body.x, this.body.z);
     this.spawn = validSpawn ? [savedSpawn[0], savedSpawn[1], savedSpawn[2]]
       : safeSpawn ? [safeSpawn.x, safeSpawn.y, safeSpawn.z] : [this.body.x, this.body.y, this.body.z];

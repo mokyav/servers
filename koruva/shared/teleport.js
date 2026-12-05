@@ -1,4 +1,4 @@
-import { MAX_COORD, WORLD_HEIGHT } from "./constants";
+import { MAX_COORD, WORLD_HEIGHT } from "./constants.ts";
 const NUMBER = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/;
 function parseCoordinate(token, origin) {
   if (typeof token !== "string") return NaN;

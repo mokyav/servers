@@ -1,9 +1,12 @@
 import { DEFAULT_SOUND_CATEGORY_VOLUMES, inferSoundCategory, normalizeSoundCategoryVolumes, SOUND_CATEGORIES } from "../../shared/sound-settings.js";
 import type { SoundCategory, SoundCategoryVolumes } from "../../shared/sound-settings.js";
+import { selectSoundPreloadPaths } from "../../shared/sound-preload.js";
 const BASE = "/assets/sounds/";
 const VOLUME_KEY = "koruva.volume";
 const MAX_VOICES = 24;
-const MAX_BUFFER_CACHE = 48;
+const MAX_BUFFER_CACHE = 96;
+const MAX_PRELOAD_BUFFERS = 80;
+const PRELOAD_BATCH_SIZE = 4;
 const MAX_PLAY_KEYS = 512;
 const SOUND_SETTINGS_KEY = "koruva.sound-categories";
 
@@ -133,6 +136,7 @@ class SoundEngine {
   private bgmScene: MusicScene = "menu";
   private blockDirs: { dir: string; seq: string[] }[] | null = null;
   private blockDirCache = new Map<string, string>();
+  private preloadTask: Promise<void> | null = null;
 
   async init() {
     try {
@@ -162,6 +166,7 @@ class SoundEngine {
       this.pools.clear();
       this.blockDirs = null;
       this.blockDirCache.clear();
+      this.preloadCoreBuffers();
     } catch { /* absent sound assets leave the game playable and silent */ }
   }
 
@@ -178,6 +183,7 @@ class SoundEngine {
         this.syncSpatialListener();
       }
       if (this.context.state === "suspended") void this.context.resume().catch(() => undefined);
+      this.preloadCoreBuffers();
     } catch { /* unsupported or restricted audio environment */ }
   }
 
@@ -269,6 +275,20 @@ class SoundEngine {
       if (oldest.done) break;
       this.buffers.delete(oldest.value);
     }
+  }
+
+  /** Decode frequent short effects after audio has been unlocked by a user gesture. */
+  private preloadCoreBuffers() {
+    const context = this.context;
+    if (!context || !this.files.size || this.preloadTask) return;
+    const paths = selectSoundPreloadPaths(this.files, Math.min(MAX_PRELOAD_BUFFERS, MAX_BUFFER_CACHE));
+    if (!paths.length) return;
+    this.preloadTask = (async () => {
+      for (let offset = 0; offset < paths.length; offset += PRELOAD_BATCH_SIZE) {
+        if (this.context !== context) return;
+        await Promise.all(paths.slice(offset, offset + PRELOAD_BATCH_SIZE).map((path) => this.load(path)));
+      }
+    })().catch(() => undefined);
   }
 
   private load(path: string): Promise<AudioBuffer | null> {

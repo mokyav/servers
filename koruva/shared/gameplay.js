@@ -434,7 +434,9 @@ export function miningTimeSeconds(blockId, B, effects = [], toolItemId = 0, bloc
   const fatigue = amp("mining_fatigue");
   if (haste >= 0) speed *= 1 + 0.2 * (haste + 1);
   if (fatigue >= 0) speed *= [0.3, 0.09, 0.0027, 0.00081][Math.min(3, fatigue)];
-  const hasAquaAffinity = Array.isArray(armorSlots) && armorSlots.some(itemId => getItemEnchantment(itemEnchantments, itemId, "aqua_affinity") > 0);
+  // Java checks Aqua Affinity on the helmet only (armor slot 0), not any equipped armor piece.
+  const helmetItemId = Array.isArray(armorSlots) ? armorSlots[0] : 0;
+  const hasAquaAffinity = Number.isInteger(helmetItemId) && helmetItemId > 0 && getItemEnchantment(itemEnchantments, helmetItemId, "aqua_affinity") > 0;
   if (underwater && !hasAquaAffinity) speed *= 0.2;
   if (airborne) speed *= 0.2;
   const correctTool = canHarvestBlock(blockId, toolItemId, B, blocks, stateMeta);

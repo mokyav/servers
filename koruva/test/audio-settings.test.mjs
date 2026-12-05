@@ -7,6 +7,7 @@ import {
   normalizeSoundCategoryVolumes,
 } from "../shared/sound-settings.js";
 import { canToggleFlight, isSpectatorFlightLocked, shouldResetFlightForMode } from "../shared/flight-mode.js";
+import { selectSoundPreloadPaths } from "../shared/sound-preload.js";
 
 test("sound channels expose independent defaults and clamp saved values", () => {
   assert.deepEqual(SOUND_CATEGORIES, ["music", "weather", "blocks", "hostile", "friendly", "players", "ambient", "ui"]);
@@ -49,4 +50,23 @@ test("creative and spectator flight is cleared in survival/adventure modes", () 
   assert.equal(shouldResetFlightForMode("creative", true), false);
   assert.equal(shouldResetFlightForMode("spectator", true), false);
   assert.equal(shouldResetFlightForMode("survival", false), false);
+});
+
+
+test("startup sound preload is bounded, effect-first, and excludes long-form music", () => {
+  const manifest = [
+    "random/click.ogg", "random/pop.ogg", "random/eat1.ogg",
+    "step/stone1.ogg", "step/stone2.ogg", "dig/stone1.ogg",
+    "block/amethyst/break1.ogg", "block/amethyst/place1.ogg",
+    "music/game/sweden.ogg", "../random/not-safe.ogg", "/random/not-safe.ogg",
+  ];
+  const selected = selectSoundPreloadPaths(manifest, 80);
+  assert.ok(selected.includes("random/click.ogg"));
+  assert.ok(selected.includes("step/stone1.ogg"));
+  assert.ok(selected.includes("dig/stone1.ogg"));
+  assert.ok(selected.includes("block/amethyst/break1.ogg"));
+  assert.ok(!selected.some((path) => path.startsWith("music/")));
+  assert.ok(!selected.some((path) => path.includes("..")));
+  assert.ok(!selected.some((path) => path.startsWith("/")));
+  assert.ok(selected.length <= 80);
 });

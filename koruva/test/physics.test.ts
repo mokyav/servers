@@ -1,8 +1,9 @@
 import { World } from "../src/client/world";
-import { FixedStepClock, PLAYER_TICK_RATE, PLAYER_TICK_SECONDS, applyVanillaHorizontalMovement, sprintJumpImpulse, vanillaPlayerFovModifier, vanillaWaterMovementParameters, collides, moveBody, raycast, type Body } from "../src/client/physics";
+import { FixedStepClock, PLAYER_TICK_RATE, PLAYER_TICK_SECONDS, applyVanillaHorizontalMovement, applyWaterVerticalInput, sprintJumpImpulse, vanillaPlayerFovModifier, vanillaWaterMovementParameters, collides, moveBody, raycast, type Body } from "../src/client/physics";
 import { getModelCollisionMask, modelCollisionCellIsSolid } from "../src/client/model-collision";
 import { B, BLOCK_COUNT, BLOCKS, MINECRAFT_BLOCK_TO_ID, MINECRAFT_ITEM_TO_RUNTIME_ID, blockHasPartialModelShape, blockPlacementId } from "../shared/blocks";
 import { canPlaceBlockAt } from "../shared/block-behavior.js";
+import { isPlayerGroundedAt } from "../shared/player-grounding.js";
 let fail = 0;
 const ok = (c: boolean, m: string) => { if (!c) { fail++; console.log("FAIL", m); } else console.log("ok  ", m); };
 const w = new World(1);
@@ -10,6 +11,10 @@ for (let cx = -2; cx <= 2; cx++) for (let cz = -2; cz <= 2; cz++) { const c = w.
 const body: Body = { x: 0.5, y: 10, z: 0.5, vx: 0, vy: 0, vz: 0, onGround: false };
 for (let i = 0; i < 200; i++) { body.vy -= 28 * 0.016; moveBody(w, body, 0.016); }
 ok(Math.abs(body.y - 1) < 0.01 && body.onGround, `着地 y=${body.y.toFixed(3)}`);
+ok(isPlayerGroundedAt([0.5, body.y, 0.5], (x, y, z) => w.get(x, y, z)),
+  "サーバー接地判定はクライアントのEPS分の浮きを地上として扱う");
+ok(!isPlayerGroundedAt([0.5, 1.0004, 0.5], (x, y, z) => w.get(x, y, z)),
+  "床から離れたプレイヤーは空中として扱う");
 w.setBlock(3, 1, 0, B.STONE); w.setBlock(3, 2, 0, B.STONE);
 body.x = 0.5; body.z = 0.5; body.vx = 6;
 for (let i = 0; i < 100; i++) moveBody(w, body, 0.016);
@@ -228,6 +233,16 @@ ok(sneaking.x < 1.36, `スニーク中は足場の端で止まる x=${sneaking.x
 
 
 {
+  const swimUp = { vy: 0 };
+  applyWaterVerticalInput(swimUp, 0, true, false, true);
+  ok(swimUp.vy > 0, "水中で視点が水平でもジャンプすると上昇する");
+  const swimDown = { vy: 0 };
+  applyWaterVerticalInput(swimDown, 0, false, true, true);
+  ok(swimDown.vy < 0, "水中でスニークすると下降する");
+  const shallowSurface = { vy: 0 };
+  applyWaterVerticalInput(shallowSurface, 1, false, false, false);
+  ok(shallowSurface.vy === 0, "水面上に水がないとき視点だけで上昇しない");
+
   const ordinaryWater = vanillaWaterMovementParameters(0.1, false, 0, false);
   ok(Math.abs(ordinaryWater.movementSpeedPerTick - 0.02) < 1e-9, "vanilla water input starts at 0.02 blocks/tick");
   ok(Math.abs(ordinaryWater.horizontalDrag - 0.8) < 1e-9 && ordinaryWater.verticalDrag === 0.8,

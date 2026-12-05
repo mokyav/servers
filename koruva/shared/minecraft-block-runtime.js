@@ -177,3 +177,15 @@ export function minecraftBlockVariantId(identifier, state = {}) {
   }
   return base;
 }
+
+/** Resolve an added fluid/redstone-only state to the original vanilla model/shape ID. */
+export function minecraftBlockVisualRuntimeId(id) {
+  const meta = MINECRAFT_BLOCK_STATE_BY_RUNTIME_ID[id];
+  if (!meta?.state) return id;
+  const state = { ...meta.state };
+  let changed = false;
+  if (state.waterlogged === true) { state.waterlogged = false; changed = true; }
+  if (state.powered === true) { state.powered = false; changed = true; }
+  if (!changed) return id;
+  return minecraftBlockVariantId(`minecraft:${meta.token}`, state) ?? id;
+}

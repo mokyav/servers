@@ -8,6 +8,7 @@ import { ENCHANTMENT_MAX_LEVEL, normalizeItemEnchantments, enchantmentDamageBonu
 import { potionSpecForItemId } from "../../shared/potions.js";
 import { advanceFurnaceState, createFurnaceState, furnaceHasContents, insertFurnaceItems, normalizeFurnaceState, removeFurnaceItems, type FurnaceSlot, type FurnaceState, type FurnaceStation } from "../../shared/smelting.js";
 import { stepElytraPhysics } from "../../shared/elytra-physics.js";
+import { isPlayerGroundedAt } from "../../shared/player-grounding.js";
 import { maxDurabilityForItemKey, shouldApplyDurabilityDamage, damageStackRecord, repairStackRecord } from "../../shared/item-durability.js";
 import { DurableObject } from "cloudflare:workers";
 import {
@@ -135,26 +136,6 @@ interface PlayerState {
 interface PlayerAttachment extends Omit<PlayerState, "counts"> {
   counts: number[];
   countsEncoding: "sparse-v1";
-}
-
-/** Server-side support check using the same 4x4x4 block occupancy masks as client collision. */
-function isPlayerGroundedAt(position: Vec3, getBlock: (x: number, y: number, z: number) => number): boolean {
-  const supportY = Math.floor(position[1] - 1e-4);
-  const localY = position[1] - supportY;
-  if (localY <= 0 || localY > 1.001) return false;
-  const qy = Math.max(0, Math.min(3, Math.floor((localY - 1e-4) * 4)));
-  for (const ox of [-0.24, 0, 0.24]) {
-    for (const oz of [-0.24, 0, 0.24]) {
-      const sampleX = position[0] + ox;
-      const sampleZ = position[2] + oz;
-      const bx = Math.floor(sampleX);
-      const bz = Math.floor(sampleZ);
-      const qx = Math.max(0, Math.min(3, Math.floor((sampleX - bx) * 4)));
-      const qz = Math.max(0, Math.min(3, Math.floor((sampleZ - bz) * 4)));
-      if (blockOccupiesSubcell(getBlock(bx, supportY, bz), qx, qy, qz)) return true;
-    }
-  }
-  return false;
 }
 
 const EDIT_BATCH = 3000;
@@ -1189,17 +1170,33 @@ export class Room extends DurableObject<Env> {
         await this.updateBlockStatesAt(x, y, z, me.dimensionId); await this.updateBlockStatesAt(hx, y, hz, me.dimensionId); return;
       }
       case "dig-start": {
-        if (!this.take(me.setB, 30, 20)) return;
         const { x, y, z } = msg;
-        if (!isValidSet(x, y, z, 0) || y < 1) return;
+        const validTarget = Number.isSafeInteger(x) && Number.isSafeInteger(y) && Number.isSafeInteger(z);
+        if (!this.take(me.setB, 30, 20)) {
+          if (validTarget) this.send(ws, { t: "reject", x, y, z });
+          return;
+        }
+        if (!isValidSet(x, y, z, 0) || y < 1) {
+          if (validTarget) this.send(ws, { t: "reject", x, y, z });
+          return;
+        }
         const blockId = this.blockAt(x, y, z, me.dimensionId);
         const gm = this.meta!.mode ?? "creative";
-        if (blockId <= 0 || blockId === B.BEDROCK || (gm !== "survival" && !(gm === "adventure" && canAdventureEdit(0, blockId)))) return;
+        if (blockId <= 0 || blockId === B.BEDROCK || (gm !== "survival" && !(gm === "adventure" && canAdventureEdit(0, blockId)))) {
+          this.send(ws, { t: "reject", x, y, z });
+          return;
+        }
         const dx = x + 0.5 - me.p[0], dy = y + 0.5 - (me.p[1] + 1.6), dz = z + 0.5 - me.p[2];
-        if (dx * dx + dy * dy + dz * dz > SERVER_REACH * SERVER_REACH) return;
+        if (dx * dx + dy * dy + dz * dz > SERVER_REACH * SERVER_REACH) {
+          this.send(ws, { t: "reject", x, y, z });
+          return;
+        }
         const rawToolItemId = msg.toolItemId;
         const toolItemId = typeof rawToolItemId === "number" && Number.isSafeInteger(rawToolItemId) && rawToolItemId >= 0 && rawToolItemId < BLOCKS.length ? rawToolItemId : 0;
-        if ((gm === "survival" || gm === "adventure") && toolItemId > 0 && (me.counts[toolItemId] ?? 0) <= 0) return;
+        if ((gm === "survival" || gm === "adventure") && toolItemId > 0 && (me.counts[toolItemId] ?? 0) <= 0) {
+          this.send(ws, { t: "reject", x, y, z });
+          return;
+        }
         me.digTarget = `${x},${y},${z}`;
         me.digToolItemId = toolItemId;
         me.digToolSlotKey = typeof msg.slotKey === "string" ? msg.slotKey : "";

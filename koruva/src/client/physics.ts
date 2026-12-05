@@ -67,6 +67,27 @@ export interface HorizontalMoveVelocity {
   vz: number;
 }
 
+/**
+ * Apply the vertical input used while the player's head is submerged.
+ * Jump and sneak explicitly override the view direction so the player can
+ * swim up/down without having to pitch the camera.
+ */
+export function applyWaterVerticalInput(
+  body: Pick<Body, "vy">,
+  lookY: number,
+  jump: boolean,
+  sneak: boolean,
+  fluidAbove: boolean,
+): void {
+  const look = Number.isFinite(lookY) ? Math.max(-1, Math.min(1, lookY)) : 0;
+  const verticalInput = jump ? 1 : sneak ? -1 : look;
+  // Looking upward at the water surface alone must not pull the player out of
+  // shallow water; an explicit jump always overrides this guard.
+  if (verticalInput > 0 && !jump && !fluidAbove) return;
+  const acceleration = verticalInput < -0.2 ? 0.085 : 0.06;
+  body.vy += (verticalInput * 20 - body.vy) * acceleration;
+}
+
 export interface VanillaWaterMovementParameters {
   /** Relative-input speed in vanilla blocks/tick. */
   movementSpeedPerTick: number;

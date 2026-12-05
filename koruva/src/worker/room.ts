@@ -1812,7 +1812,7 @@ export class Room extends DurableObject<Env> {
         st.deathDropsHandled = false;
         const spawn = Array.isArray(st.respawnP) && st.respawnP.length === 3 && st.respawnP.every(Number.isFinite)
           ? st.respawnP : st.p;
-        st.p = [spawn[0], spawn[1], spawn[2]];
+        st.p = [spawn[0], Math.max(1, Math.min(WORLD_HEIGHT - 3, spawn[1] + 2)), spawn[2]];
         st.verticalVelocity = 0; st.fallDistance = 0;
         st.drowningTicks = 0; st.suffocationTicks = 0; st.lavaDamageTicks = 0; st.fireDamageTicks = 0;
         st.fallFlying = false; st.elytraVelocity = [0, 0, 0];

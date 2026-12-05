@@ -4147,6 +4147,8 @@ class Game {
     this.mobModels.setRenderOrigin(nextX, nextZ);
     this.projectileEntities.setRenderOrigin(nextX, nextZ);
     this.effectParticles.setRenderOrigin(nextX, nextZ);
+    // Raycasters can run before the next renderer pass; refresh local entity matrices now.
+    this.entityRoot.updateWorldMatrix(true, true);
   }
 
   /** Vanilla Camera#tickFov smoothing and Camera#calculateFov interpolation. */

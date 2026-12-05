@@ -90,6 +90,8 @@ test('support requires a complete sturdy face, respecting slab and stair halves'
   assert.equal(blockHasFullSupportFace(ids.topSlab, 'down', blocks), false);
   assert.equal(blockHasFullSupportFace(ids.bottomStairs, 'up', blocks), false);
   assert.equal(blockHasFullSupportFace(ids.bottomStairs, 'down', blocks), true);
+  assert.equal(blockHasFullSupportFace(ids.bottomStairs, 'south', blocks), true);
+  assert.equal(blockHasFullSupportFace(ids.bottomStairs, 'north', blocks), false);
   assert.equal(blockHasFullSupportFace(ids.topStairs, 'up', blocks), true);
   assert.equal(blockHasFullSupportFace(ids.topStairs, 'down', blocks), false);
   assert.equal(blockHasFullSupportFace(ids.bottomSlab, 'north', blocks), false);

@@ -1,5 +1,5 @@
 import { World } from "../src/client/world";
-import { FixedStepClock, PLAYER_TICK_RATE, PLAYER_TICK_SECONDS, applyVanillaHorizontalMovement, applyWaterVerticalInput, sprintJumpImpulse, vanillaPlayerFovModifier, vanillaWaterMovementParameters, collides, moveBody, raycast, type Body } from "../src/client/physics";
+import { FixedStepClock, PLAYER_TICK_RATE, PLAYER_TICK_SECONDS, applyVanillaHorizontalMovement, applyVanillaJump, applyWaterVerticalInput, sprintJumpImpulse, vanillaPlayerFovModifier, vanillaWaterMovementParameters, collides, moveBody, raycast, type Body } from "../src/client/physics";
 import { getModelCollisionMask, modelCollisionCellIsSolid } from "../src/client/model-collision";
 import { B, BLOCK_COUNT, BLOCKS, MINECRAFT_BLOCK_TO_ID, MINECRAFT_ITEM_TO_RUNTIME_ID, blockHasPartialModelShape, blockPlacementId } from "../shared/blocks";
 import { canPlaceBlockAt } from "../shared/block-behavior.js";
@@ -167,9 +167,21 @@ ok(sneaking.x < 1.36, `スニーク中は足場の端で止まる x=${sneaking.x
   ok(Math.abs(airborne.vx - 0.35672) < 1e-9 && Math.abs(airStep.vx - 0.392) < 1e-9,
     `Java 26.3 air acceleration and movement velocity vx=${airStep.vx}`);
   const airborneSprint: Body = { ...airborne, vx: 0, vz: 0 };
-  const sprintAirStep = applyVanillaHorizontalMovement(airborneSprint, 1, 0, 0.1, 0.6, true, 0.05);
+  const sprintAirStep = applyVanillaHorizontalMovement(airborneSprint, 1, 0, 0.13, 0.6, true, 0.05);
   ok(Math.abs(airborneSprint.vx - 0.463736) < 1e-9 && Math.abs(sprintAirStep.vx - 0.5096) < 1e-9,
     `Java 26.3 sprint air acceleration vx=${sprintAirStep.vx}`);
+
+  // Eating applies its 0.2 use-item speed modifier to the airborne attribute too.
+  // A sprint jump must transition to air friction before the launch-tick travel step.
+  const eatingJump: Body = { x: 0, y: 1, z: 0, vx: 0, vy: 0, vz: 0, onGround: true };
+  applyVanillaJump(eatingJump, 8.4, 0, true);
+  ok(!eatingJump.onGround, "jump clears onGround before horizontal travel");
+  ok(Math.abs(eatingJump.vz + 4) < 1e-9, "sprint jump adds the vanilla forward impulse");
+  const eatingJumpStep = applyVanillaHorizontalMovement(eatingJump, 0, -1, 0.026, 0.6, true, 0.05);
+  const expectedEatingAirVelocity = -4 * 0.91 - 0.026 * 0.2 * 0.98 * 20 * 0.91;
+  ok(Math.abs(eatingJump.vz - expectedEatingAirVelocity) < 1e-9,
+    `food slowdown reduces sprint air acceleration on the jump tick vz=${eatingJump.vz}`);
+  ok(eatingJumpStep.vz < 0, "eating sprint-jump displacement keeps forward momentum");
 
   // Render-rate changes must not change the terminal velocity or practical travel distance.
   const travelDistances: number[] = [];

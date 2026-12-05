@@ -115,6 +115,11 @@ class Game {
   canvas = $<HTMLCanvasElement>("gl");
   renderer = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: false, powerPreference: "high-performance" });
   scene = new THREE.Scene();
+  // Keep world entities separate from the camera. Rebase this parent near the
+  // player so GPU Float32 matrices never receive ±30-million world coordinates.
+  worldRoot = new THREE.Group();
+  private renderOriginX = 0;
+  private renderOriginZ = 0;
   camera = new THREE.PerspectiveCamera(70, 1, 0.05, 400);
   world = new World(1);
   soloRedstone = createSoloRedstoneRuntime({
@@ -301,8 +306,9 @@ class Game {
     this.net.onPing = () => { if (!$("playerlist").hidden) this.showPlayers(true); };
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
-    this.scene.add(this.view.group, this.sky.group, this.remotes.group, this.drops.group, this.mobModels.group, this.projectileEntities.group);
-    this.scene.add(this.effectParticles.group);
+    this.scene.add(this.worldRoot);
+    this.worldRoot.add(this.view.group, this.sky.group, this.remotes.group, this.drops.group, this.mobModels.group, this.projectileEntities.group);
+    this.worldRoot.add(this.effectParticles.group);
     this.camera.rotation.order = "YXZ";
     this.scene.add(this.camera);
     this.highlight = new THREE.LineSegments(
@@ -310,7 +316,7 @@ class Game {
       new THREE.LineBasicMaterial({ color: 0x000000 }),
     );
     this.highlight.visible = false;
-    this.scene.add(this.highlight);
+    this.worldRoot.add(this.highlight);
 
     // Java 26.3 の実テクスチャ（destroy_stage_0..9）を採掘進行に合わせて重ねる。
     const textureLoader = new THREE.TextureLoader();
@@ -329,7 +335,7 @@ class Game {
     this.breakOverlay = new THREE.Mesh(new THREE.BoxGeometry(1.004, 1.004, 1.004), crackMaterials);
     this.breakOverlay.visible = false;
     this.breakOverlay.renderOrder = 5;
-    this.scene.add(this.breakOverlay);
+    this.worldRoot.add(this.breakOverlay);
 
     try {
       const s = JSON.parse(getRaw(K_SETTINGS) || "null");
@@ -3805,11 +3811,12 @@ class Game {
     this.time = this.mode === "room" && this.ready ? this.roomTime() : (this.time + dt / DAY_LENGTH_SEC) % 1;
     const sky = skyAt(this.time);
     const eye = this.camera.position;
-    const cameraBlockId = this.world.get(Math.floor(eye.x), Math.floor(eye.y), Math.floor(eye.z));
+    const eyeX = eye.x + this.renderOriginX, eyeZ = eye.z + this.renderOriginZ;
+    const cameraBlockId = this.world.get(Math.floor(eyeX), Math.floor(eye.y), Math.floor(eyeZ));
     this.view.setSpectatorInsideSolid(
       this.ready && this.gameMode === "spectator" && isFullOpaqueCubeBlock(cameraBlockId),
     );
-    const under = this.ready && inLiquid(this.world, eye.x, eye.y, eye.z);
+    const under = this.ready && inLiquid(this.world, eyeX, eye.y, eyeZ);
     $("underwater").hidden = !under;
     let fog: [number, number, number] = sky.skyColor;
     // The chunk ring includes whole chunk rectangles, not only chunk centers.
@@ -4097,11 +4104,24 @@ class Game {
       const h = raycast(this.world, cx, cy, cz, ox, oy, oz, 4);
       const dist = h ? Math.max(0.5, Math.hypot(h.x + 0.5 - cx, h.y + 0.5 - cy, h.z + 0.5 - cz) - 0.9) : 4;
       this.camera.rotation.set(this.thirdPersonFront ? -this.pitch : this.pitch, this.yaw + (this.thirdPersonFront ? Math.PI : 0), 0);
-      this.camera.position.set(cx + ox * dist, cy + oy * dist, cz + oz * dist);
+      this.updateRenderOrigin(cx, cz);
+      this.camera.position.set(cx + ox * dist - this.renderOriginX, cy + oy * dist, cz + oz * dist - this.renderOriginZ);
     } else {
       this.camera.rotation.set(this.pitch, this.yaw, 0);
-      this.camera.position.set(cx, cy, cz);
+      this.updateRenderOrigin(cx, cz);
+      this.camera.position.set(cx - this.renderOriginX, cy, cz - this.renderOriginZ);
     }
+  }
+
+  private updateRenderOrigin(x: number, z: number) {
+    // 4096-block snapping keeps the camera and visible chunks near the origin.
+    // Server, saves, physics and raycasts continue using authoritative world coords.
+    const nextX = Math.floor(x / 4096) * 4096;
+    const nextZ = Math.floor(z / 4096) * 4096;
+    if (nextX === this.renderOriginX && nextZ === this.renderOriginZ) return;
+    this.renderOriginX = nextX;
+    this.renderOriginZ = nextZ;
+    this.worldRoot.position.set(-nextX, 0, -nextZ);
   }
 
   /** Vanilla Camera#tickFov smoothing and Camera#calculateFov interpolation. */
@@ -4124,7 +4144,7 @@ class Game {
     this.camera.updateWorldMatrix(true, false);
     const origin = this.camera.position;
     const direction = this.camera.getWorldDirection(new THREE.Vector3());
-    this.target = raycast(this.world, origin.x, origin.y, origin.z, direction.x, direction.y, direction.z, REACH);
+    this.target = raycast(this.world, origin.x + this.renderOriginX, origin.y, origin.z + this.renderOriginZ, direction.x, direction.y, direction.z, REACH);
     if (this.target) { this.highlight.visible = true; this.highlight.position.set(this.target.x + 0.5, this.target.y + 0.5, this.target.z + 0.5); }
     else this.highlight.visible = false;
   }
@@ -4132,10 +4152,10 @@ class Game {
   updateOwnModel(dt: number, daylight: number) {
     const skinKey = JSON.stringify(this.profile.skin);
     if (!this.ownModel || this.ownSkinKey !== skinKey) {
-      if (this.ownModel) { this.scene.remove(this.ownModel.root); this.ownModel.dispose(); }
+      if (this.ownModel) { this.worldRoot.remove(this.ownModel.root); this.ownModel.dispose(); }
       this.ownModel = new PlayerModel(this.profile.skin, null);
       this.ownSkinKey = skinKey;
-      this.scene.add(this.ownModel.root);
+      this.worldRoot.add(this.ownModel.root);
     }
     const m = this.ownModel;
     m.root.visible = this.thirdPerson && this.ready;

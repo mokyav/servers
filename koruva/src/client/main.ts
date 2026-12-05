@@ -38,7 +38,7 @@ import { DropEntities } from "./drops";
 import { MobModels } from "./mobs";
 import { ProjectileEntities } from "./projectiles";
 import { Net, checkRoom, createRoom } from "./net";
-import { EYE_H, PLAYER_H, PLAYER_W, FixedStepClock, PLAYER_TICK_RATE, PLAYER_TICK_SECONDS, applyVanillaHorizontalMovement, applyWaterVerticalInput, sprintJumpImpulse, vanillaPlayerFovModifier, vanillaWaterMovementParameters, collides, inLiquid, moveBody, raycast, type Body, type RayHit } from "./physics";
+import { EYE_H, PLAYER_H, PLAYER_W, FixedStepClock, PLAYER_TICK_RATE, PLAYER_TICK_SECONDS, applyVanillaHorizontalMovement, applyVanillaJump, applyWaterVerticalInput, vanillaPlayerFovModifier, vanillaWaterMovementParameters, collides, inLiquid, moveBody, raycast, type Body, type RayHit } from "./physics";
 import { PlayerModel, RemotePlayers } from "./remote";
 import {
   K_SETTINGS, clientId, deleteSolo, getRaw, loadHostToken, loadProfile, loadRoomPlayer, loadSolo, saveHostToken, saveProfile, saveRoomPlayer, saveSolo,
@@ -2544,6 +2544,10 @@ class Game {
       case "teleport": {
         this.body = { x: m.p[0], y: m.p[1], z: m.p[2], vx: 0, vy: 0, vz: 0, onGround: false };
         this.yaw = m.r[0]; this.pitch = m.r[1];
+        this.fallFlying = false;
+        this.jumpDelayTicks = 0;
+        this.peakY = m.p[1]; this.wasGround = false; this.soloFallDistance = 0;
+        this.foodUseSlotKey = null; this.localFoodUse = null; this.fishingRightHeld = false; this.localFishing = null;
         this.target = null; this.digKey = ""; this.digT = 0; this.digReady = false;
         this.keys.clear(); this.mouseL = this.mouseR = false;
         this.autosave(true);
@@ -3081,7 +3085,14 @@ class Game {
     this.canvas.classList.toggle("nightvision", this.effectAmp("night_vision") >= 0 || this.effectAmp("conduit_power") >= 0);
     this.updateAirHud(this.wasUnder);
     if(event==="death"||(!wasDead&&v.dead)){this.body.vx=this.body.vy=this.body.vz=0;toast("死亡しました",2500);}
-    if(event==="respawn"||(wasDead&&!v.dead)){this.body.x=this.spawn[0];this.body.y=this.spawn[1]+2;this.body.z=this.spawn[2];this.body.vx=this.body.vy=this.body.vz=0;toast("リスポーンしました",1800);}
+    if(event==="respawn"||(wasDead&&!v.dead)){
+      this.body={x:this.spawn[0],y:this.spawn[1]+2,z:this.spawn[2],vx:0,vy:0,vz:0,onGround:false};
+      this.fallFlying=false; this.jumpDelayTicks=0; this.peakY=this.body.y; this.wasGround=false; this.soloFallDistance=0;
+      this.foodUseSlotKey=null; this.localFoodUse=null; this.mouseL=this.mouseR=false;
+      this.fishingRightHeld=false; this.localFishing=null; this.target=null; this.digKey=""; this.digT=0; this.digReady=false;
+      this.keys.clear(); this.regenT=0; this.starveT=0;
+      toast("リスポーンしました",1800);
+    }
   }
 
 
@@ -4155,15 +4166,8 @@ class Game {
         if (jump && b.onGround && this.jumpDelayTicks === 0) {
           const jumpBoost = this.effectAmp("jump_boost");
           const jumpPower = (0.42 + Math.max(0, jumpBoost + 1) * 0.1) * 20;
-          b.vy = Math.max(b.vy, jumpPower);
+          applyVanillaJump(b, jumpPower, this.yaw, sprint);
           this.jumpDelayTicks = 10;
-          // LivingEntity#jumpFromGround adds 0.2 blocks/tick in the look direction.
-          // Convert its vector to Koruva's camera axes (-Z is forward at yaw=0).
-          if (sprint) {
-            const impulse = sprintJumpImpulse(this.yaw);
-            b.vx += impulse.vx;
-            b.vz += impulse.vz;
-          }
           if (this.mode === "room" && this.survival) this.net.send({ t: "jump" });
         }
         horizontalMove = applyVanillaHorizontalMovement(b, wx, wz, movementSpeedAttribute, blockFriction, sprint, dt);

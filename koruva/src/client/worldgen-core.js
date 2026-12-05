@@ -5,7 +5,8 @@ import { END_CENTER_SURFACE_Y, END_CONTINENT_RADIUS, END_OUTER_ISLAND_MIN_DISTAN
 const LEGACY_WORLDGEN_VERSION = 1, WORLDGEN_VERSION = 7;
 
 /**
- * Worldgen settings copied from client/data/minecraft/worldgen.zip
+ * Worldgen settings copied from client(3).zip:
+ * client/data/minecraft/worldgen/carver/{cave,cave_extra_underground,canyon}.json
  * (Minecraft Java 26.3, data version 5023).
  * Values are kept explicit so changes can be compared with the shipped JSON.
  */

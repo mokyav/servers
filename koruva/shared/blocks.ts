@@ -357,6 +357,7 @@ export function resolveBlockStateChanges(get: (x: number, y: number, z: number) 
     const token = MINECRAFT_BLOCK_STATE_BY_RUNTIME_ID[id]?.token;
     if (!token) continue;
     if (defn.shape === "fence" || defn.shape === "pane") {
+      const state = defn.state ?? {};
       let mask = 0;
       for (const d of dirs) {
         const neighborId = get(pos.x + d.dx, pos.y, pos.z + d.dz), neighbor = BLOCKS[neighborId];

@@ -91,6 +91,8 @@ interface PlayerState {
   skin: Skin;
   p: Vec3;
   r: Rot;
+  /** Position used by this player's respawn lifecycle; initialized from their room-entry position. */
+  respawnP?: Vec3;
   joined: boolean;
   dimensionId: string;
   host: boolean;
@@ -546,6 +548,7 @@ export class Room extends DurableObject<Env> {
         }
         me.r = sanitizeRot(msg.r, [0, 0]);
       }
+      me.respawnP = [...me.p];
       me.joined = true;
       this.serializePlayer(ws, me);
       if (me.cid) await this.persistVersionedPlayerSave(me);
@@ -1805,7 +1808,23 @@ export class Room extends DurableObject<Env> {
       if (event === "death") {
         await this.applyVanishingCurseOnDeath(ws, st);
         await this.handleDeathDrops(ws, st);
-      } else if (event === "respawn") st.deathDropsHandled = false;
+      } else if (event === "respawn") {
+        st.deathDropsHandled = false;
+        const spawn = Array.isArray(st.respawnP) && st.respawnP.length === 3 && st.respawnP.every(Number.isFinite)
+          ? st.respawnP : st.p;
+        st.p = [spawn[0], spawn[1], spawn[2]];
+        st.verticalVelocity = 0; st.fallDistance = 0;
+        st.drowningTicks = 0; st.suffocationTicks = 0; st.lavaDamageTicks = 0; st.fireDamageTicks = 0;
+        st.fallFlying = false; st.elytraVelocity = [0, 0, 0];
+        st.sprint = false; st.swimming = false; st.sneak = false;
+        st.lastJumpAt = 0; st.lastDamageAt = 0; st.lastPosAt = Date.now();
+        st.digTarget = undefined; st.digStartedAt = undefined; st.digToolItemId = undefined; st.digToolSlotKey = undefined;
+        st.useStartedAt = undefined; st.useStartedWeaponId = undefined; st.useStartedSlotKey = undefined;
+        this.serializePlayer(ws, st);
+        await this.persistPlayerLocation(st);
+        this.send(ws, { t: "teleport", p: [...st.p], r: [...st.r] });
+        this.broadcastDimension({ t: "pos", id: st.id, p: [...st.p], r: [...st.r] }, st.dimensionId, ws);
+      }
       if (ticks > 0) {
         this.serializePlayer(ws, st);
         if (sync) { await this.persistVitals(st); this.sendStats(st, event); }

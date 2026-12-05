@@ -178,6 +178,7 @@ export class DropEntities {
       this.itemSpriteFailed.add(itemId);
       this.itemSpriteMaterials.set(itemId, this.itemSpriteFallbackMaterial);
       this.replaceWithItemSprites(itemId, this.itemSpriteFallbackMaterial);
+      return this.itemSpriteFallbackMaterial;
     }
     return null;
   }

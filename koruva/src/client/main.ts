@@ -3319,7 +3319,6 @@ class Game {
     else toast(`ダメージ -${n / 2}♥`);
   }
   die() {
-    const b = this.body;
     this.vitals = createVitals(this.gameMode);
     this.health = MAX_HP; renderHearts(this.health);
     this.hunger = MAX_HUNGER; this.exhaustion = 0; this.starveT = 0; renderHunger(this.hunger);

@@ -4,7 +4,8 @@
 - このサイクルの対象機能で再現済みの失敗はなし（新しいunit testsと既存Node suiteの結果は`TEST_REPORT.md`）。
 
 ## 未検証リスク（不具合がないという意味ではない）
-- TypeScript typecheck、Vite build、Workers deploy、実ブラウザ/WebGL、複数クライアント同時接続は未実施。
+- GitHub Actions on `main` commit `042a8fb4` (2026-12-08): TypeScript typecheck, Vite production build, automated test suites, and the Cloudflare Worker deployment all completed successfully (CI run [#48171230404](https://github.com/mokyav/servers/actions/runs/48171230404), production deploy run [#48171230383](https://github.com/mokyav/servers/actions/runs/48171230383)). Wrangler reported Worker Version ID `d4e789ba-8828-41cf-b168-d3bd5ca8f3fd`.
+- Still unverified: direct live HTTP/header and browser/WebGL smoke tests, real multi-client concurrent sessions, and end-to-end Durable Object idle-alarm/restart behavior against the deployed Cloudflare runtime. A successful CI/deploy workflow does not by itself prove these live behaviors.
 - 描画負荷自動調整はFPSのみの単純heuristicで、GPU/CPU/memory/network/chunk generationを測定しない。Mob描画距離はクライアント表示のみで、WebGL実機視認性は未確認。
 - 参照ZIP由来と記載された画像等の配布ライセンスは未確認。
 - 完成仕様の大半（全Mob、全block/item, village, dimensions, redstone, storage backup/auth等）が未実装または未検証。

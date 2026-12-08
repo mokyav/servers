@@ -596,14 +596,6 @@ export class Room extends DurableObject<Env> {
         this.meta = { ...this.meta, serverRunning: true, idleShutdownAt: undefined };
         await this.ctx.storage.put("meta", this.meta);
       }
-      if (this.meta.serverRunning && this.meta.idleShutdownAt !== undefined) {
-        this.meta = { ...this.meta, idleShutdownAt: undefined };
-        await this.ctx.storage.put("meta", this.meta);
-        const storage = this.ctx.storage as any;
-        if (typeof storage.deleteAlarm === "function") {
-          try { await storage.deleteAlarm(); } catch { /* alarm may already be running */ }
-        }
-      }
       // Friends/accounts are not implemented yet. Until their server-side identity
       // checks exist, fail closed: only the owner can enter these restricted servers.
       if (!me.host && (this.meta.visibility === "friends" || this.meta.visibility === "account")) {
@@ -690,6 +682,16 @@ export class Room extends DurableObject<Env> {
       );
       me.respawnPosition = [safeRespawn.x, safeRespawn.y, safeRespawn.z];
       me.joined = true;
+      // A successful, fully authenticated join cancels the five-second shutdown.
+      // Rejected hello messages must not keep an empty room running.
+      if (this.meta.serverRunning && this.meta.idleShutdownAt !== undefined) {
+        this.meta = { ...this.meta, idleShutdownAt: undefined };
+        await this.ctx.storage.put("meta", this.meta);
+        const storage = this.ctx.storage as any;
+        if (typeof storage.deleteAlarm === "function") {
+          try { await storage.deleteAlarm(); } catch { /* alarm may already be running */ }
+        }
+      }
       this.serializePlayer(ws, me);
       if (me.cid) await this.persistVersionedPlayerSave(me);
       await this.persistPlayerLocation(me);
@@ -1908,7 +1910,12 @@ export class Room extends DurableObject<Env> {
     const now = alarmStartedAt;
     const onlineAtStart = this.onlinePlayers();
     if (this.meta?.serverRunning && onlineAtStart.length === 0) {
-      const deadline = this.meta.idleShutdownAt ?? (now + 5_000);
+      let deadline = this.meta.idleShutdownAt;
+      if (deadline === undefined) {
+        deadline = now + 5_000;
+        this.meta = { ...this.meta, idleShutdownAt: deadline };
+        await this.ctx.storage.put("meta", this.meta);
+      }
       if (now < deadline) {
         const storage = this.ctx.storage as any;
         if (typeof storage.setAlarm === "function") await storage.setAlarm(deadline);

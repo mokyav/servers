@@ -13,6 +13,7 @@ export interface PublicServerSummary {
   players: number;
   maxPlayers: number;
   createdAt: number;
+  running: boolean;
 }
 
 /** Server names may use Japanese and other Unicode text; control characters are rejected. */

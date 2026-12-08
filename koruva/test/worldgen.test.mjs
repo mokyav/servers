@@ -119,14 +119,14 @@ test("End main continent has a constant surface Y and the End arrival coordinate
 
 
 test("v5 adds Java 26.3 cave formations, geodes, and attached cave blocks deterministically", () => {
-  assert.equal(WORLDGEN_VERSION, 9);
+  assert.equal(WORLDGEN_VERSION, 10);
   assert.equal(normalizeWorldgenVersion(4), 4, "saved v4 worlds must retain their generator");
   assert.equal(normalizeWorldgenVersion(5), 5, "saved v5 worlds must retain their generator");
   assert.equal(normalizeWorldgenVersion(6), 6, "saved v6 worlds must retain their generator");
   assert.equal(normalizeWorldgenVersion(7), 7, "saved v7 worlds must retain their generator");
   assert.equal(normalizeWorldgenVersion(8), 8, "saved v8 worlds must retain their generator");
   assert.equal(normalizeWorldgenVersion(9), 9);
-  assert.equal(normalizeWorldgenVersion(undefined), 9, "unknown versions fall back to the current generator");
+  assert.equal(normalizeWorldgenVersion(undefined), 10, "unknown versions fall back to the current generator");
   const seed = 20261123;
   const names = ["smooth_basalt", "calcite", "amethyst_block", "budding_amethyst", "amethyst_cluster", "glow_lichen", "pointed_dripstone", "sculk_vein", "hanging_roots", "rooted_dirt", "sulfur_spike"];
   const ids = Object.fromEntries(names.map(name => [name, MINECRAFT_BLOCK_TO_RUNTIME_ID["minecraft:" + name] ?? 0]));
@@ -367,7 +367,13 @@ test("v8 selects the 26.3 underground biomes from their climate parameter ranges
   assert.ok(found.has("lush_caves") || found.has("dripstone_caves"), "humidity ranges should select lush or dripstone caves");
 });
 
-test("v9 uses the 26.3 world bounds and keeps ordinary caves as the default climate", () => {
+test("v9 remains selectable for old saves while v10 is the default", () => {
+  assert.equal(normalizeWorldgenVersion(9), 9);
+  assert.equal(normalizeWorldgenVersion(10), 10);
+  assert.equal(WORLDGEN_VERSION, 10);
+});
+
+test("v10 uses the 26.3 world bounds and limits special caves to their parameter ranges", () => {
   assert.deepEqual(MINECRAFT_263_WORLD_BOUNDS, {
     minY: -64, maxY: 319, height: 384,
     localMinY: 0, localMaxY: 127, localHeight: 128, verticalScale: 3,
@@ -403,19 +409,25 @@ test("v9 uses the 26.3 world bounds and keeps ordinary caves as the default clim
       if (climate.humidity >= 0.7) climateStats.humidityAtLeast07++;
       if (climate.humidity >= 0.8) climateStats.humidityAtLeast08++;
       if (climate.foldedWeirdness <= -0.85) climateStats.weirdnessBelowM085++;
-      for (const y of [8, 16, 24, 32, 40, 48, 56, 64]) {
-        const biome = genV9_128.caveBiomeAt(sampleSeed, x, y, z, 9);
+      for (const y of [8, 16, 17, 18, 24, 32, 40, 48, 56, 64]) {
+        const biome = genV9_128.caveBiomeAt(sampleSeed, x, y, z, 10);
         assert.ok(Object.hasOwn(counts, biome), "v9 must only select registered underground biomes");
-        assert.equal(biome, genV9_128.caveBiomeAt(sampleSeed, x, y, z, 9), "v9 climate selection must be deterministic");
+        assert.equal(biome, genV9_128.caveBiomeAt(sampleSeed, x, y, z, 10), "v10 climate selection must be deterministic");
         counts[biome]++;
       }
     }
   }
   assert.ok(counts.cave > counts.sulfur_caves,
     "ordinary cave must remain more common than sulfur caves instead of sulfur dominating: " + JSON.stringify(counts));
+  assert.ok(counts.cave > counts.deep_dark * 4,
+    "deep dark must remain a narrow depth layer and must not dominate the cave network: " + JSON.stringify(counts));
   assert.ok(counts.sulfur_caves > 0, "sulfur caves must still exist where their full climate range matches");
   assert.ok(counts.lush_caves > 0 && counts.dripstone_caves > 0 && counts.deep_dark > 0,
     "each special underground biome must remain selectable: " + JSON.stringify({ counts, climateStats }));
+  for (const y of [8, 16, 18, 24, 32, 40, 48, 56, 64]) {
+    assert.notEqual(genV9_128.caveBiomeAt(20261205, 0, y, 0, 10), "deep_dark",
+      `deep dark must not bleed outside depth=1.1 (y=${y})`);
+  }
 });
 
 test("26.3 aquifer samples mapped to Koruva Y produce underground fluid statuses", () => {

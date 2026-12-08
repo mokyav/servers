@@ -51,6 +51,7 @@ export default {
           mode: info.mode,
           players: info.players,
           maxPlayers: info.max,
+          running: info.running,
           createdAt: info.createdAt,
         };
       }));

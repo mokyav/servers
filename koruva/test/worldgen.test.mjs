@@ -386,7 +386,7 @@ test("v9 uses the 26.3 world bounds and keeps ordinary caves as the default clim
   });
 
   const counts = { cave: 0, lush_caves: 0, dripstone_caves: 0, deep_dark: 0, sulfur_caves: 0 };
-  const climateStats = { minHumidity: Infinity, maxHumidity: -Infinity, humidityAtLeast07: 0, humidityAtLeast08: 0, minWeirdness: Infinity, maxWeirdness: -Infinity };
+  const climateStats = { minHumidity: Infinity, maxHumidity: -Infinity, humidityAtLeast07: 0, humidityAtLeast08: 0, minWeirdness: Infinity, maxWeirdness: -Infinity, weirdnessBelowM085: 0 };
   for (const sampleSeed of [20261205, 20261222, 20261306, 20270101]) {
     const climateNoises = createMinecraft263CaveNoises(sampleSeed);
     for (let z = -512; z <= 512; z += 64) for (let x = -512; x <= 512; x += 64) {
@@ -397,6 +397,7 @@ test("v9 uses the 26.3 world bounds and keeps ordinary caves as the default clim
       climateStats.maxWeirdness = Math.max(climateStats.maxWeirdness, climate.weirdness);
       if (climate.humidity >= 0.7) climateStats.humidityAtLeast07++;
       if (climate.humidity >= 0.8) climateStats.humidityAtLeast08++;
+      if (climate.weirdness <= -0.85) climateStats.weirdnessBelowM085++;
       for (const y of [8, 16, 24, 32, 40, 48, 56]) {
         const biome = genV9_128.caveBiomeAt(sampleSeed, x, y, z, 9);
         assert.ok(Object.hasOwn(counts, biome), "v9 must only select registered underground biomes");

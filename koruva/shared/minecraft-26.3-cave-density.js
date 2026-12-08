@@ -380,7 +380,7 @@ export function createMinecraft263CaveNoises(worldSeed) {
         };
       } finally { activeNoiseCache=null; }
     },
-    // The 26.3 OverworldBiomeBuilder climate axes used for underground biome
+    // The exact 26.3 OverworldBiomeBuilder climate axes used for underground biome
     // parameter selection. Shifted-noise coordinate warping remains separate.
     sampleClimate:(x,z)=>{
       activeNoiseCache=new Map();
@@ -390,12 +390,17 @@ export function createMinecraft263CaveNoises(worldSeed) {
         const shiftX=noiseValues.offset(x*0.25,0,z*0.25)*4;
         const shiftZ=noiseValues.offset(z*0.25,0,x*0.25)*4;
         const sx=x+shiftX, sz=z+shiftZ;
+        const ridges = n("ridge",sx,0,sz,0.25,0);
+        // OverworldBiomeBuilder's climate sampler uses RIDGES_FOLDED, not the
+        // raw RIDGES noise. Keep the exact vanilla transform:
+        // -3 * (abs(abs(ridges) - 2/3) - 1/3).
+        const weirdness = F(-3 * F(F(Math.abs(F(Math.abs(ridges) - F(0.6666667)))) - F(0.33333334)));
         return {
           temperature:n("temperature",sx,0,sz,0.25,0),
           humidity:n("vegetation",sx,0,sz,0.25,0),
           continentalness:n("continentalness",sx,0,sz,0.25,0),
           erosion:n("erosion",sx,0,sz,0.25,0),
-          weirdness:n("ridge",sx,0,sz,0.25,0),
+          weirdness,
         };
       } finally { activeNoiseCache=null; }
     },

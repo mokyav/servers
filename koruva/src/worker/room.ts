@@ -251,11 +251,27 @@ export class Room extends DurableObject<Env> {
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
     ctx.blockConcurrencyWhile(async () => {
       this.meta = (await ctx.storage.get<Meta>("meta")) ?? null;
-      // Migrate existing v8 rooms so the sulfur-biome distribution fix applies
-      // to their unexplored terrain as well as to newly created rooms.
-      if (this.meta?.worldgenVersion === 8) {
-        this.meta = { ...this.meta, worldgenVersion: WORLDGEN_VERSION };
-        await ctx.storage.put("meta", this.meta);
+      // Migrate old rooms without changing their player edits:
+      // - v8 terrain now uses the corrected cave-biome selector for unexplored chunks.
+      // - the old host token becomes the owner credential for the new settings UI.
+      // - older room metadata receives safe defaults for name and visibility.
+      if (this.meta) {
+        let migrated = this.meta;
+        if (migrated.worldgenVersion === 8) {
+          migrated = { ...migrated, worldgenVersion: WORLDGEN_VERSION };
+        }
+        if (!migrated.ownerTokenHash && migrated.hostToken) {
+          migrated = {
+            ...migrated,
+            ownerTokenHash: await fingerprintServerOwnerToken(migrated.hostToken),
+          };
+        }
+        if (!migrated.serverName) migrated = { ...migrated, serverName: "Koruva Server" };
+        if (!migrated.visibility) migrated = { ...migrated, visibility: "private" };
+        if (migrated !== this.meta) {
+          this.meta = migrated;
+          await ctx.storage.put("meta", this.meta);
+        }
       }
       this.difficulty = this.meta?.difficulty ?? "normal";
       const savedFurnaces = await ctx.storage.get<unknown>("furnaces");

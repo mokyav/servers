@@ -22,7 +22,7 @@ test("unexpected room disconnects retry with backoff and preserve the session", 
   assert.ok(main.includes("private roomHasConnected = false"));
   assert.ok(main.includes("private roomReconnectTask: Promise<void> | null = null"));
   assert.match(main, /Math\.min\(15_000, 1_000 \* \(2 \*\* Math\.min\(attempt, 4\)\)\)/);
-  assert.ok(main.includes("await this.startRoom(code, true)"));
+  assert.ok(main.includes("await this.startRoom(code, true, this.roomName, this.roomVisibility)"));
   assert.ok(main.includes("this.autosave(true)"));
   assert.ok(main.includes("this.resetMobileInputState()"));
   const connected = main.indexOf("this.roomHasConnected = true;");

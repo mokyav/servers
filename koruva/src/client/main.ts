@@ -2308,7 +2308,11 @@ class Game {
     this.vitals = createVitals(this.gameMode);
     this.soloFallDistance = this.soloDrowningTicks = this.soloSuffocationTicks = this.soloLavaTicks = this.soloFireTicks = 0;
     const seed = save?.seed ?? (Math.random() * 2 ** 31) >>> 0;
-    const version = save ? normalizeWorldgenVersion(save.worldgenVersion ?? LEGACY_WORLDGEN_VERSION) : WORLDGEN_VERSION;
+    const savedVersion = save ? normalizeWorldgenVersion(save.worldgenVersion ?? LEGACY_WORLDGEN_VERSION) : WORLDGEN_VERSION;
+    // v8 was the release where sulfur caves could be selected too broadly.
+    // Upgrade that save to v9 while preserving edits and all older generator versions.
+    const version = save && savedVersion === 8 ? WORLDGEN_VERSION : savedVersion;
+    if (save && save.worldgenVersion !== version) { save.worldgenVersion = version; saveSolo(save); }
     this.world.reset(seed, version, save?.dimensionId ?? DIMENSION_IDS.OVERWORLD);
     this.view.clear();
     this.remotes.clear();

@@ -469,6 +469,14 @@ ok(h3b.inbox.some((m: any) => m.t === "init" && m.host === true), "BAN済みと�
   ok(stillOwner.inbox.some((m: any) => m.t === "init"), "ホストトークンを持つ所有者は参加できる");
 }
 
+// v8で作られた既存ルームはv9へ移行し、既存ワールドにも洞窟修正を適用する
+{
+  const legacyV8Meta = { code: "MIGR89", seed: 987, worldgenVersion: 8, createdAt: 1, mode: "creative" };
+  const migratingRoom: any = new Room(makeCtx(new Map([["meta", legacyV8Meta]])) as any, {} as any);
+  await (globalThis as any).__pending;
+  ok(migratingRoom.meta.worldgenVersion === 9, "既存v8ルームの生成バージョンをv9に移行する");
+}
+
 // 旧ルーム(mode/hostToken なし)はクリエイティブ・ホスト不在
 const legacy: any = new Room(makeCtx(new Map([["meta", { code: "OLD111", seed: 1, createdAt: 1 }]])) as any, {} as any);
 await (globalThis as any).__pending;

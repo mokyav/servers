@@ -251,6 +251,12 @@ export class Room extends DurableObject<Env> {
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
     ctx.blockConcurrencyWhile(async () => {
       this.meta = (await ctx.storage.get<Meta>("meta")) ?? null;
+      // Migrate existing v8 rooms so the sulfur-biome distribution fix applies
+      // to their unexplored terrain as well as to newly created rooms.
+      if (this.meta?.worldgenVersion === 8) {
+        this.meta = { ...this.meta, worldgenVersion: WORLDGEN_VERSION };
+        await ctx.storage.put("meta", this.meta);
+      }
       this.difficulty = this.meta?.difficulty ?? "normal";
       const savedFurnaces = await ctx.storage.get<unknown>("furnaces");
       if (Array.isArray(savedFurnaces)) {

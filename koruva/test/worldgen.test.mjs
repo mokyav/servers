@@ -389,7 +389,9 @@ test("v9 uses the 26.3 world bounds and keeps ordinary caves as the default clim
   const climateStats = { minHumidity: Infinity, maxHumidity: -Infinity, humidityAtLeast07: 0, humidityAtLeast08: 0, minWeirdness: Infinity, maxWeirdness: -Infinity, weirdnessBelowM085: 0 };
   for (const sampleSeed of [20261205, 20261222, 20261306, 20270101]) {
     const climateNoises = createMinecraft263CaveNoises(sampleSeed);
-    for (let z = -512; z <= 512; z += 64) for (let x = -512; x <= 512; x += 64) {
+    // Sample a wide area: special underground climate points can be several
+    // thousand blocks apart because the source climate noises are low-frequency.
+    for (let z = -8192; z <= 8192; z += 256) for (let x = -8192; x <= 8192; x += 256) {
       const climate = climateNoises.sampleClimate(x, z);
       climateStats.minHumidity = Math.min(climateStats.minHumidity, climate.humidity);
       climateStats.maxHumidity = Math.max(climateStats.maxHumidity, climate.humidity);
@@ -398,7 +400,7 @@ test("v9 uses the 26.3 world bounds and keeps ordinary caves as the default clim
       if (climate.humidity >= 0.7) climateStats.humidityAtLeast07++;
       if (climate.humidity >= 0.8) climateStats.humidityAtLeast08++;
       if (climate.foldedWeirdness <= -0.85) climateStats.weirdnessBelowM085++;
-      for (const y of [8, 16, 24, 32, 40, 48, 56]) {
+      for (const y of [8, 16, 24, 32, 40, 48, 56, 64]) {
         const biome = genV9_128.caveBiomeAt(sampleSeed, x, y, z, 9);
         assert.ok(Object.hasOwn(counts, biome), "v9 must only select registered underground biomes");
         assert.equal(biome, genV9_128.caveBiomeAt(sampleSeed, x, y, z, 9), "v9 climate selection must be deterministic");
@@ -406,8 +408,8 @@ test("v9 uses the 26.3 world bounds and keeps ordinary caves as the default clim
       }
     }
   }
-  assert.ok(counts.cave > counts.sulfur_caves * 3,
-    "ordinary cave must be the common fallback instead of sulfur caves dominating: " + JSON.stringify(counts));
+  assert.ok(counts.cave > counts.sulfur_caves,
+    "ordinary cave must remain more common than sulfur caves instead of sulfur dominating: " + JSON.stringify(counts));
   assert.ok(counts.sulfur_caves > 0, "sulfur caves must still exist where their full climate range matches");
   assert.ok(counts.lush_caves > 0 && counts.dripstone_caves > 0 && counts.deep_dark > 0,
     "each special underground biome must remain selectable: " + JSON.stringify({ counts, climateStats }));

@@ -592,10 +592,6 @@ export class Room extends DurableObject<Env> {
       if (!this.meta.serverRunning && this.meta.hostToken && !me.host) {
         return this.refuse(ws, "このサーバーを最初に起動できるのはオーナーだけです。オーナーの起動後に参加してください");
       }
-      if (me.host && !this.meta.serverRunning) {
-        this.meta = { ...this.meta, serverRunning: true, idleShutdownAt: undefined };
-        await this.ctx.storage.put("meta", this.meta);
-      }
       // Friends/accounts are not implemented yet. Until their server-side identity
       // checks exist, fail closed: only the owner can enter these restricted servers.
       if (!me.host && (this.meta.visibility === "friends" || this.meta.visibility === "account")) {
@@ -682,9 +678,12 @@ export class Room extends DurableObject<Env> {
       );
       me.respawnPosition = [safeRespawn.x, safeRespawn.y, safeRespawn.z];
       me.joined = true;
-      // A successful, fully authenticated join cancels the five-second shutdown.
-      // Rejected hello messages must not keep an empty room running.
-      if (this.meta.serverRunning && this.meta.idleShutdownAt !== undefined) {
+      // Only mark the room running after the owner has actually finished joining.
+      // This prevents a failed/aborted owner handshake from starting an empty server.
+      if (me.host && !this.meta.serverRunning) {
+        this.meta = { ...this.meta, serverRunning: true, idleShutdownAt: undefined };
+        await this.ctx.storage.put("meta", this.meta);
+      } else if (this.meta.serverRunning && this.meta.idleShutdownAt !== undefined) {
         this.meta = { ...this.meta, idleShutdownAt: undefined };
         await this.ctx.storage.put("meta", this.meta);
         const storage = this.ctx.storage as any;

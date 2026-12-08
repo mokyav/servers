@@ -1,3 +1,5 @@
+import OVERWORLD_OFFSET_DENSITY from "../reference/minecraft-data/worldgen/density_function/overworld/offset.json" with { type: "json" };
+
 // Minecraft Java 26.3 Overworld cave density noises.
 // Source: client(3).zip client/data/minecraft/worldgen/noise/*.json
 // Algorithms cross-checked against XoroshiroRandomSource, RandomSupport,
@@ -259,6 +261,47 @@ function minecraftBlockPositionSeed(x,y,z) {
   return asI64(value>>16n);
 }
 
+
+ // Minecraft 26.3 overworld/depth adds the overworld/offset density function
+// to the Y gradient. Fresh chunks use blend_alpha=1, selecting the second
+// branch of overworld/offset.json: -0.50375 + its climate spline.
+const OVERWORLD_DEPTH_OFFSET_SPLINE = OVERWORLD_OFFSET_DENSITY.input.second.right.spline;
+
+function evaluateMinecraft263Spline(spline, climate) {
+  const coordinate = spline.coordinate;
+  const x = coordinate.endsWith("/continents") ? climate.continentalness
+    : coordinate.endsWith("/erosion") ? climate.erosion
+      : coordinate.endsWith("/ridges_folded") ? climate.foldedWeirdness
+        : Number.NaN;
+  if (!Number.isFinite(x) || !Array.isArray(spline.points) || spline.points.length === 0) {
+    throw new Error("Unsupported Minecraft 26.3 climate spline coordinate: " + coordinate);
+  }
+  const points = spline.points;
+  const pointValue = (point) => typeof point.value === "number"
+    ? point.value
+    : evaluateMinecraft263Spline(point.value, climate);
+  const first = points[0];
+  const last = points[points.length - 1];
+  if (x <= first.location) return pointValue(first) + (x - first.location) * first.derivative;
+  if (x >= last.location) return pointValue(last) + (x - last.location) * last.derivative;
+
+  let rightIndex = 1;
+  while (rightIndex < points.length - 1 && x > points[rightIndex].location) rightIndex++;
+  const left = points[rightIndex - 1];
+  const right = points[rightIndex];
+  const span = right.location - left.location;
+  const t = (x - left.location) / span;
+  const t2 = t * t;
+  const t3 = t2 * t;
+  const v0 = pointValue(left);
+  const v1 = pointValue(right);
+  // CubicSpline uses cubic Hermite interpolation with source tangents.
+  return (2 * t3 - 3 * t2 + 1) * v0
+    + (t3 - 2 * t2 + t) * span * left.derivative
+    + (-2 * t3 + 3 * t2) * v1
+    + (t3 - t2) * span * right.derivative;
+}
+
 export function createMinecraft263CaveNoises(worldSeed) {
   const baseRandom=new Xoroshiro128PlusPlus(...upgradedSeed(worldSeed));
   const positionalSeed=baseRandom.forkPositional();
@@ -395,7 +438,7 @@ export function createMinecraft263CaveNoises(worldSeed) {
         // 26.3's OverworldBiomeBuilder climate sampler uses RIDGES_FOLDED.
         // Exact vanilla transform: -3 * (abs(abs(ridges) - 2/3) - 1/3).
         const foldedWeirdness = F(-3 * F(F(Math.abs(F(Math.abs(ridges) - F(0.6666667)))) - F(0.33333334)));
-        return {
+        const climate = {
           temperature:n("temperature",sx,0,sz,0.25,0),
           humidity:n("vegetation",sx,0,sz,0.25,0),
           continentalness:n("continentalness",sx,0,sz,0.25,0),
@@ -403,6 +446,8 @@ export function createMinecraft263CaveNoises(worldSeed) {
           weirdness: ridges,
           foldedWeirdness,
         };
+        climate.depthOffset = -0.50375 + evaluateMinecraft263Spline(OVERWORLD_DEPTH_OFFSET_SPLINE, climate);
+        return climate;
       } finally { activeNoiseCache=null; }
     },
   });

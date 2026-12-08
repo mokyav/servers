@@ -5,7 +5,7 @@ import {createMinecraft263CaveNoises} from "../shared/minecraft-26.3-cave-densit
 import {DIMENSION_IDS, END_CENTER_SURFACE_Y, END_CONTINENT_RADIUS, mapDimensionCoordinates} from "../shared/dimensions.js"; import {MINECRAFT_BIOME_IDS,MINECRAFT_STRUCTURE_IDS,MINECRAFT_WORLDGEN_REGISTRY_COUNTS} from "../shared/minecraft-worldgen-catalog.js";
 
 const B={AIR:0,GRASS:1,DIRT:2,STONE:3,SAND:4,LOG:5,LEAVES:6,PLANKS:7,GLASS:8,COBBLE:9,BRICK:10,SNOW:11,WATER:12,LAMP:13,BEDROCK:14,GRAVEL:15,ORE:16,RED:17,BLUE:18,YELLOW:19,WHITE:20,OAK_PLANKS:21,SPRUCE_PLANKS:22,BIRCH_PLANKS:23,OAK_SLAB:24,STONE_SLAB:25,COBBLE_SLAB:26,BRICK_SLAB:27,SANDSTONE:28,COAL_ORE:29,IRON_ORE:30,GOLD_ORE:31,OAK_STAIRS:32,STONE_STAIRS:36,COBBLE_STAIRS:40,BRICK_STAIRS:44,SANDSTONE_STAIRS:48,SPRUCE_STAIRS:52,BIRCH_STAIRS:56,END_STONE:64};
-const S=16,H=64,H128=128,gen=createWorldgen({blocks:B,chunkSize:S,chunkVolume:S*S*H,seaLevel:22,worldHeight:H}),genV4=createWorldgen({blocks:B,blockIds:MINECRAFT_BLOCK_TO_RUNTIME_ID,chunkSize:S,chunkVolume:S*S*H,seaLevel:22,worldHeight:H}),genV5=createWorldgen({blocks:B,blockIds:MINECRAFT_BLOCK_TO_RUNTIME_ID,chunkSize:S,chunkVolume:S*S*H,seaLevel:22,worldHeight:H}),genV7=createWorldgen({blocks:B,blockIds:MINECRAFT_BLOCK_TO_RUNTIME_ID,chunkSize:S,chunkVolume:S*S*H,seaLevel:22,worldHeight:H}),genV6_128=createWorldgen({blocks:B,blockIds:MINECRAFT_BLOCK_TO_RUNTIME_ID,chunkSize:S,chunkVolume:S*S*H128,seaLevel:22,worldHeight:H128}),genV7_128=createWorldgen({blocks:B,blockIds:MINECRAFT_BLOCK_TO_RUNTIME_ID,chunkSize:S,chunkVolume:S*S*H128,seaLevel:22,worldHeight:H128}),genV8_128=createWorldgen({blocks:B,blockIds:MINECRAFT_BLOCK_TO_RUNTIME_ID,chunkSize:S,chunkVolume:S*S*H128,seaLevel:22,worldHeight:H128}),genV9_128=createWorldgen({blocks:B,blockIds:MINECRAFT_BLOCK_TO_RUNTIME_ID,chunkSize:S,chunkVolume:S*S*H128,seaLevel:22,worldHeight:H128}),idx=(x,y,z)=>(y*S+z)*S+x,idx128=(x,y,z)=>(y*S+z)*S+x,sha=a=>createHash('sha256').update(Uint8Array.from(a)).digest('hex');
+const S=16,H=64,H128=128,gen=createWorldgen({blocks:B,chunkSize:S,chunkVolume:S*S*H,seaLevel:22,worldHeight:H}),genV4=createWorldgen({blocks:B,blockIds:MINECRAFT_BLOCK_TO_RUNTIME_ID,chunkSize:S,chunkVolume:S*S*H,seaLevel:22,worldHeight:H}),genV5=createWorldgen({blocks:B,blockIds:MINECRAFT_BLOCK_TO_RUNTIME_ID,chunkSize:S,chunkVolume:S*S*H,seaLevel:22,worldHeight:H}),genV7=createWorldgen({blocks:B,blockIds:MINECRAFT_BLOCK_TO_RUNTIME_ID,chunkSize:S,chunkVolume:S*S*H,seaLevel:22,worldHeight:H}),genV6_128=createWorldgen({blocks:B,blockIds:MINECRAFT_BLOCK_TO_RUNTIME_ID,chunkSize:S,chunkVolume:S*S*H128,seaLevel:22,worldHeight:H128}),genV7_128=createWorldgen({blocks:B,blockIds:MINECRAFT_BLOCK_TO_RUNTIME_ID,chunkSize:S,chunkVolume:S*S*H128,seaLevel:22,worldHeight:H128}),genV8_128=createWorldgen({blocks:B,blockIds:MINECRAFT_BLOCK_TO_RUNTIME_ID,chunkSize:S,chunkVolume:S*S*H128,seaLevel:22,worldHeight:H128}),genV9_128=createWorldgen({blocks:B,blockIds:MINECRAFT_BLOCK_TO_RUNTIME_ID,chunkSize:S,chunkVolume:S*S*H128,seaLevel:22,worldHeight:H128}),genV10_128=createWorldgen({blocks:B,blockIds:MINECRAFT_BLOCK_TO_RUNTIME_ID,chunkSize:S,chunkVolume:S*S*H128,seaLevel:22,worldHeight:H128}),idx=(x,y,z)=>(y*S+z)*S+x,idx128=(x,y,z)=>(y*S+z)*S+x,sha=a=>createHash('sha256').update(Uint8Array.from(a)).digest('hex');
 test('legacy v1 chunk is byte-for-byte compatible with the previous generator',()=>assert.equal(sha(gen.generateChunk(123456789,-2,3,1)),'ef13bceb8ac520e1d8d54842ee075d7c4785b70f8845b47097807668c14905ed'));
 test('v2 is seeded, deterministic, bounded, and keeps bedrock',()=>{const a=gen.generateChunk(918273,-2,3,2),b=gen.generateChunk(918273,-2,3,2),c=gen.generateChunk(918274,-2,3,2);assert.equal(sha(a),sha(b));assert.notEqual(sha(a),sha(c));assert.ok(a instanceof Uint16Array);assert.equal(a.length,S*S*H);for(let z=0;z<S;z++)for(let x=0;x<S;x++)assert.equal(a[idx(x,0,z)],B.BEDROCK);for(const q of a)assert.ok(Number.isInteger(q)&&q>=0&&q<=56);});
 test('climate makes all five deterministic biomes',()=>{const seen=new Set();for(let z=-2048;z<=2048;z+=128)for(let x=-2048;x<=2048;x+=128)seen.add(gen.biomeAt(404,x,z,2));assert.deepEqual([...seen].sort(),['desert','forest','plains','snowy','taiga']);assert.equal(gen.biomeAt(404,123,-456,1),'legacy');});
@@ -553,4 +553,33 @@ test("v8 does not alter saved worldgen versions 1-7 at the same world height", (
       `worldgen version ${version} must remain byte-identical at height 128`,
     );
   }
+});
+
+
+test("v10 uses the full climate-dependent 26.3 depth offset and avoids deep-dark dominance", () => {
+  const counts = { cave: 0, lush_caves: 0, dripstone_caves: 0, deep_dark: 0, sulfur_caves: 0 };
+  let minOffset = Infinity, maxOffset = -Infinity, changedSelections = 0;
+  for (const seed of [20261205, 20261222, 20261306, 20270101]) {
+    const noises = createMinecraft263CaveNoises(seed);
+    for (let z = -8192; z <= 8192; z += 512) for (let x = -8192; x <= 8192; x += 512) {
+      const climate = noises.sampleClimate(x, z);
+      assert.ok(Number.isFinite(climate.depthOffset), "26.3 depth offset is finite");
+      minOffset = Math.min(minOffset, climate.depthOffset);
+      maxOffset = Math.max(maxOffset, climate.depthOffset);
+      for (const y of [8, 16, 24, 32, 40, 48, 56, 64]) {
+        const oldBiome = genV9_128.caveBiomeAt(seed, x, y, z, 9);
+        const biome = genV10_128.caveBiomeAt(seed, x, y, z, 10);
+        if (oldBiome !== biome) changedSelections++;
+        assert.ok(Object.hasOwn(counts, biome), "v10 selects only registered cave biomes");
+        assert.equal(biome, genV10_128.caveBiomeAt(seed, x, y, z, 10), "v10 selection is deterministic");
+        counts[biome]++;
+      }
+    }
+  }
+  assert.ok(maxOffset - minOffset > 0.01, "26.3 depth offset varies with regional climate");
+  assert.ok(changedSelections > 0, "v10 corrects some v9 biome selections");
+  assert.ok(counts.cave > counts.deep_dark,
+    "ordinary caves should be more common than deep dark: " + JSON.stringify(counts));
+  assert.ok(counts.lush_caves > 0 && counts.dripstone_caves > 0 && counts.deep_dark > 0,
+    "special cave biomes remain available: " + JSON.stringify(counts));
 });

@@ -240,6 +240,9 @@ export class Room extends DurableObject<Env> {
   /** Procedurally generated base chunks shared by block lookups and mob collision. */
   private mobChunkCache = new Map<string, Uint16Array>();
   private difficulty: Difficulty = "normal";
+  private lifecycleStarted = false;
+  private idleCloseAt: number | null = null;
+  private lifecycleRevision = 0;
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -257,7 +260,7 @@ export class Room extends DurableObject<Env> {
       // - older room metadata receives safe defaults for name and visibility.
       if (this.meta) {
         let migrated = this.meta;
-        if (migrated.worldgenVersion === 8) {
+        if (migrated.worldgenVersion === 8 || migrated.worldgenVersion === 9) {
           migrated = { ...migrated, worldgenVersion: WORLDGEN_VERSION };
         }
         if (!migrated.ownerTokenHash && migrated.hostToken) {
@@ -274,6 +277,21 @@ export class Room extends DurableObject<Env> {
         }
       }
       this.difficulty = this.meta?.difficulty ?? "normal";
+      const savedStarted = await ctx.storage.get<boolean>("lifecycle:started");
+      this.lifecycleStarted = savedStarted === true || (savedStarted === undefined && !this.meta?.hostToken);
+      const savedIdleCloseAt = await ctx.storage.get<number>("lifecycle:idle-close-at");
+      this.idleCloseAt = Number.isFinite(savedIdleCloseAt) ? Number(savedIdleCloseAt) : null;
+      const restoredParticipants = this.joinedParticipants();
+      if (restoredParticipants.length > 0) {
+        this.lifecycleStarted = true;
+        this.idleCloseAt = null;
+        await ctx.storage.put("lifecycle:started", true);
+        await ctx.storage.put("lifecycle:idle-close-at", null);
+        await this.armGameClock();
+      } else if (this.idleCloseAt !== null) {
+        try { await (ctx.storage as any).setAlarm?.(this.idleCloseAt); }
+        catch { /* retry the persisted idle deadline on the next request */ }
+      }
       const savedFurnaces = await ctx.storage.get<unknown>("furnaces");
       if (Array.isArray(savedFurnaces)) {
         for (const raw of savedFurnaces) {
@@ -378,8 +396,55 @@ export class Room extends DurableObject<Env> {
       serverName: sanitizeServerName(serverName),
       visibility: normalizeServerVisibility(visibility),
     };
+    this.lifecycleStarted = !cleanHostToken;
+    this.idleCloseAt = null;
+    this.lifecycleRevision++;
+    await this.ctx.storage.put("lifecycle:started", this.lifecycleStarted);
+    await this.ctx.storage.put("lifecycle:idle-close-at", null);
     await this.ctx.storage.put("meta", this.meta);
     return true;
+  }
+
+  private joinedParticipants(): { ws: WebSocket; st: PlayerState }[] {
+    const participants: { ws: WebSocket; st: PlayerState }[] = [];
+    for (const ws of this.ctx.getWebSockets()) {
+      if (this.left.has(ws)) continue;
+      const st = this.player(ws);
+      if (st.joined) participants.push({ ws, st });
+    }
+    return participants;
+  }
+
+  private async activateRoom(isOwner: boolean): Promise<boolean> {
+    if (!this.lifecycleStarted) {
+      if (!isOwner) return false;
+      this.lifecycleStarted = true;
+      await this.ctx.storage.put("lifecycle:started", true);
+    }
+    const revision = ++this.lifecycleRevision;
+    this.idleCloseAt = null;
+    await this.ctx.storage.put("lifecycle:idle-close-at", null);
+    if (revision !== this.lifecycleRevision || this.joinedParticipants().length === 0) {
+      if (this.idleCloseAt !== null) await this.ctx.storage.put("lifecycle:idle-close-at", this.idleCloseAt);
+      return true;
+    }
+    this.lastTickAt = Date.now();
+    await this.armGameClock();
+    return true;
+  }
+
+  private async scheduleIdleClose(): Promise<void> {
+    if (!this.lifecycleStarted || this.joinedParticipants().length > 0) return;
+    const revision = ++this.lifecycleRevision;
+    const closeAt = Date.now() + 5000;
+    this.idleCloseAt = closeAt;
+    await this.ctx.storage.put("lifecycle:idle-close-at", closeAt);
+    if (revision !== this.lifecycleRevision || this.joinedParticipants().length > 0) {
+      await this.ctx.storage.put("lifecycle:idle-close-at", this.idleCloseAt);
+      return;
+    }
+    try { await (this.ctx.storage as any).setAlarm?.(closeAt); }
+    catch (error) { console.warn("[Koruva DO] idle close alarm failed", error); }
   }
 
   async info(): Promise<{
@@ -394,7 +459,7 @@ export class Room extends DurableObject<Env> {
     return {
       exists: !!this.meta,
       mode: this.meta?.mode ?? "creative",
-      players: this.ctx.getWebSockets().length,
+      players: this.joinedParticipants().length,
       max: MAX_PLAYERS,
       name: this.meta?.serverName ?? "Koruva Server",
       visibility: this.meta?.visibility ?? "private",
@@ -571,6 +636,9 @@ export class Room extends DurableObject<Env> {
       me.cid = sanitizeToken(msg.cid);
       const token = sanitizeToken(msg.hostToken);
       me.host = !!token && !!this.meta.hostToken && token === this.meta.hostToken;
+      if (!this.lifecycleStarted && !me.host) {
+        return this.refuse(ws, "サーバーは未起動です。最初にオーナーが参加してください");
+      }
       // Friends/accounts are not implemented yet. Until their server-side identity
       // checks exist, fail closed: only the owner can enter these restricted servers.
       if (!me.host && (this.meta.visibility === "friends" || this.meta.visibility === "account")) {
@@ -661,6 +729,7 @@ export class Room extends DurableObject<Env> {
       this.serializePlayer(ws, me);
       if (me.cid) await this.persistVersionedPlayerSave(me);
       await this.persistPlayerLocation(me);
+      await this.activateRoom(me.host);
 
       const edits = this.allEdits(me.dimensionId);
       const others: PlayerInfo[] = [];
@@ -1856,7 +1925,7 @@ export class Room extends DurableObject<Env> {
   // elapsed time is converted back to game ticks and capped to avoid runaway catch-up.
   private async armGameClock() {
     const storage = this.ctx.storage as any;
-    if (!storage || typeof storage.setAlarm !== "function") return;
+    if (!storage || typeof storage.setAlarm !== "function" || this.joinedParticipants().length === 0) return;
     // Target the same 50ms clock as Java's 20 TPS, keeping absolute tick boundaries to limit drift.
     const now = Date.now();
     if (now - this.lastTickAt > 250) this.lastTickAt = now;
@@ -1867,6 +1936,32 @@ export class Room extends DurableObject<Env> {
   async alarm() {
     const alarmStartedAt = Date.now();
     const now = alarmStartedAt;
+    const online = this.joinedParticipants();
+    const storage = this.ctx.storage as any;
+    if (online.length === 0) {
+      const closeAt = this.idleCloseAt;
+      if (closeAt !== null && now < closeAt) {
+        try { await storage.setAlarm?.(closeAt); } catch { /* retry on next alarm */ }
+        if (this.joinedParticipants().length > 0 && this.idleCloseAt === null) await this.armGameClock();
+        return;
+      }
+      if (closeAt !== null) {
+        this.idleCloseAt = null;
+        await this.ctx.storage.put("lifecycle:idle-close-at", null);
+      }
+      this.lastTickAt = now;
+      if (this.joinedParticipants().length === 0 && this.idleCloseAt === null) {
+        try { await storage.deleteAlarm?.(); } catch { /* alarm already consumed */ }
+      } else {
+        await this.armGameClock();
+      }
+      return;
+    }
+    if (this.idleCloseAt !== null) {
+      this.lifecycleRevision++;
+      this.idleCloseAt = null;
+      await this.ctx.storage.put("lifecycle:idle-close-at", null);
+    }
     const ticks = Math.min(1200, Math.floor(Math.max(0, now - this.lastTickAt) / MOB_TICK_INTERVAL_MS));
     if (ticks > 0) this.lastTickAt += ticks * MOB_TICK_INTERVAL_MS;
     for (let i = 0; i < ticks && this.hasPendingRepeaterTicks(); i++) {
@@ -1882,7 +1977,6 @@ export class Room extends DurableObject<Env> {
       }
     }
     await this.tickFrostedBlocks(now);
-    const online=this.ctx.getWebSockets().map(ws=>({ws,st:this.player(ws)})).filter(x=>x.st.joined&&!this.left.has(x.ws));
     await this.tickFurnaces(ticks, online);
     await this.tickFishing(now, online);
     for (const { ws, st } of online) {
@@ -1967,7 +2061,7 @@ export class Room extends DurableObject<Env> {
         await this.tickMobs(MOB_TICK_SECONDS, firstMobTickAt + (i + 1) * MOB_TICK_INTERVAL_MS, online);
       }
     }
-    if (online.length || this.hasPendingRepeaterTicks() || this.frostedBlocks.size) await this.armGameClock();
+    if (online.length) await this.armGameClock();
     const elapsedMs = Date.now() - alarmStartedAt;
     if (elapsedMs > 100) {
       console.warn("[Koruva DO] slow room alarm", {
@@ -2863,6 +2957,7 @@ export class Room extends DurableObject<Env> {
       void this.persistVitals(me);
       me.joined = false;
       this.broadcastDimension({ t: "leave", id: me.id, name: me.name }, me.dimensionId, ws);
+      void this.scheduleIdleClose().catch((error) => console.warn("[Koruva DO] idle close scheduling failed", error));
     }
   }
 

@@ -36,6 +36,9 @@ function makeCtx(storage: Map<string, any>) {
     storage: {
       get: async (k: string) => storage.get(k),
       put: async (k: string, v: any) => { storage.set(k, structuredClone(v)); },
+      delete: async (k: string) => { storage.delete(k); },
+      setAlarm: async (when: number | Date) => { storage.set("__alarm", when instanceof Date ? when.getTime() : when); },
+      deleteAlarm: async () => { storage.delete("__alarm"); },
       transaction: async (fn: (tx: any) => Promise<any>) => {
         const draft = new Map([...storage].map(([k, v]) => [k, structuredClone(v)]));
         const tx = { put: async (k: string, v: any) => { draft.set(k, structuredClone(v)); } };
@@ -292,6 +295,9 @@ ok(h3b.inbox.some((m: any) => m.t === "init" && m.host === true), "BAN済みと�
   const nr: any = new Room(makeCtx(nstore) as any, {} as any);
   await (globalThis as any).__pending;
   await nr.create("NAME22", 3, "creative", HOST_TOKEN);
+  await nr.fetch(new Request("https://x/ws/NAME22", { headers: { Upgrade: "websocket" } }));
+  const nrOwner = nr.ctx.sockets[nr.ctx.sockets.length - 1] as FakeSocket;
+  await nr.webSocketMessage(nrOwner, JSON.stringify({ t: "hello", name: "Owner", skin: {}, hostToken: HOST_TOKEN }));
   const tryJoin = async (name: unknown) => {
     await nr.fetch(new Request("https://x/ws/NAME22", { headers: { Upgrade: "websocket" } }));
     const sv = nr.ctx.sockets[nr.ctx.sockets.length - 1] as FakeSocket;
@@ -534,6 +540,56 @@ ok((await none.fetch(wsReq())).status === 404, "存在しないルームは 404"
   const oversizedSocket = largeRoom.ctx.sockets[largeRoom.ctx.sockets.length - 1] as FakeSocket;
   await largeRoom.webSocketMessage(oversizedSocket, JSON.stringify({ t: "hello", name: "TooLarge", skin: {}, padding: "x".repeat(262144) }));
   ok(oversizedSocket.closed && !largeRoom.mem.has(oversizedSocket), "上限超過 hello は切断して接続枠を解放する");
+}
+
+
+ // ---- Owner-first startup and five-second idle close ----
+{
+  const lifecycleStore = new Map<string, any>();
+  const lifecycleRoom: any = new Room(makeCtx(lifecycleStore) as any, {} as any);
+  await (globalThis as any).__pending;
+  await lifecycleRoom.create("IDLE22", 11, "creative", HOST_TOKEN);
+
+  await lifecycleRoom.fetch(wsReq());
+  const pending = lifecycleRoom.ctx.sockets[lifecycleRoom.ctx.sockets.length - 1] as FakeSocket;
+  ok((await lifecycleRoom.info()).players === 0, "pre-hello socket is not counted as a participant");
+  await lifecycleRoom.webSocketMessage(pending, JSON.stringify({ t: "hello", name: "GuestFirst", skin: {} }));
+  ok(pending.closed && pending.inbox.some((m: any) => m.t === "error")
+    && !pending.inbox.some((m: any) => m.t === "init"),
+    "guest cannot start a server before the owner");
+
+  const owner = await join2(lifecycleRoom, "OwnerFirst", { cid: "cid-owner-first-01", hostToken: HOST_TOKEN });
+  ok(owner.inbox.some((m: any) => m.t === "init" && m.host === true)
+    && lifecycleRoom.lifecycleStarted === true
+    && (await lifecycleRoom.info()).players === 1,
+    "owner's first join starts the server and counts one participant");
+
+  const leftAt = Date.now();
+  await lifecycleRoom.webSocketClose(owner, 1000, "test", true);
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  const closeAt = lifecycleStore.get("lifecycle:idle-close-at");
+  ok(Number.isFinite(closeAt) && closeAt >= leftAt + 4990 && closeAt <= leftAt + 5100
+    && lifecycleStore.get("__alarm") === closeAt,
+    "last participant schedules idle close five seconds later");
+
+  const guest = await join2(lifecycleRoom, "GuestAfterStart", { cid: "cid-guest-after-start-01" });
+  ok(guest.inbox.some((m: any) => m.t === "init")
+    && lifecycleRoom.idleCloseAt === null
+    && lifecycleStore.get("lifecycle:idle-close-at") === null
+    && (await lifecycleRoom.info()).players === 1,
+    "rejoin during grace period cancels close and resumes the server");
+
+  await lifecycleRoom.webSocketClose(guest, 1000, "test", true);
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  lifecycleRoom.idleCloseAt = Date.now() - 1;
+  lifecycleStore.set("lifecycle:idle-close-at", lifecycleRoom.idleCloseAt);
+  lifecycleStore.set("__alarm", lifecycleRoom.idleCloseAt);
+  await lifecycleRoom.alarm();
+  ok(lifecycleRoom.idleCloseAt === null
+    && lifecycleStore.get("lifecycle:idle-close-at") === null
+    && !lifecycleStore.has("__alarm")
+    && (await lifecycleRoom.info()).players === 0,
+    "server stops its game clock after remaining empty beyond five seconds");
 }
 
 console.log(fail ? `${fail} FAILED` : "ALL PASSED");

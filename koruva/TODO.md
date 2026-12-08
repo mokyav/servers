@@ -1,7 +1,7 @@
 # TODO — 次の優先順位
 
 ## P0: 安全に継続するための検証
-- [ ] `npm test`, TypeScript typecheck, Vite/Workers buildを依存が揃った環境で実行。
+- [x] GitHub Actionsで `npm test`、TypeScript typecheck、Vite production buildを実行し成功を確認。Cloudflare Worker本番デプロイも `main` commit `042a8fb4` で成功（[CI #48171230404](https://github.com/mokyav/servers/actions/runs/48171230404) / [deploy #48171230383](https://github.com/mokyav/servers/actions/runs/48171230383)）。
 - [ ] client.zip由来と記録されたassetの配布権・ライセンスを確認。未確認素材を再配布しない手順を決める。
 - [~] room auth/invitation/session/host roleと再接続identityをコード・テストで監査 (BAN-before-saveと同時hello名予約を強化。CID所有確認・セッション再接続監査は継続)。
 - [~] Player save state now has a versioned transactional snapshot, legacy-key migration, and tests; world-level snapshot/backup/restore remains TODO.

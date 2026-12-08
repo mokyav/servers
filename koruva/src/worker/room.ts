@@ -74,6 +74,10 @@ interface Meta {
   serverName?: string;
   visibility?: ServerVisibility;
   difficulty?: Difficulty;
+  /** True after the owner has booted this room; false while fully offline. */
+  serverRunning?: boolean;
+  /** Five-second grace deadline after the last authenticated player leaves. */
+  idleShutdownAt?: number;
 }
 
 interface BanRec {
@@ -252,13 +256,22 @@ export class Room extends DurableObject<Env> {
     ctx.blockConcurrencyWhile(async () => {
       this.meta = (await ctx.storage.get<Meta>("meta")) ?? null;
       // Migrate old rooms without changing their player edits:
-      // - v8 terrain now uses the corrected cave-biome selector for unexplored chunks.
+      // - v8/v9 terrain moves to the range-checked v10 cave-biome selector.
       // - the old host token becomes the owner credential for the new settings UI.
-      // - older room metadata receives safe defaults for name and visibility.
+      // - older room metadata receives safe defaults and idle lifecycle state.
       if (this.meta) {
         let migrated = this.meta;
-        if (migrated.worldgenVersion === 8) {
+        if (migrated.worldgenVersion === 8 || migrated.worldgenVersion === 9) {
           migrated = { ...migrated, worldgenVersion: WORLDGEN_VERSION };
+        }
+        if (migrated.serverRunning === undefined) {
+          const hasJoinedPlayer = ctx.getWebSockets().some((socket) => {
+            try { return !!(socket.deserializeAttachment() as PlayerState | null)?.joined; }
+            catch { return false; }
+          });
+          // Tokenless legacy rooms are grandfathered because their owner cannot
+          // be re-authenticated; all newly-created rooms have a private host token.
+          migrated = { ...migrated, serverRunning: hasJoinedPlayer || !migrated.hostToken };
         }
         if (!migrated.ownerTokenHash && migrated.hostToken) {
           migrated = {
@@ -365,7 +378,7 @@ export class Room extends DurableObject<Env> {
     ownerToken = "",
   ): Promise<boolean> {
     if (this.meta) return false;
-    const cleanHostToken = sanitizeToken(hostToken);
+    const cleanHostToken = sanitizeToken(hostToken) || crypto.randomUUID();
     const cleanOwnerToken = sanitizeToken(ownerToken) || cleanHostToken;
     this.meta = {
       code,
@@ -377,6 +390,7 @@ export class Room extends DurableObject<Env> {
       ownerTokenHash: cleanOwnerToken ? await fingerprintServerOwnerToken(cleanOwnerToken) : undefined,
       serverName: sanitizeServerName(serverName),
       visibility: normalizeServerVisibility(visibility),
+      serverRunning: false,
     };
     await this.ctx.storage.put("meta", this.meta);
     return true;
@@ -390,15 +404,17 @@ export class Room extends DurableObject<Env> {
     name: string;
     visibility: ServerVisibility;
     createdAt: number;
+    running: boolean;
   }> {
     return {
       exists: !!this.meta,
       mode: this.meta?.mode ?? "creative",
-      players: this.ctx.getWebSockets().length,
+      players: this.onlinePlayers().length,
       max: MAX_PLAYERS,
       name: this.meta?.serverName ?? "Koruva Server",
       visibility: this.meta?.visibility ?? "private",
       createdAt: this.meta?.createdAt ?? 0,
+      running: !!this.meta?.serverRunning,
     };
   }
 
@@ -571,6 +587,23 @@ export class Room extends DurableObject<Env> {
       me.cid = sanitizeToken(msg.cid);
       const token = sanitizeToken(msg.hostToken);
       me.host = !!token && !!this.meta.hostToken && token === this.meta.hostToken;
+      const validatedName = validateName(msg.name);
+      if (!validatedName) return this.refuse(ws, NAME_RULE);
+      if (!this.meta.serverRunning && this.meta.hostToken && !me.host) {
+        return this.refuse(ws, "このサーバーを最初に起動できるのはオーナーだけです。オーナーの起動後に参加してください");
+      }
+      if (me.host && !this.meta.serverRunning) {
+        this.meta = { ...this.meta, serverRunning: true, idleShutdownAt: undefined };
+        await this.ctx.storage.put("meta", this.meta);
+      }
+      if (this.meta.serverRunning && this.meta.idleShutdownAt !== undefined) {
+        this.meta = { ...this.meta, idleShutdownAt: undefined };
+        await this.ctx.storage.put("meta", this.meta);
+        const storage = this.ctx.storage as any;
+        if (typeof storage.deleteAlarm === "function") {
+          try { await storage.deleteAlarm(); } catch { /* alarm may already be running */ }
+        }
+      }
       // Friends/accounts are not implemented yet. Until their server-side identity
       // checks exist, fail closed: only the owner can enter these restricted servers.
       if (!me.host && (this.meta.visibility === "friends" || this.meta.visibility === "account")) {
@@ -621,8 +654,7 @@ export class Room extends DurableObject<Env> {
         await this.persistInventory(ws, me);
       }
       // 名前: 英数字と _ のみ・空は不可・他の入室者と重複不可(大文字小文字を区別しない)
-      const name = validateName(msg.name);
-      if (!name) return this.refuse(ws, NAME_RULE);
+      const name = validatedName;
       const key = nameKey(name);
       for (const s of this.ctx.getWebSockets()) {
         if (s === ws || this.left.has(s)) continue;
@@ -1852,8 +1884,15 @@ export class Room extends DurableObject<Env> {
     if (changed) await this.persistFurnaces();
   }
 
-  // One-shot Durable Object alarm drives server-owned status timers. Alarms may be delayed;
-  // elapsed time is converted back to game ticks and capped to avoid runaway catch-up.
+  // Only authenticated, joined players keep the game simulation alive.
+  private onlinePlayers(): { ws: WebSocket; st: PlayerState }[] {
+    return this.ctx.getWebSockets()
+      .filter((ws) => !this.left.has(ws))
+      .map((ws) => ({ ws, st: this.player(ws) }))
+      .filter(({ st }) => st.joined);
+  }
+
+  // One-shot Durable Object alarm drives game ticks and the empty-server timeout.
   private async armGameClock() {
     const storage = this.ctx.storage as any;
     if (!storage || typeof storage.setAlarm !== "function") return;
@@ -1867,6 +1906,29 @@ export class Room extends DurableObject<Env> {
   async alarm() {
     const alarmStartedAt = Date.now();
     const now = alarmStartedAt;
+    const onlineAtStart = this.onlinePlayers();
+    if (this.meta?.serverRunning && onlineAtStart.length === 0) {
+      const deadline = this.meta.idleShutdownAt ?? (now + 5_000);
+      if (now < deadline) {
+        const storage = this.ctx.storage as any;
+        if (typeof storage.setAlarm === "function") await storage.setAlarm(deadline);
+        return;
+      }
+      // Stop ticking after five empty seconds, but retain durable world data.
+      // The owner can start the same saved server again on a later visit.
+      this.meta = { ...this.meta, serverRunning: false, idleShutdownAt: undefined };
+      await this.ctx.storage.put("meta", this.meta);
+      const storage = this.ctx.storage as any;
+      if (typeof storage.deleteAlarm === "function") {
+        try { await storage.deleteAlarm(); } catch { /* current alarm already consumed */ }
+      }
+      this.lastTickAt = now;
+      return;
+    }
+    if (onlineAtStart.length > 0 && this.meta?.idleShutdownAt !== undefined) {
+      this.meta = { ...this.meta, idleShutdownAt: undefined };
+      await this.ctx.storage.put("meta", this.meta);
+    }
     const ticks = Math.min(1200, Math.floor(Math.max(0, now - this.lastTickAt) / MOB_TICK_INTERVAL_MS));
     if (ticks > 0) this.lastTickAt += ticks * MOB_TICK_INTERVAL_MS;
     for (let i = 0; i < ticks && this.hasPendingRepeaterTicks(); i++) {
@@ -2859,10 +2921,21 @@ export class Room extends DurableObject<Env> {
     this.mem.delete(ws);
     if (alreadyLeft) return; // 二重通知を防ぐ(evict と close イベントの両方から呼ばれる)
     this.left.add(ws);
-    if (me?.joined) {
+    const wasJoined = !!me?.joined;
+    if (wasJoined && me) {
       void this.persistVitals(me);
       me.joined = false;
       this.broadcastDimension({ t: "leave", id: me.id, name: me.name }, me.dimensionId, ws);
+    }
+    if (wasJoined && this.meta?.serverRunning && this.onlinePlayers().length === 0) {
+      const storage = this.ctx.storage as any;
+      if (typeof storage.setAlarm === "function") {
+        const deadline = Date.now() + 5_000;
+        this.meta = { ...this.meta, idleShutdownAt: deadline };
+        void storage.put("meta", this.meta)
+          .then(() => storage.setAlarm(deadline))
+          .catch((error: unknown) => console.error("[Koruva DO] failed to schedule idle shutdown", error));
+      }
     }
   }
 

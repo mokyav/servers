@@ -24,6 +24,7 @@ export interface RoomInfo {
   name: string;
   visibility: ServerVisibility;
   createdAt: number;
+  running: boolean;
 }
 
 async function responseError(response: Response, fallback: string): Promise<Error> {
@@ -69,7 +70,8 @@ export async function listPublicServers(): Promise<PublicServerSummary[]> {
     const entry = server as Partial<PublicServerSummary>;
     return typeof entry.code === "string" && /^[A-Z0-9]{6}$/.test(entry.code)
       && typeof entry.name === "string" && typeof entry.players === "number"
-      && typeof entry.maxPlayers === "number" && typeof entry.mode === "string";
+      && typeof entry.maxPlayers === "number" && typeof entry.mode === "string"
+      && typeof entry.running === "boolean";
   }) : [];
 }
 

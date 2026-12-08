@@ -1,4 +1,5 @@
 import type { ClientMsg, GameMode, ServerMsg } from "../../shared/protocol";
+import type { PublicServerSummary, ServerVisibility } from "../../shared/server-directory";
 
 export type NetHandler = (msg: ServerMsg) => void;
 export interface NetCloseInfo {
@@ -15,22 +16,76 @@ const PENDING_PING_TIMEOUT_MS = 10_000;
 const HEARTBEAT_INTERVAL_MS = 15_000;
 const HEARTBEAT_TIMEOUT_MS = 45_000;
 
-export async function createRoom(mode: GameMode): Promise<{ code: string; hostToken: string }> {
+export interface RoomInfo {
+  exists: boolean;
+  players: number;
+  max: number;
+  mode: GameMode;
+  name: string;
+  visibility: ServerVisibility;
+  createdAt: number;
+}
+
+async function responseError(response: Response, fallback: string): Promise<Error> {
+  try {
+    const body = await response.json() as { error?: unknown };
+    if (typeof body.error === "string" && body.error.trim()) return new Error(body.error);
+  } catch { /* error body is optional */ }
+  return new Error(fallback);
+}
+
+export async function createRoom(
+  mode: GameMode,
+  name: string,
+  visibility: ServerVisibility,
+  ownerToken: string,
+): Promise<{ code: string; hostToken: string; name: string; visibility: ServerVisibility }> {
   const res = await fetch("/api/rooms", {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ mode }),
+    body: JSON.stringify({ mode, name, visibility, ownerToken }),
   });
-  if (!res.ok) throw new Error("ルームを作成できませんでした");
-  return (await res.json()) as { code: string; hostToken: string };
+  if (!res.ok) throw await responseError(res, "サーバーを作成できませんでした");
+  return (await res.json()) as { code: string; hostToken: string; name: string; visibility: ServerVisibility };
 }
 
-export async function checkRoom(code: string): Promise<void> {
-  const res = await fetch(`/api/rooms/${encodeURIComponent(code)}`);
-  if (!res.ok) throw new Error("ルーム情報を取得できませんでした");
-  const info = (await res.json()) as { exists: boolean; players: number; max: number };
-  if (!info.exists) throw new Error("そのルームコードは存在しません");
-  if (info.players >= info.max) throw new Error("ルームが満員です");
+export async function checkRoom(code: string, ownerToken = ""): Promise<RoomInfo> {
+  const headers = new Headers();
+  if (ownerToken) headers.set("x-koruva-owner", ownerToken);
+  const res = await fetch(`/api/rooms/${encodeURIComponent(code)}`, { headers });
+  if (!res.ok) throw await responseError(res, "サーバー情報を取得できませんでした");
+  const info = (await res.json()) as RoomInfo;
+  if (!info.exists) throw new Error("そのサーバーは存在しません");
+  if (info.players >= info.max) throw new Error("サーバーが満員です");
+  return info;
+}
+
+export async function listPublicServers(): Promise<PublicServerSummary[]> {
+  const res = await fetch("/api/servers", { cache: "no-store" });
+  if (!res.ok) throw await responseError(res, "公開サーバー一覧を取得できませんでした");
+  const body = await res.json() as { servers?: unknown };
+  return Array.isArray(body.servers) ? body.servers.filter((server): server is PublicServerSummary => {
+    if (!server || typeof server !== "object") return false;
+    const entry = server as Partial<PublicServerSummary>;
+    return typeof entry.code === "string" && /^[A-Z0-9]{6}$/.test(entry.code)
+      && typeof entry.name === "string" && typeof entry.players === "number"
+      && typeof entry.maxPlayers === "number" && typeof entry.mode === "string";
+  }) : [];
+}
+
+export async function updateRoomSettings(
+  code: string,
+  ownerToken: string,
+  name: string,
+  visibility: ServerVisibility,
+): Promise<{ ok: boolean; name: string; visibility: ServerVisibility }> {
+  const res = await fetch(`/api/rooms/${encodeURIComponent(code)}`, {
+    method: "PATCH",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ ownerToken, name, visibility }),
+  });
+  if (!res.ok) throw await responseError(res, "サーバー設定を保存できませんでした");
+  return (await res.json()) as { ok: boolean; name: string; visibility: ServerVisibility };
 }
 
 export class Net {

@@ -37,11 +37,11 @@ import { isFullOpaqueCubeBlock } from "./mesher";
 import { DropEntities } from "./drops";
 import { MobModels } from "./mobs";
 import { ProjectileEntities } from "./projectiles";
-import { Net, checkRoom, createRoom } from "./net";
+import { Net, checkRoom, createRoom, listPublicServers, updateRoomSettings } from "./net";
 import { EYE_H, PLAYER_H, PLAYER_W, FixedStepClock, PLAYER_TICK_RATE, PLAYER_TICK_SECONDS, applyVanillaHorizontalMovement, applyWaterVerticalInput, applyFlyingVerticalInput, sprintJumpImpulse, vanillaPlayerFovModifier, vanillaWaterMovementParameters, collides, inLiquid, moveBody, raycast, type Body, type RayHit } from "./physics";
 import { PlayerModel, RemotePlayers } from "./remote";
 import {
-  K_SETTINGS, clientId, deleteSolo, getRaw, loadHostToken, loadProfile, loadRoomPlayer, loadSolo, saveHostToken, saveProfile, saveRoomPlayer, saveSolo,
+  K_SETTINGS, clientId, deleteSolo, getRaw, loadHostToken, loadProfile, loadRoomPlayer, loadSolo, saveHostToken, saveProfile, saveRoomPlayer, saveSolo, serverOwnerToken,
   type PlayerSave, type Profile,
 } from "./save";
 import { Sky, skyAt } from "./sky";
@@ -58,6 +58,7 @@ import { readMinecraftSkin } from "./skin-upload";
 import { DEFAULT_SKIN_IMAGE } from "./default-skin";
 import { sound, type MusicScene } from "./sound";
 import type { SoundCategory } from "../../shared/sound-settings.js";
+import { parseServerVisibility, validateServerName, type ServerVisibility } from "../../shared/server-directory";
 import type { MobInfo } from "../../shared/entities";
 
 import { nextRepeaterDelayBlockId } from "../../shared/redstone-world.js";
@@ -168,6 +169,8 @@ class Game {
   state: State = "title";
   mode: "solo" | "room" = "solo";
   roomCode = "";
+  roomName = "";
+  roomVisibility: ServerVisibility = "private";
   private roomSessionToken = 0;
   private roomHasConnected = false;
   private roomReconnectTask: Promise<void> | null = null;
@@ -501,26 +504,91 @@ class Game {
         $("modedesc").textContent = MODE_DESC[this.selMode];
       });
     }
+    const serverNameInput = $<HTMLInputElement>("server-name");
+    if (!serverNameInput.value) serverNameInput.value = "Koruva Server";
+    const serverVisibilityInput = $<HTMLSelectElement>("server-visibility");
     $("btn-create").addEventListener("click", async () => {
       if (!prep()) return;
+      const serverName = validateServerName(serverNameInput.value);
+      const visibility = parseServerVisibility(serverVisibilityInput.value);
+      if (!serverName) { $("titleerr").textContent = "サーバー名は1〜32文字で入力してください"; serverNameInput.focus(); return; }
+      if (!visibility) { $("titleerr").textContent = "公開範囲を選択してください"; return; }
       try {
-        this.showLoading("ルームを作成中…");
-        const { code, hostToken } = await createRoom(this.selMode);
+        this.showLoading("サーバーを作成中…");
+        const { code, hostToken, name, visibility: savedVisibility } = await createRoom(this.selMode, serverName, visibility, serverOwnerToken());
         saveHostToken(code, hostToken); // 作成者だけがホスト権限を持つ
-        await this.startRoom(code);
+        this.roomName = name;
+        this.roomVisibility = savedVisibility;
+        await this.startRoom(code, false, name, savedVisibility);
+        void refreshPublicServers();
       } catch (e) { this.backToTitle((e as Error).message); }
     });
+
     const join = async () => {
       if (!prep()) return;
       const code = $<HTMLInputElement>("joincode").value.trim().toUpperCase();
-      if (code.length !== 6) { $("titleerr").textContent = "6文字のルームコードを入力してください"; return; }
-      try { this.showLoading("ルームを確認中…"); await checkRoom(code); await this.startRoom(code); }
-      catch (e) { this.backToTitle((e as Error).message); }
+      if (code.length !== 6) { $("titleerr").textContent = "6文字のサーバーコードを入力してください"; return; }
+      try {
+        this.showLoading("サーバーを確認中…");
+        const info = await checkRoom(code, serverOwnerToken());
+        this.roomName = info.name;
+        this.roomVisibility = info.visibility;
+        await this.startRoom(code, false, info.name, info.visibility);
+      } catch (e) { this.backToTitle((e as Error).message); }
     };
     $("btn-join").addEventListener("click", join);
     $("joincode").addEventListener("keydown", (e) => { if ((e as KeyboardEvent).key === "Enter") join(); });
     const hash = location.hash.replace("#", "").trim().toUpperCase();
     if (/^[A-Z0-9]{6}$/.test(hash)) $<HTMLInputElement>("joincode").value = hash;
+
+    const refreshPublicServers = async () => {
+      const list = $("public-servers");
+      const refreshButton = $<HTMLButtonElement>("btn-server-refresh");
+      refreshButton.disabled = true;
+      list.textContent = "公開サーバーを読み込んでいます…";
+      try {
+        const servers = await listPublicServers();
+        list.textContent = "";
+        if (!servers.length) {
+          const empty = document.createElement("p");
+          empty.className = "server-list-empty";
+          empty.textContent = "現在公開中のサーバーはありません";
+          list.appendChild(empty);
+        }
+        for (const server of servers) {
+          const row = document.createElement("div");
+          row.className = "server-entry";
+          const details = document.createElement("div");
+          details.className = "server-entry-details";
+          const title = document.createElement("strong");
+          title.textContent = server.name;
+          const meta = document.createElement("small");
+          meta.textContent = `${server.players}/${server.maxPlayers}人 · ${MODE_NAME[server.mode]} · ${server.code}`;
+          details.append(title, meta);
+          const button = document.createElement("button");
+          button.type = "button";
+          button.textContent = "参加";
+          button.addEventListener("click", async () => {
+            if (!prep()) return;
+            try {
+              this.showLoading("サーバーに接続中…");
+              const info = await checkRoom(server.code, serverOwnerToken());
+              this.roomName = info.name;
+              this.roomVisibility = info.visibility;
+              await this.startRoom(server.code, false, info.name, info.visibility);
+            } catch (error) { this.backToTitle((error as Error).message); }
+          });
+          row.append(details, button);
+          list.appendChild(row);
+        }
+      } catch (error) {
+        list.textContent = (error as Error).message || "公開サーバー一覧を取得できませんでした";
+      } finally {
+        refreshButton.disabled = false;
+      }
+    };
+    $("btn-server-refresh").addEventListener("click", () => { void refreshPublicServers(); });
+    void refreshPublicServers();
 
     // ポーズメニュー
     $("btn-resume").addEventListener("click", () => this.requestLock());
@@ -529,6 +597,28 @@ class Game {
     $("btn-quit").addEventListener("click", () => this.quit());
     $("btn-admin").addEventListener("click", () => this.openAdmin());
     $("btn-admin-close").addEventListener("click", () => this.closeAdmin());
+    $("btn-server-settings-save").addEventListener("click", async () => {
+      const name = validateServerName($<HTMLInputElement>("admin-server-name").value);
+      const visibility = parseServerVisibility($<HTMLSelectElement>("admin-server-visibility").value);
+      if (!name || !visibility) { $("admin-server-settings-message").textContent = "名前または公開範囲を確認してください"; return; }
+      const button = $<HTMLButtonElement>("btn-server-settings-save");
+      button.disabled = true;
+      $("admin-server-settings-message").textContent = "保存中…";
+      try {
+        const updated = await updateRoomSettings(this.roomCode, serverOwnerToken(), name, visibility);
+        this.roomName = updated.name;
+        this.roomVisibility = updated.visibility;
+        $("roomname").textContent = this.roomName;
+        $("pausemsg").textContent = this.pauseText();
+        $("admin-server-settings-message").textContent = "設定を保存しました";
+        toast("サーバー設定を保存しました");
+        void refreshPublicServers();
+      } catch (error) {
+        $("admin-server-settings-message").textContent = (error as Error).message || "保存できませんでした";
+      } finally {
+        button.disabled = false;
+      }
+    });
     $("btn-copycode").addEventListener("click", () => this.copyLink());
     $("copylink").addEventListener("click", () => this.copyLink());
     const audioVolumeControls: { id: string; outputId: string; category: SoundCategory | null }[] = [
@@ -1231,7 +1321,7 @@ class Game {
   }
   pauseText() {
     return this.mode === "room"
-      ? `ルーム ${this.roomCode}・${MODE_NAME[this.gameMode]}${this.isHost ? "・あなたはホスト" : ""}（ワールドはサーバーに自動保存）`
+      ? `${this.roomName || "Koruva Server"}（${this.roomCode}）・${MODE_NAME[this.gameMode]}${this.isHost ? "・あなたはホスト" : ""}（ワールドはサーバーに自動保存）`
       : "ソロワールド（ブラウザに保存）";
   }
 
@@ -1239,6 +1329,9 @@ class Game {
   openAdmin() {
     if (!this.isHost || this.mode !== "room") return;
     $("admin").hidden = false;
+    $<HTMLInputElement>("admin-server-name").value = this.roomName || "Koruva Server";
+    $<HTMLSelectElement>("admin-server-visibility").value = this.roomVisibility;
+    $("admin-server-settings-message").textContent = "";
     this.net.send({ t: "bans" });
     this.renderAdmin();
   }
@@ -2206,6 +2299,8 @@ class Game {
     this.isHost = false;
     this.fly = false;
     this.roomCode = "";
+    this.roomName = "";
+    this.roomVisibility = "private";
     this.chat.setScope("solo");
     this.drops.clear();
     const save = fresh ? null : loadSolo();
@@ -2247,7 +2342,7 @@ class Game {
         if (sessionToken !== this.roomSessionToken || this.mode !== "room" || this.roomCode !== code || this.state === "title") return;
         try {
           console.warn("[Koruva WS] reconnect attempt", { room: code, attempt: attempt + 1, reason });
-          await this.startRoom(code, true);
+          await this.startRoom(code, true, this.roomName, this.roomVisibility);
           return;
         } catch (error) {
           attempt++;
@@ -2263,7 +2358,7 @@ class Game {
     });
   }
 
-  async startRoom(code: string, reconnecting = false) {
+  async startRoom(code: string, reconnecting = false, serverName?: string, visibility?: ServerVisibility) {
     if (!reconnecting) {
       this.roomSessionToken++;
       this.roomHasConnected = false;
@@ -2273,6 +2368,8 @@ class Game {
     const roomSessionToken = this.roomSessionToken;
     this.mode = "room";
     this.roomCode = code;
+    if (serverName !== undefined) this.roomName = serverName;
+    if (visibility !== undefined) this.roomVisibility = visibility;
     this.chat.setScope(code);
     this.drops.clear();
     this.kickMsg = "";
@@ -2507,6 +2604,7 @@ class Game {
     $("hud").hidden = false;
     $("roombadge").hidden = this.mode !== "room";
     $("roomcode").textContent = this.roomCode;
+    $("roomname").textContent = this.roomName;
     this.updateSurvivalHud();
   }
 
@@ -2520,7 +2618,7 @@ class Game {
     // ポインタロックも要求できなくなる(= マウスロックできないバグの原因)
     this.state = "paused";
     this.openPause("準備完了");
-    if (this.mode === "room") this.chat.add(`ルーム ${this.roomCode} に参加しました`);
+    if (this.mode === "room") this.chat.add(`${this.roomName || "Koruva Server"}（${this.roomCode}）に参加しました`);
   }
 
   // ------------------------------------------------------------ server

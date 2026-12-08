@@ -68,6 +68,7 @@ const K_SOLO = PREFIX + "solo";
 const K_ROOM = (code: string) => `${PREFIX}room:${code}`;
 const K_HOST = (code: string) => `${PREFIX}host:${code}`;
 const K_CID = PREFIX + "cid";
+const K_SERVER_OWNER = PREFIX + "server-owner-token";
 export const K_SETTINGS = PREFIX + "settings";
 const K_CHAT = (scope: string) => `${PREFIX}chat:${scope}`;
 
@@ -106,6 +107,19 @@ export const saveRoomPlayer = (code: string, p: PlayerSave) => write(K_ROOM(code
 /** ルーム作成者だけが持つホストトークン(ルームごとに保存) */
 export const loadHostToken = (code: string): string => getRaw(K_HOST(code)) ?? "";
 export const saveHostToken = (code: string, token: string) => { try { localStorage.setItem(K_HOST(code), token); } catch { /* ignore */ } };
+/** Public server ownership until account login exists. Clearing this browser's storage resets the anonymous owner. */
+export function serverOwnerToken(): string {
+  try {
+    const existing = localStorage.getItem(K_SERVER_OWNER);
+    if (existing && /^[A-Za-z0-9-]{8,64}$/.test(existing)) return existing;
+    const token = crypto.randomUUID();
+    localStorage.setItem(K_SERVER_OWNER, token);
+    return token;
+  } catch {
+    return crypto.randomUUID();
+  }
+}
+
 /** この端末(ブラウザ)の識別子。BAN の判定に使う。 */
 export function clientId(): string {
   try {

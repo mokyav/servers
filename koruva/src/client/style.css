@@ -544,3 +544,26 @@ canvas#gl { touch-action: none; }
 @media (max-width: 480px) {
   .audio-settings-grid { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* Named servers, public discovery and owner settings */
+#server-browser { display: flex; flex-direction: column; gap: 7px; padding-top: 9px; border-top: 1px solid var(--line); }
+.server-browser-heading { display: flex; align-items: center; justify-content: space-between; color: var(--fg); font-size: 13px; }
+.server-browser-heading button { padding: 5px 10px; font-size: 12px; }
+#public-servers { display: flex; flex-direction: column; gap: 6px; max-height: 180px; overflow-y: auto; }
+.server-entry { display: flex; align-items: center; gap: 8px; justify-content: space-between; padding: 7px 9px; border-radius: 8px; background: rgba(255,255,255,.06); }
+.server-entry-details { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.server-entry-details strong { overflow-wrap: anywhere; color: var(--fg); font-size: 13px; }
+.server-entry-details small,.server-list-empty { color: var(--muted); font-size: 11px; }
+.server-entry button { flex: 0 0 auto; padding: 6px 11px; font-size: 12px; }
+.server-list-empty { margin: 4px 0; }
+select { color: var(--fg); background: #202a3a; border: 1px solid var(--line); border-radius: 8px; padding: 9px 10px; font: inherit; }
+select:focus { outline: 1px solid var(--accent2); }
+.admin-card { max-height: 92vh; overflow-y: auto; }
+.admin-card h3 { margin: 7px 0 0; font-size: 14px; }
+#roombadge { display:flex; align-items:center; gap:7px; }
+#roomname { max-width:38vw; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+#roomcode { opacity:.78; font-size:11px; }
+@media (max-width:600px) {
+  #public-servers { max-height:150px; }
+  #roomname { max-width:34vw; }
+}

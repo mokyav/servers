@@ -13,6 +13,9 @@ import { applyMobHurtTint, MOB_HURT_FLASH_DURATION_MS, MOB_INTERPOLATION_DELAY_M
 import * as THREE from "three";
 import { CHUNK_SIZE, CHUNK_VOLUME, WORLD_HEIGHT } from "../shared/constants";
 import { buildChunkMesh, isFullOpaqueCubeBlock } from "../src/client/mesher";
+import { rotateBlockVector } from "../src/client/mesher";
+import { MINECRAFT_BLOCK_MODEL_REGISTRY } from "../shared/minecraft-block-model-registry.js";
+import { minecraftBlockVariantId } from "../shared/minecraft-block-runtime.js";
 import type { Chunk } from "../src/client/world";
 
 test("mob hurt feedback applies a red tint and restores the original material color", () => {
@@ -27,6 +30,44 @@ test("mob hurt feedback applies a red tint and restores the original material co
   applyMobHurtTint(material, baseColor, false);
   assert.ok(material.color.equals(baseColor), "material tint must reset after the flash");
   material.dispose();
+});
+
+
+
+test("mob textures follow world daylight while emissive layers remain bright", () => {
+  const material = new THREE.MeshBasicMaterial({ color: 0xffffff });
+  const baseColor = material.color.clone();
+  applyMobHurtTint(material, baseColor, false, 0.3);
+  assert.ok(Math.abs(material.color.r - 0.3) < 1e-6
+    && Math.abs(material.color.g - 0.3) < 1e-6
+    && Math.abs(material.color.b - 0.3) < 1e-6,
+    "night brightness darkens ordinary mob textures");
+  material.userData.koruvaIgnoreDaylight = true;
+  applyMobHurtTint(material, baseColor, false, 0.3);
+  assert.ok(material.color.equals(baseColor), "emissive mob layers ignore daylight dimming");
+  material.dispose();
+});
+
+test("vanilla blockstate rotations point amethyst clusters toward their facing", () => {
+  const expected: Record<string, [number, number, number]> = {
+    down: [0, -1, 0],
+    east: [1, 0, 0],
+    north: [0, 0, -1],
+    south: [0, 0, 1],
+    up: [0, 1, 0],
+    west: [-1, 0, 0],
+  };
+  for (const [facing, direction] of Object.entries(expected)) {
+    const id = minecraftBlockVariantId("minecraft:amethyst_cluster", { facing });
+    assert.ok(id, `amethyst_cluster[${facing}] has a runtime state`);
+    const instance = MINECRAFT_BLOCK_MODEL_REGISTRY.byId[id]?.[0];
+    assert.ok(instance, `amethyst_cluster[${facing}] has a model instance`);
+    const transformed = rotateBlockVector([0, 1, 0], instance);
+    for (let axis = 0; axis < 3; axis++) {
+      assert.ok(Math.abs(transformed[axis] - direction[axis]) < 1e-6,
+        `amethyst_cluster[${facing}] grows along ${direction.join(",")}, got ${transformed.join(",")}`);
+    }
+  }
 });
 
 test("mob snapshots interpolate between 20 TPS updates with shortest-path yaw", () => {

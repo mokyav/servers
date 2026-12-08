@@ -131,16 +131,33 @@ test("v5 adds Java 26.3 cave formations, geodes, and attached cave blocks determ
   const names = ["smooth_basalt", "calcite", "amethyst_block", "budding_amethyst", "amethyst_cluster", "glow_lichen", "pointed_dripstone", "sculk_vein", "hanging_roots", "rooted_dirt", "sulfur_spike"];
   const ids = Object.fromEntries(names.map(name => [name, MINECRAFT_BLOCK_TO_RUNTIME_ID["minecraft:" + name] ?? 0]));
   const counts = Object.fromEntries(names.map(name => [name, 0]));
+  const facingVector = {
+    north: [0, 0, -1], south: [0, 0, 1],
+    east: [1, 0, 0], west: [-1, 0, 0],
+    up: [0, 1, 0], down: [0, -1, 0],
+  };
+  let attachedClusters = 0;
   for (let cz = -3; cz <= 3; cz++) for (let cx = -3; cx <= 3; cx++) {
     const chunk = genV5.generateChunk(seed, cx, cz, 5);
-    for (const value of chunk) {
-      const token = MINECRAFT_BLOCK_STATE_BY_RUNTIME_ID[value]?.token;
+    for (let y = 0; y < H; y++) for (let z = 0; z < S; z++) for (let x = 0; x < S; x++) {
+      const value = chunk[idx(x, y, z)];
+      const state = MINECRAFT_BLOCK_STATE_BY_RUNTIME_ID[value];
+      const token = state?.token;
       if (token && Object.prototype.hasOwnProperty.call(counts, token)) counts[token]++;
+      if (token !== "amethyst_cluster") continue;
+      const direction = facingVector[state.state.facing];
+      assert.ok(direction, `cluster at ${cx * S + x},${y},${cz * S + z} has a valid facing state`);
+      const support = chunk[idx(x - direction[0], y - direction[1], z - direction[2])];
+      const supportToken = MINECRAFT_BLOCK_STATE_BY_RUNTIME_ID[support]?.token;
+      assert.ok(supportToken === "amethyst_block" || supportToken === "budding_amethyst",
+        `cluster facing ${state.state.facing} must point away from its budding/amethyst support, got ${supportToken}`);
+      attachedClusters++;
     }
   }
   assert.ok(counts.smooth_basalt > 0, "geode outer shell must use smooth basalt");
   assert.ok(counts.calcite > 0, "geode middle shell must use calcite");
   assert.ok(counts.amethyst_block + counts.budding_amethyst > 0, "geode inner shell must use amethyst");
+  assert.ok(counts.amethyst_cluster > 0 && attachedClusters > 0, "geodes must place correctly attached, direction-aware amethyst clusters");
   assert.ok(counts.glow_lichen + counts.pointed_dripstone + counts.sculk_vein + counts.hanging_roots > 0, "cave wall and biome features should be generated");
   const a = genV5.generateChunk(seed, -2, 1, 5);
   const b = genV5.generateChunk(seed, -2, 1, 5);

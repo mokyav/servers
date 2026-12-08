@@ -189,6 +189,15 @@ await hroom.webSocketMessage(host, JSON.stringify({ t: "chat", text: "/give @s d
 const swordId = MINECRAFT_ITEM_TO_RUNTIME_ID["minecraft:diamond_sword"];
 const swordInventory = host.inbox.filter((m: any) => m.t === "inventory").pop();
 ok(swordId > 0 && swordInventory?.counts?.[swordId] === 3, "非ブロックアイテムを /give で所持できる");
+const stoneId = MINECRAFT_ITEM_TO_RUNTIME_ID["minecraft:stone"];
+await hroom.webSocketMessage(host, JSON.stringify({ t: "chat", text: "/give @s stone 3" }));
+const bareStoneInventory = host.inbox.filter((m: any) => m.t === "inventory").pop();
+ok(stoneId > 0 && bareStoneInventory?.counts?.[stoneId] === 3,
+  "通常の /give は minecraft: を付けずにアイテムを指定できる");
+await hroom.webSocketMessage(host, JSON.stringify({ t: "chat", text: "/give @s minecraft:stone 2" }));
+const namespacedStoneInventory = host.inbox.filter((m: any) => m.t === "inventory").pop();
+ok(namespacedStoneInventory?.counts?.[stoneId] === 5,
+  "旧 minecraft: 付きIDも後方互換で受け付ける");
 await hroom.webSocketMessage(host, JSON.stringify({ t: "chat", text: "/give @s potion_swiftness 1" }));
 const swiftnessPotionId = POTION_VARIANT_ITEM_IDS.potion_swiftness;
 await hroom.webSocketMessage(host, JSON.stringify({ t: "use-item", itemId: swiftnessPotionId }));
@@ -200,6 +209,24 @@ ok(potionInventory?.counts?.[swiftnessPotionId] === 0 && potionInventory?.counts
 const hostState = hroom.player(host);
 await hroom.webSocketMessage(host, JSON.stringify({ t: "pos", p: [...hostState.p], r: [0, 0], sneak: true }));
 ok(guest.inbox.some((m: any) => m.t === "pos" && m.sneak === true), "スニーク状態がマルチへ同期される");
+
+// Elytra positions are already integrated by the client's fixed 20 TPS clock.
+// Packet arrival time must not trigger a second, variable-dt server integration.
+const elytraId = MINECRAFT_ITEM_TO_RUNTIME_ID["minecraft:elytra"];
+hostState.armorSlots[1] = elytraId;
+hostState.elytraDamage = 0;
+hostState.fallFlying = false;
+const flightStart = [...hostState.p];
+const predictedFlightPosition = [flightStart[0] + 0.1, flightStart[1], flightStart[2]];
+hostState.lastPosAt = Date.now() - 50;
+const flightInboxStart = host.inbox.length;
+await hroom.webSocketMessage(host, JSON.stringify({
+  t: "pos", p: predictedFlightPosition, r: [0, 0], fallFlying: true, flightStrafe: 0,
+}));
+ok(hostState.fallFlying
+  && hostState.p.every((value: number, axis: number) => Math.abs(value - predictedFlightPosition[axis]) < 1e-6)
+  && !host.inbox.slice(flightInboxStart).some((m: any) => m.t === "teleport"),
+  "Elytra keeps the fixed-tick client prediction without a second server simulation or correction stutter");
 
 // Rejected speed-hack positions must not grant fall velocity or mutate movement flags.
 const guestState = hroom.player(guest);

@@ -20,8 +20,15 @@ export function interpolateMobPose(from:MobPose,to:MobPose,renderAt:number):Omit
  };
 }
 
-export function applyMobHurtTint(material: THREE.MeshBasicMaterial, baseColor: THREE.Color, hurt: boolean) {
+export function applyMobHurtTint(
+ material: THREE.MeshBasicMaterial,
+ baseColor: THREE.Color,
+ hurt: boolean,
+ daylight = 1,
+) {
+ const light = Number.isFinite(daylight) ? Math.max(0, Math.min(1, daylight)) : 1;
  material.color.copy(baseColor);
+ if (material.userData.koruvaIgnoreDaylight !== true) material.color.multiplyScalar(light);
  if (hurt) material.color.lerp(MOB_HURT_FLASH_TINT, 0.68);
 }
 
@@ -269,6 +276,11 @@ export class MobModels {
   this.witherMaterial=new THREE.MeshBasicMaterial({map:loadTexture("/assets/minecraft/textures/entity/wither/wither.png"),transparent:true,alphaTest:.04,side:THREE.DoubleSide});
   this.wardenMaterial=new THREE.MeshBasicMaterial({map:loadTexture("/assets/minecraft/textures/entity/warden/warden.png"),transparent:true,alphaTest:.04,side:THREE.DoubleSide});
   this.wardenGlowMaterial=new THREE.MeshBasicMaterial({map:loadTexture("/assets/minecraft/textures/entity/warden/warden_bioluminescent_layer.png"),transparent:true,alphaTest:.02,side:THREE.DoubleSide,depthWrite:false});
+  // These layers are emissive in vanilla and remain visible at night.
+  this.dragonEyesMat.userData.koruvaIgnoreDaylight=true;
+  this.crystalMat.userData.koruvaIgnoreDaylight=true;
+  this.beamMat.userData.koruvaIgnoreDaylight=true;
+  this.wardenGlowMaterial.userData.koruvaIgnoreDaylight=true;
  }
  private makeHurtMaterialsLocal(root:THREE.Object3D):HurtMaterial[] {
   // Material color is mutable, so clone cached materials per entity rather than tinting all mobs of a type.
@@ -321,6 +333,7 @@ export class MobModels {
    let texture=this.entityTextures.get(path);
    if(!texture){texture=new THREE.TextureLoader().load(path);texture.colorSpace=THREE.SRGBColorSpace;texture.magFilter=THREE.NearestFilter;texture.minFilter=THREE.NearestFilter;texture.generateMipmaps=false;this.entityTextures.set(path,texture);}
    material=new THREE.MeshBasicMaterial({map:texture,transparent:true,alphaTest:glow?.02:.04,side:THREE.DoubleSide,depthWrite:!glow});
+   if(glow)material.userData.koruvaIgnoreDaylight=true;
    this.entityMaterials.set(path,material);
   }
   return material;
@@ -548,11 +561,11 @@ export class MobModels {
    entry.root.visible=dx*dx+dy*dy+dz*dz<=limitSq;
   }
  }
- update(t:number){
+ update(t:number,daylight=1){
   const now=performance.now();
   for(const e of this.entries.values()){
    const hurt=now<e.hurtFlashUntil;
-   for(const entry of e.hurtMaterials)applyMobHurtTint(entry.material,entry.baseColor,hurt);
+   for(const entry of e.hurtMaterials)applyMobHurtTint(entry.material,entry.baseColor,hurt,daylight);
    const frameSeconds=Math.max(.001,Math.min(.1,(now-e.lastUpdateAt)/1000));e.lastUpdateAt=now;
    const pose=interpolateMobPose(e.previousPose,e.currentPose,now-MOB_INTERPOLATION_DELAY_MS);
    e.root.position.set(pose.x-this.renderOriginX,pose.y+(Number(e.root.userData.yOffset)||0),pose.z-this.renderOriginZ);

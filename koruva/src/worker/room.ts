@@ -8,7 +8,6 @@ import { ENCHANTMENT_MAX_LEVEL, normalizeItemEnchantments, enchantmentDamageBonu
 import { potionSpecForItemId } from "../../shared/potions.js";
 import { smithingRecipeFor } from "../../shared/processing.js";
 import { advanceFurnaceState, createFurnaceState, furnaceHasContents, insertFurnaceItems, normalizeFurnaceState, removeFurnaceItems, type FurnaceSlot, type FurnaceState, type FurnaceStation } from "../../shared/smelting.js";
-import { stepElytraPhysics } from "../../shared/elytra-physics.js";
 import { isPlayerGroundedAt } from "../../shared/player-grounding.js";
 import { fallDamageFromDistance, stepAirSupply } from "../../shared/survival-hazards.js";
 import { maxDurabilityForItemKey, shouldApplyDurabilityDamage, damageStackRecord, repairStackRecord } from "../../shared/item-durability.js";
@@ -775,27 +774,34 @@ export class Room extends DurableObject<Env> {
         else if (submittedDeltaY > 0.12) me.fallDistance = 0;
         me.fallFlying = !!msg.fallFlying && hasElytra && !me.swimming && me.vitals.gameMode !== "spectator";
         if (me.fallFlying) {
-          if (!wasFallFlying || !Array.isArray(me.elytraVelocity)) me.elytraVelocity = [
-            Math.max(-12, Math.min(12, (next[0]-previousPosition[0])/dt)),
-            Math.max(-12, Math.min(2, me.verticalVelocity ?? 0)),
-            Math.max(-12, Math.min(12, (next[2]-previousPosition[2])/dt)),
-          ];
-          const simulated = stepElytraPhysics(me.p, me.elytraVelocity, msg.r?.[0] ?? me.r[0], msg.r?.[1] ?? me.r[1], Number(msg.flightStrafe) || 0, dt);
-          let candidate = simulated.position as Vec3;
+          // The client advances Elytra travel on its fixed 20 TPS clock. Do not
+          // integrate the same movement again on the server using packet-arrival
+          // dt: jittery WebSocket intervals otherwise produce a different
+          // trajectory and periodic teleport corrections (visible as stuttering).
+          // Keep server authority with an elapsed-time speed bound and collision check.
+          if (distance > dt * maxSpeed + 1) {
+            Object.assign(me, movementStateBeforeValidation);
+            this.send(ws, { t: "teleport", p: me.p, r: me.r });
+            return;
+          }
           const blocked = (x:number,y:number,z:number) => {
             const id=this.blockAt(Math.floor(x),Math.floor(y),Math.floor(z),me.dimensionId);
             return id>0 && !!BLOCKS[id]?.solid;
           };
-          const collision = blocked(candidate[0]-0.28,candidate[1]+0.15,candidate[2]-0.28) || blocked(candidate[0]+0.28,candidate[1]+0.15,candidate[2]+0.28)
-            || blocked(candidate[0],candidate[1]+1.55,candidate[2]);
+          const collision = blocked(next[0]-0.28,next[1]+0.15,next[2]-0.28)
+            || blocked(next[0]+0.28,next[1]+0.15,next[2]+0.28)
+            || blocked(next[0],next[1]+1.55,next[2]);
           if (collision) {
-            candidate = [me.p[0] + simulated.velocity[0]*dt*0.15, me.p[1], me.p[2] + simulated.velocity[2]*dt*0.15];
-            simulated.velocity[1]=Math.min(0,simulated.velocity[1]);
+            Object.assign(me, movementStateBeforeValidation);
+            this.send(ws, { t: "teleport", p: me.p, r: me.r });
+            return;
           }
-          const correction = Math.hypot(candidate[0]-next[0],candidate[1]-next[1],candidate[2]-next[2]);
-          me.elytraVelocity = simulated.velocity as Vec3;
-          me.p = candidate;
-          if(correction>1.5) this.send(ws,{t:"teleport",p:me.p,r:me.r});
+          me.elytraVelocity = [
+            Math.max(-30, Math.min(30, (next[0] - previousPosition[0]) / dt)),
+            Math.max(-18, Math.min(8, me.verticalVelocity ?? 0)),
+            Math.max(-30, Math.min(30, (next[2] - previousPosition[2]) / dt)),
+          ];
+          me.p = next;
         } else {
           me.elytraVelocity = [0,0,0];
           if (distance > dt * maxSpeed + 1 && me.vitals.gameMode !== "creative" && me.vitals.gameMode !== "spectator") {
@@ -3494,7 +3500,7 @@ export class Room extends DurableObject<Env> {
     if(cmd === "difficulty") { const value=(args[0]??"").toLowerCase();if(value!=="easy"&&value!=="normal"&&value!=="hard"){this.sys(ws,"使い方: /difficulty easy | normal | hard");return;}this.difficulty=value;await this.ctx.storage.put("meta",{...(this.meta??{}),difficulty:value});this.sys(ws,`難易度を ${value} にしました`);return; }
     if (cmd === "give") {
       const [who, rawItem, countRaw] = args; const itemKey = (rawItem ?? "").toLowerCase().replace(/^minecraft:/, ""); const count = Number(countRaw);
-      if (!who || !Number.isInteger(count) || count < 1 || count > 64) { this.sys(ws, "使い方: /give <player|@a|@s> <itemId|foodId> <1..64>"); return; }
+      if (!who || !Number.isInteger(count) || count < 1 || count > 64) { this.sys(ws, "使い方: /give <player|@a|@s> <itemId|foodId> <1..64> (例: stone, diamond_sword)"); return; }
       const targets = this.commandTargets(who, ws, me); if (!targets.length) { this.sys(ws, "対象プレイヤーが見つかりません"); return; }
       const food = FOOD_DEFS[itemKey];
       const resolvedItemKey = food ? FOOD_ITEM_KEYS[food.id] : itemKey;

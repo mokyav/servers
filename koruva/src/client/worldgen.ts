@@ -1,12 +1,12 @@
 // クライアントとWorkerで共有する決定的なチャンク生成API。
 import { B } from "../../shared/blocks";
 import { CHUNK_SIZE, CHUNK_VOLUME, SEA_LEVEL, WORLD_HEIGHT } from "../../shared/constants";
-import { createWorldgen, createDimensionWorldgen, normalizeWorldgenVersion, LEGACY_WORLDGEN_VERSION, WORLDGEN_VERSION } from "./worldgen-core.js";
+import { createWorldgen, createDimensionWorldgen, normalizeWorldgenVersion, LEGACY_WORLDGEN_VERSION, WORLDGEN_VERSION, MINECRAFT_263_WORLD_BOUNDS, MINECRAFT_263_CARVER_SETTINGS } from "./worldgen-core.js";
 import { normalizeDimensionId } from "../../shared/dimensions.js";
 import { MINECRAFT_BLOCK_TO_RUNTIME_ID } from "../../shared/minecraft-block-runtime.js";
 const generator=createWorldgen({blocks:B,blockIds:MINECRAFT_BLOCK_TO_RUNTIME_ID,chunkSize:CHUNK_SIZE,chunkVolume:CHUNK_VOLUME,seaLevel:SEA_LEVEL,worldHeight:WORLD_HEIGHT});
 const dimensionGenerator=createDimensionWorldgen({blocks:B,blockIds:MINECRAFT_BLOCK_TO_RUNTIME_ID,chunkSize:CHUNK_SIZE,chunkVolume:CHUNK_VOLUME,worldHeight:WORLD_HEIGHT});
-export { LEGACY_WORLDGEN_VERSION, WORLDGEN_VERSION, normalizeWorldgenVersion };
+export { LEGACY_WORLDGEN_VERSION, WORLDGEN_VERSION, normalizeWorldgenVersion, MINECRAFT_263_WORLD_BOUNDS, MINECRAFT_263_CARVER_SETTINGS };
 export const WORLDGEN_BIOME_IDS: readonly string[] = generator.biomeIds;
 export const rand2=generator.rand2;
 export function heightAt(seed:number,x:number,z:number,_version: number = WORLDGEN_VERSION):number{return generator.heightAt(seed,x,z);}

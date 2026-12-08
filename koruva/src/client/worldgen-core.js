@@ -4,10 +4,13 @@ import { createMinecraft263CaveNoises } from "../../shared/minecraft-26.3-cave-d
 import { createMinecraft263Aquifer } from "../../shared/minecraft-26.3-aquifer.js";
 import { END_CENTER_SURFACE_Y, END_CONTINENT_RADIUS, END_OUTER_ISLAND_MIN_DISTANCE } from "../../shared/dimensions.js";
 
-const LEGACY_WORLDGEN_VERSION = 1, WORLDGEN_VERSION = 8;
+const LEGACY_WORLDGEN_VERSION = 1, WORLDGEN_VERSION = 9;
+
+// Source bounds from the supplied Minecraft Java 26.3 overworld noise settings.
+export const MINECRAFT_263_WORLD_BOUNDS = Object.freeze({ minY: -64, maxY: 319, height: 384, localMinY: 0, localMaxY: 127, localHeight: 128, verticalScale: 3 });
 
 /**
- * Worldgen settings copied from client(3).zip:
+ * Worldgen settings copied from client(6).zip:
  * client/data/minecraft/worldgen/carver/{cave,cave_extra_underground,canyon}.json
  * (Minecraft Java 26.3, data version 5023).
  * Values are kept explicit so changes can be compared with the shipped JSON.
@@ -42,6 +45,8 @@ export const MINECRAFT_263_CARVER_SETTINGS = Object.freeze({
   sourceCarverOrder: Object.freeze(["minecraft:cave", "minecraft:cave_extra_underground", "minecraft:canyon"]),
   sourceChunkRadius: 8,
   sourceBottomY: -64,
+  sourceTopY: 319,
+  sourceHeight: 384,
   sourceVerticalScale: 3,
 });
 
@@ -416,10 +421,10 @@ export function createWorldgen({ blocks: B, blockIds = {}, chunkSize: S, chunkVo
   // temperature, vegetation(humidity), continentalness, erosion, depth and
   // weirdness(ridges); Koruva keeps its own terrain/shift fields.
   const CAVE_BIOME_PARAMETER_POINTS_263 = Object.freeze([
-    { name: "dripstone_caves", ranges: [[-1,1],[0.8,1],[-1,1],[-1,1],[0.2,0.9],[-1,1],[0,0]] },
-    { name: "lush_caves", ranges: [[-1,1],[0.7,1],[-1,1],[-1,1],[0.2,0.9],[-1,1],[0,0]] },
-    { name: "sulfur_caves", ranges: [[-1,1],[-1,1],[-0.19,0.55],[0.45,1],[0.2,0.9],[-1.1,-0.85],[0,0]] },
-    { name: "deep_dark", ranges: [[-1,1],[-1,1],[-1,1],[-1,-0.375],[1.1,1.1],[-1,1],[0,0]] },
+    { name: "dripstone_caves", maxDistance: 0.08, ranges: [[-1,1],[0.8,1],[-1,1],[-1,1],[0.2,0.9],[-1,1],[0,0]] },
+    { name: "lush_caves", maxDistance: 0.08, ranges: [[-1,1],[0.7,1],[-1,1],[-1,1],[0.2,0.9],[-1,1],[0,0]] },
+    { name: "sulfur_caves", maxDistance: 0.045, ranges: [[-1,1],[-1,1],[-0.19,0.55],[0.45,1],[0.2,0.9],[-1.1,-0.85],[0,0]] },
+    { name: "deep_dark", maxDistance: 0.10, ranges: [[-1,1],[-1,1],[-1,1],[-1,-0.375],[1.1,1.1],[-1,1],[0,0]] },
   ]);
   const climateRangeDistance = (value, range) => value < range[0] ? range[0] - value : value > range[1] ? value - range[1] : 0;
   function caveBiomeAtV8(seed, x, y, z) {
@@ -448,6 +453,38 @@ export function createWorldgen({ blocks: B, blockIds = {}, chunkSize: S, chunkVo
     }
     return bestName;
   }
+
+  // v9 restores normal caves as the default. The v8 selector compared every
+  // climate point against depth², which could classify almost any deep cave
+  // as sulfur even when its climate was outside the ZIP's sulfur parameter box.
+  // Multi-noise cave biomes now need to be close to their actual parameter range.
+  function caveBiomeAtV9(seed, x, y, z) {
+    const climate = caveClimateFor(seed, x, z);
+    const sourceY = MINECRAFT_263_WORLD_BOUNDS.minY + y * MINECRAFT_263_WORLD_BOUNDS.verticalScale;
+    const depth = 1.5 - (sourceY - MINECRAFT_263_WORLD_BOUNDS.minY) / 128;
+    const values = [
+      climate.temperature, climate.humidity, climate.continentalness,
+      climate.erosion, depth, climate.weirdness, 0,
+    ];
+    let bestName = "cave", bestDistance = Infinity;
+    for (const point of CAVE_BIOME_PARAMETER_POINTS_263) {
+      // Underground biome depth intervals in 26.3 are explicit: surface depth
+      // is not a competing cave biome and must not be used as a distance score.
+      if (point.name !== "deep_dark" && (depth < 0.2 || depth > 0.9)) continue;
+      if (point.name === "deep_dark" && Math.abs(depth - 1.1) > 0.35) continue;
+      let distance = 0;
+      for (let axis = 0; axis < values.length; axis++) {
+        const delta = climateRangeDistance(values[axis], point.ranges[axis]);
+        distance += delta * delta;
+      }
+      if (distance <= point.maxDistance && distance < bestDistance) {
+        bestDistance = distance;
+        bestName = point.name;
+      }
+    }
+    return bestName;
+  }
+
   const caveBiomeKind = name => name === "lush_caves" ? 1
     : name === "dripstone_caves" ? 2
       : name === "deep_dark" ? 3
@@ -727,7 +764,7 @@ export function createWorldgen({ blocks: B, blockIds = {}, chunkSize: S, chunkVo
    * noises, density-function ordering, thresholds and interpolation cells
    * below come from the supplied 26.3 data/bytecode.
    */
-  function carveMinecraft263DensityCavesV8(data, caveKinds, rockIds, seed, cx, cz, ox, oz, surfaceHeights, aquifer) {
+  function carveMinecraft263DensityCavesV8(data, caveKinds, rockIds, seed, cx, cz, ox, oz, surfaceHeights, aquifer, caveBiomeSelector = caveBiomeAtV8) {
     const noises = caveNoisesFor(seed);
     const gridX = S / 4 + 1, gridZ = S / 4 + 1;
     const gridY = 384 / 8 + 1;
@@ -805,7 +842,7 @@ export function createWorldgen({ blocks: B, blockIds = {}, chunkSize: S, chunkVo
         const worldX = ox + x, worldZ = oz + z;
         const substance = aquifer.computeSubstance(worldX, y, worldZ, finalDensity);
         if (substance === null) continue;
-        caveKinds[index] = caveBiomeKind(caveBiomeAtV8(seed, worldX, y, worldZ));
+        caveKinds[index] = caveBiomeKind(caveBiomeSelector(seed, worldX, y, worldZ));
         data[index] = aquiferBlockId(substance);
       }
     }
@@ -1292,6 +1329,7 @@ export function createWorldgen({ blocks: B, blockIds = {}, chunkSize: S, chunkVo
     // CaveWorldCarver/CanyonWorldCarver stage runs below. This keeps the existing
     // cavern volume while adding vanilla cheese caverns, spaghetti, noodle and pillars.
     const caveAt = version >= 6 ? caveV6 : caveV4;
+    const caveBiomeSelector = version >= 9 ? caveBiomeAtV9 : version >= 8 ? caveBiomeAtV8 : caveBiomeAtV4;
     const aquifer = version >= 8 ? aquiferFor(seed) : null;
     const fluidFor = aquifer ? (x, y, z) => aquifer.computeSubstance(x, y, z, 0) : null;
     for (let z = 0; z < S; z++) for (let x = 0; x < S; x++) {
@@ -1306,17 +1344,17 @@ export function createWorldgen({ blocks: B, blockIds = {}, chunkSize: S, chunkVo
         } else {
           data[index] = caveFluidV4(seed, wx, y, wz, water, lava);
         }
-        caveKinds[index] = caveBiomeKind((version >= 8 ? caveBiomeAtV8 : caveBiomeAtV4)(seed, wx, y, wz));
+        caveKinds[index] = caveBiomeKind(caveBiomeSelector(seed, wx, y, wz));
       }
     }
     if (version >= 8) {
-      carveMinecraft263DensityCavesV8(data, caveKinds, rockIds, seed, cx, cz, ox, oz, surfaceHeights, aquifer);
+      carveMinecraft263DensityCavesV8(data, caveKinds, rockIds, seed, cx, cz, ox, oz, surfaceHeights, aquifer, caveBiomeSelector);
     }
     if (version >= 7) {
       // Keep actual 26.3 CaveWorldCarver/CanyonWorldCarver after density caves.
       carveMinecraft263CavesV7(
         data, caveKinds, rockIds, seed, cx, cz, ox, oz,
-        version >= 8 ? caveBiomeAtV8 : caveBiomeAtV4,
+        caveBiomeSelector,
         fluidFor,
       );
     }
@@ -1641,9 +1679,10 @@ export function createWorldgen({ blocks: B, blockIds = {}, chunkSize: S, chunkVo
     return generateChunkV4(seed, cx, cz, v);
   }
   function caveBiomeAt(seed, x, y, z, version = WORLDGEN_VERSION) {
-    return normalizeWorldgenVersion(version) >= 8
-      ? caveBiomeAtV8(seed, x, y, z)
-      : caveBiomeAtV4(seed, x, y, z);
+    const normalized = normalizeWorldgenVersion(version);
+    return normalized >= 9 ? caveBiomeAtV9(seed, x, y, z)
+      : normalized >= 8 ? caveBiomeAtV8(seed, x, y, z)
+        : caveBiomeAtV4(seed, x, y, z);
   }
   return { rand2, heightAt, biomeAt, treeAt, caveBiomeAt, caveAt: caveV4, generateChunk, biomeIds: MINECRAFT_BIOME_IDS };
 }

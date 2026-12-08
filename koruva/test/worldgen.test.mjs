@@ -119,14 +119,14 @@ test("End main continent has a constant surface Y and the End arrival coordinate
 
 
 test("v5 adds Java 26.3 cave formations, geodes, and attached cave blocks deterministically", () => {
-  assert.equal(WORLDGEN_VERSION, 9);
+  assert.equal(WORLDGEN_VERSION, 10);
   assert.equal(normalizeWorldgenVersion(4), 4, "saved v4 worlds must retain their generator");
   assert.equal(normalizeWorldgenVersion(5), 5, "saved v5 worlds must retain their generator");
   assert.equal(normalizeWorldgenVersion(6), 6, "saved v6 worlds must retain their generator");
   assert.equal(normalizeWorldgenVersion(7), 7, "saved v7 worlds must retain their generator");
   assert.equal(normalizeWorldgenVersion(8), 8, "saved v8 worlds must retain their generator");
   assert.equal(normalizeWorldgenVersion(9), 9);
-  assert.equal(normalizeWorldgenVersion(undefined), 9, "unknown versions fall back to the current generator");
+  assert.equal(normalizeWorldgenVersion(undefined), 10, "unknown versions fall back to the current generator");
   const seed = 20261123;
   const names = ["smooth_basalt", "calcite", "amethyst_block", "budding_amethyst", "amethyst_cluster", "glow_lichen", "pointed_dripstone", "sculk_vein", "hanging_roots", "rooted_dirt", "sulfur_spike"];
   const ids = Object.fromEntries(names.map(name => [name, MINECRAFT_BLOCK_TO_RUNTIME_ID["minecraft:" + name] ?? 0]));

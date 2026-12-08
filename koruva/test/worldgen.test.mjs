@@ -149,8 +149,8 @@ test("v5 adds Java 26.3 cave formations, geodes, and attached cave blocks determ
       assert.ok(direction, `cluster at ${cx * S + x},${y},${cz * S + z} has a valid facing state`);
       const support = chunk[idx(x - direction[0], y - direction[1], z - direction[2])];
       const supportToken = MINECRAFT_BLOCK_STATE_BY_RUNTIME_ID[support]?.token;
-      assert.ok(supportToken === "amethyst_block" || supportToken === "budding_amethyst",
-        `cluster facing ${state.state.facing} must point away from its budding/amethyst support, got ${supportToken}`);
+      assert.equal(supportToken, "budding_amethyst",
+        `cluster facing ${state.state.facing} must point away from a real budding-amethyst support, got ${supportToken}`);
       attachedClusters++;
     }
   }

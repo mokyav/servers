@@ -463,7 +463,7 @@ ok(h3b.inbox.some((m: any) => m.t === "init" && m.host === true), "BAN済みと�
   ok(guest.inbox.some((m: any) => m.t === "kicked"), "フレンド限定へ変更した時点で既存の非所有者を退出させる");
   ok((await restrictedRoom.info()).visibility === "friends", "公開範囲を永続化して返す");
   const rejected = await join2(restrictedRoom, "Visitor", { cid: "cid-visitor-001" });
-  ok(rejected.inbox.some((m: any) => m.t === "kicked") && !rejected.inbox.some((m: any) => m.t === "init"),
+  ok(rejected.inbox.some((m: any) => m.t === "error") && !rejected.inbox.some((m: any) => m.t === "init"),
     "フレンド機能実装前は所有者以外の新規参加を拒否する");
   const stillOwner = await join2(restrictedRoom, "OwnerAgain", { cid: "cid-owner-002", hostToken: HOST_TOKEN });
   ok(stillOwner.inbox.some((m: any) => m.t === "init"), "ホストトークンを持つ所有者は参加できる");

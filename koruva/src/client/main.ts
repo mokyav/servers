@@ -567,7 +567,8 @@ class Game {
           details.append(title, meta);
           const button = document.createElement("button");
           button.type = "button";
-          button.textContent = "参加";
+          button.textContent = server.running ? "参加" : "オーナー起動待ち";
+          button.disabled = !server.running;
           button.addEventListener("click", async () => {
             if (!prep()) return;
             try {

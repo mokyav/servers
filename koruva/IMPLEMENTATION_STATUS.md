@@ -26,7 +26,7 @@
 |自動最適化|部分実装|FPSのみ参照する固定heuristic。AI/GPU/CPU/memory/network最適化ではない|
 |オーディオ|未確認|全カテゴリ・空間音響の実装を検証していない|
 |セキュリティ|部分実装|入力検証・host token等あり。session/auth、全攻撃面監査未完|
-|テスト|テスト済み（Node unit）|full source archiveのNode tests合格。typecheck/build/browser/multiplayer integration未実施|
+|テスト|CI検証済み（自動テスト）|main commit `042a8fb4` のGitHub ActionsでNode `.mjs` 469件に加えTypeScriptテスト群が成功。Client/Worker TypeScript typecheckとVite production buildも成功。Cloudflare Worker deploy workflowも完了。実ブラウザ/WebGL、実環境の複数クライアント接続、DO idle alarm/restartは未検証|
 
 ## このサイクルの実装範囲
 1〜10の名称を個別表示し、現レンダラーが扱う描画距離2〜12を割当。Level 5 Normal=6 chunksを既定。手動距離変更はCustomにし自動調整を解除。FPS自動調整は4回連続<30 FPSで距離を1段下げ、12回連続≥55 FPSで1段上げる。変更対象はclient render distanceだけ。シェーダー、影、SSAO、texture/audio quality等を有効化したと誤認させるスイッチは設けていない。

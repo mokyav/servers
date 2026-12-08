@@ -1,3 +1,10 @@
+## 2026-12-09 JST — main CI / production deployment verification
+
+- Source: `main` commit `042a8fb4b84b3b90d1a3006cb3be1fe1c7e88b67` (`ci(koruva): deploy the latest main release version`).
+- GitHub Actions CI run [#48171230404](https://github.com/mokyav/servers/actions/runs/48171230404): client/Worker TypeScript typecheck, Vite production build, dependency audit, and automated tests completed successfully. The main Node test run reported 469 passed / 0 failed; the subsequent TypeScript test commands also completed successfully.
+- Production deployment run [#48171230383](https://github.com/mokyav/servers/actions/runs/48171230383): dependency audit, production build, automated gameplay/server tests, and `npx wrangler deploy` completed successfully. Wrangler reported Worker Version ID `d4e789ba-8828-41cf-b168-d3bd5ca8f3fd`.
+- Not covered by these workflow results: direct live HTTP/header checks, browser/WebGL visual QA, real multi-client session testing, and deployed Durable Object idle-alarm/restart behavior. These remain explicit runtime QA items.
+
 ## 2026-11-22 — Stage 7 existing-room re-entry regression
 
 - Added a regression test for the room-init dimension/transform payload and client restoration order (`test/room-entry-world-state.test.mjs`).

@@ -48,8 +48,13 @@ jobs:
       run:
         working-directory: koruva
     steps:
-      - name: Check out source
+      - name: Check out the latest main release source
         uses: actions/checkout@v7
+        # The version-bump workflow commits with GITHUB_TOKEN, so that commit
+        # does not emit a second push event. Deploy the latest main tip to include
+        # the release version update that accompanies the same source merge.
+        with:
+          ref: main
 
       - name: Set up Node.js
         uses: actions/setup-node@v7

@@ -31,8 +31,9 @@ const { Room } = await import("../src/worker/room");
 
 function makeCtx(storage: Map<string, any>) {
   const sockets: any[] = [];
-  return {
+  const context: any = {
     sockets,
+    alarmAt: null as number | null,
     storage: {
       get: async (k: string) => storage.get(k),
       put: async (k: string, v: any) => { storage.set(k, structuredClone(v)); },
@@ -44,12 +45,15 @@ function makeCtx(storage: Map<string, any>) {
         return result;
       },
       list: async ({ prefix }: any) => new Map([...storage].filter(([k]) => k.startsWith(prefix)).map(([k, v]) => [k, structuredClone(v)])),
+      setAlarm: async (when: number) => { context.alarmAt = when; },
+      deleteAlarm: async () => { context.alarmAt = null; },
     },
-    getWebSockets: () => sockets.filter((x) => !x.closed), // 実環境では閉じたソケットは含まれない
+    getWebSockets: () => sockets.filter((x) => !x.closed),
     acceptWebSocket: (s: any) => sockets.push(s),
     setWebSocketAutoResponse() {},
     blockConcurrencyWhile: (fn: () => Promise<void>) => { (globalThis as any).__pending = fn(); },
   };
+  return context;
 }
 let fail = 0;
 const ok = (c: boolean, m: string) => { if (!c) { fail++; console.log("FAIL", m); } else console.log("ok  ", m); };
@@ -60,7 +64,7 @@ async function connect(room: any, name: string, p?: number[]) {
   const client = res.webSocket as FakeSocket; // クライアント側 = pair[0]
   // サーバー側ソケットは ctx.sockets の最後
   const server = room.ctx.sockets[room.ctx.sockets.length - 1] as FakeSocket;
-  await room.webSocketMessage(server, JSON.stringify({ t: "hello", name, skin: { skin: "#ffffff", hair: "#000000", shirt: "#ff0000", pants: "#00ff00" }, p }));
+  await room.webSocketMessage(server, JSON.stringify({ t: "hello", name, skin: { skin: "#ffffff", hair: "#000000", shirt: "#ff0000", pants: "#00ff00" }, p, hostToken: room.meta?.hostToken }));
   return server;
 }
 
@@ -154,7 +158,7 @@ async function join2(r: any, name: string, extra: Record<string, unknown>, ip = 
   const res: any = await r.fetch(new Request("https://x/ws/SURV22", { headers: { Upgrade: "websocket", "CF-Connecting-IP": ip } }));
   void res;
   const server = r.ctx.sockets[r.ctx.sockets.length - 1] as FakeSocket;
-  await r.webSocketMessage(server, JSON.stringify({ t: "hello", name, skin: {}, ...extra }));
+  await r.webSocketMessage(server, JSON.stringify({ t: "hello", name, skin: {}, ...(!r.meta?.serverRunning && r.meta?.hostToken && !extra.hostToken ? { hostToken: r.meta.hostToken } : {}), ...extra }));
   return server;
 }
 const host = await join2(hroom, "Host", { cid: "cid-host-0001", hostToken: HOST_TOKEN }, "9.9.9.9");
@@ -469,7 +473,7 @@ ok(h3b.inbox.some((m: any) => m.t === "init" && m.host === true), "BAN済みと�
   ok(stillOwner.inbox.some((m: any) => m.t === "init"), "ホストトークンを持つ所有者は参加できる");
 }
 
-// v8で作られた既存ルームはv9へ移行し、旧ホスト資格で設定を管理できる
+// v8/v9で作られた既存ルームはv10へ移行し、旧ホスト資格で設定を管理できる
 {
   const LEGACY_HOST_TOKEN = "legacy-host-token-123456";
   const legacyV8Meta = {
@@ -478,10 +482,57 @@ ok(h3b.inbox.some((m: any) => m.t === "init" && m.host === true), "BAN済みと�
   };
   const migratingRoom: any = new Room(makeCtx(new Map([["meta", legacyV8Meta]])) as any, {} as any);
   await (globalThis as any).__pending;
-  ok(migratingRoom.meta.worldgenVersion === 9, "既存v8ルームの生成バージョンをv9に移行する");
+  ok(migratingRoom.meta.worldgenVersion === 10, "既存v8ルームの生成バージョンをv10に移行する");
   ok(await migratingRoom.isOwner(LEGACY_HOST_TOKEN), "旧ホストトークンをサーバー設定の所有者認証へ移行する");
   const updated = await migratingRoom.updateSettings(LEGACY_HOST_TOKEN, "Migrated Server", "private");
   ok(updated.ok, "移行済みルームの所有者がサーバー名を変更できる");
+}
+
+// ---- サーバー起動権限と空室5秒後の自動停止 ----
+{
+  const lifecycleStore = new Map<string, any>();
+  const lifecycleCtx = makeCtx(lifecycleStore);
+  const lifecycleRoom: any = new Room(lifecycleCtx as any, {} as any);
+  await (globalThis as any).__pending;
+  const OWNER = "first-owner-token-123456";
+  await lifecycleRoom.create("IDLE55", 10, "creative", OWNER, "Idle Test", "public", OWNER);
+  ok((await lifecycleRoom.info()).running === false && (await lifecycleRoom.info()).players === 0,
+    "作成直後は停止中でプレイヤー数0");
+  await lifecycleRoom.fetch(wsReq());
+  const earlyGuest = lifecycleCtx.sockets[lifecycleCtx.sockets.length - 1] as FakeSocket;
+  await lifecycleRoom.webSocketMessage(earlyGuest, JSON.stringify({ t: "hello", name: "EarlyGuest", skin: {}, cid: "cid-early-0001" }));
+  ok(earlyGuest.closed && earlyGuest.inbox.some((m: any) => m.t === "error" && /オーナー/.test(m.message)),
+    "停止中のサーバーはオーナー以外が起動できない");
+  ok((await lifecycleRoom.info()).running === false, "ゲストの接続試行では起動状態にならない");
+
+  const owner = await join2(lifecycleRoom, "OwnerBoot", { cid: "cid-owner-boot-01", hostToken: OWNER });
+  ok(owner.inbox.some((m: any) => m.t === "init") && (await lifecycleRoom.info()).running,
+    "オーナーの最初の接続でサーバーが起動する");
+  await lifecycleRoom.webSocketClose(owner, 1000, "owner-left", true);
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  ok(lifecycleCtx.alarmAt !== null && lifecycleCtx.alarmAt >= Date.now() + 4_900 && lifecycleCtx.alarmAt <= Date.now() + 5_100,
+    "最後のプレイヤー退室から5秒後に停止アラームを予約する");
+  ok((await lifecycleRoom.info()).running, "5秒の猶予中はサーバーがまだ起動状態");
+
+  const graceGuest = await join2(lifecycleRoom, "GraceGuest", { cid: "cid-grace-guest-01" });
+  ok(graceGuest.inbox.some((m: any) => m.t === "init") && (await lifecycleRoom.info()).players === 1,
+    "5秒以内にプレイヤーが戻れば停止をキャンセルする");
+  ok(lifecycleCtx.alarmAt === null, "再参加時にアイドル停止アラームを解除する");
+  await lifecycleRoom.webSocketClose(graceGuest, 1000, "guest-left", true);
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  lifecycleRoom.meta.idleShutdownAt = Date.now() - 1;
+  await lifecycleRoom.alarm();
+  ok((await lifecycleRoom.info()).running === false && (await lifecycleRoom.info()).players === 0,
+    "無人状態が5秒を超えるとサーバーを停止する");
+
+  await lifecycleRoom.fetch(wsReq());
+  const noBootSocket = lifecycleCtx.sockets[lifecycleCtx.sockets.length - 1] as FakeSocket;
+  await lifecycleRoom.webSocketMessage(noBootSocket, JSON.stringify({ t: "hello", name: "NoBootGuest", skin: {}, cid: "cid-no-boot-001" }));
+  ok(noBootSocket.closed && noBootSocket.inbox.some((m: any) => m.t === "error" && /オーナー/.test(m.message)),
+    "停止後もゲストはサーバーを再起動できない");
+  const ownerRestart = await join2(lifecycleRoom, "OwnerRestart", { cid: "cid-owner-boot-01", hostToken: OWNER });
+  ok(ownerRestart.inbox.some((m: any) => m.t === "init") && (await lifecycleRoom.info()).running,
+    "停止後はオーナーだけが再起動できる");
 }
 
 // 旧ルーム(mode/hostToken なし)はクリエイティブ・ホスト不在

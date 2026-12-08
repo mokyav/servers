@@ -139,7 +139,7 @@ function noise3(s, x, y, z) {
   return lerp(lerp(lerp(a, b, fx), lerp(c, d, fx), fy), lerp(lerp(e, f, fx), lerp(g, h, fx), fy), fz);
 }
 export { LEGACY_WORLDGEN_VERSION, WORLDGEN_VERSION };
-export function normalizeWorldgenVersion(v) { return v === 1 ? 1 : v === 2 ? 2 : v === 3 ? 3 : v === 4 ? 4 : v === 5 ? 5 : v === 6 ? 6 : v === 7 ? 7 : 8; }
+export function normalizeWorldgenVersion(v) { return v === 1 ? 1 : v === 2 ? 2 : v === 3 ? 3 : v === 4 ? 4 : v === 5 ? 5 : v === 6 ? 6 : v === 7 ? 7 : v === 8 ? 8 : 9; }
 
 
 // Minecraft 26.3 WorldgenRandom#setLargeFeatureSeed + LegacyRandomSource.

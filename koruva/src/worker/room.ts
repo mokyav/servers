@@ -397,6 +397,19 @@ export class Room extends DurableObject<Env> {
     if (!name || !visibility) return { ok: false };
     this.meta = { ...this.meta, serverName: name, visibility };
     await this.ctx.storage.put("meta", this.meta);
+    if (visibility === "friends" || visibility === "account") {
+      const reason = visibility === "friends"
+        ? "サーバーがフレンド限定になりました。フレンド認証が利用可能になるまで所有者のみ参加できます"
+        : "サーバーがアカウント限定になりました。アカウント認証が利用可能になるまで所有者のみ参加できます";
+      for (const socket of this.ctx.getWebSockets()) {
+        if (this.left.has(socket)) continue;
+        const player = this.player(socket);
+        if (!player.joined || player.host) continue;
+        this.send(socket, { t: "kicked", reason });
+        this.leave(socket);
+        try { socket.close(4003, "server-visibility-changed"); } catch { /* already closed */ }
+      }
+    }
     return { ok: true, name, visibility };
   }
 

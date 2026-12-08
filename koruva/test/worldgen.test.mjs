@@ -367,8 +367,10 @@ test("v8 selects the 26.3 underground biomes from their climate parameter ranges
   assert.ok(found.has("lush_caves") || found.has("dripstone_caves"), "humidity ranges should select lush or dripstone caves");
 });
 
-test("v9 is retained for existing saves", () => {
-  assert.equal(genV9_128.caveBiomeAt(20261205, 0, 17, 0, 9), genV9_128.caveBiomeAt(20261205, 0, 17, 0, 9));
+test("v9 remains selectable for old saves while v10 is the default", () => {
+  assert.equal(normalizeWorldgenVersion(9), 9);
+  assert.equal(normalizeWorldgenVersion(10), 10);
+  assert.equal(WORLDGEN_VERSION, 10);
 });
 
 test("v10 uses the 26.3 world bounds and limits special caves to their parameter ranges", () => {
@@ -408,9 +410,9 @@ test("v10 uses the 26.3 world bounds and limits special caves to their parameter
       if (climate.humidity >= 0.8) climateStats.humidityAtLeast08++;
       if (climate.foldedWeirdness <= -0.85) climateStats.weirdnessBelowM085++;
       for (const y of [8, 16, 17, 18, 24, 32, 40, 48, 56, 64]) {
-        const biome = genV9_128.caveBiomeAt(sampleSeed, x, y, z, 9);
+        const biome = genV9_128.caveBiomeAt(sampleSeed, x, y, z, 10);
         assert.ok(Object.hasOwn(counts, biome), "v9 must only select registered underground biomes");
-        assert.equal(biome, genV9_128.caveBiomeAt(sampleSeed, x, y, z, 9), "v9 climate selection must be deterministic");
+        assert.equal(biome, genV9_128.caveBiomeAt(sampleSeed, x, y, z, 10), "v10 climate selection must be deterministic");
         counts[biome]++;
       }
     }

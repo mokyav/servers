@@ -17,7 +17,7 @@
     <div id="bossbar-name">エンダードラゴン</div>
     <div id="bossbar-track" role="progressbar" aria-label="ボスの体力" aria-valuemin="0" aria-valuemax="100"><i id="bossbar-fill"></i></div>
   </div>
-  <div id="roombadge" hidden><span id="roomcode"></span><button id="copylink" title="招待リンクをコピー">リンクをコピー</button></div>
+  <div id="roombadge" hidden><span id="roomname"></span><span id="roomcode"></span><button id="copylink" title="招待リンクをコピー">リンクをコピー</button></div>
   <div id="chatlog"></div>
   <input id="chatinput" type="text" maxlength="200" autocomplete="off" enterkeyhint="send" placeholder="メッセージを入力して送信" hidden>
   <div id="chatsuggest" hidden></div>
@@ -162,13 +162,32 @@
       </div>
       <small id="modedesc">飛行OK・ブロック無限・すぐ壊せる</small>
     </div>
+    <label>サーバー名
+      <input id="server-name" type="text" maxlength="32" value="Koruva Server" placeholder="例: みんなの建築ワールド">
+    </label>
+    <label>公開範囲
+      <select id="server-visibility">
+        <option value="private">プライベート（招待コードを知っている人）</option>
+        <option value="friends">フレンドのみ（フレンド機能実装後）</option>
+        <option value="account">アカウントのみ（アカウント機能実装後）</option>
+        <option value="public">パブリック（誰でも参加可能・一覧に公開）</option>
+      </select>
+    </label>
+    <small class="hint">フレンド・アカウント認証はまだ未実装です。選択した場合、現時点では所有者以外参加できません。</small>
     <div class="btns">
-      <button id="btn-create" class="primary alt">ルームを作成</button>
+      <button id="btn-create" class="primary alt">サーバーを作成</button>
     </div>
     <div class="join">
-      <input id="joincode" maxlength="6" placeholder="ルームコード" autocapitalize="characters" spellcheck="false">
+      <input id="joincode" maxlength="6" placeholder="サーバーコード" autocapitalize="characters" spellcheck="false">
       <button id="btn-join" class="primary alt">参加</button>
     </div>
+    <section id="server-browser" aria-label="公開サーバー">
+      <div class="server-browser-heading">
+        <strong>公開サーバー</strong>
+        <button id="btn-server-refresh" type="button" class="ghost">更新</button>
+      </div>
+      <div id="public-servers" aria-live="polite">公開サーバーを読み込んでいます…</div>
+    </section>
     <p id="titleerr" class="err"></p>
     <p class="help">WASD・タッチスティック 移動 / マウス・画面スワイプ 視点 / 左クリック・掘るボタン 破壊 / 右クリック・設置ボタン / Shift ダッシュ / C スニーク / 1-9・ホイール ホットバー / E インベントリ / Enter・T チャット / Esc メニュー / V 視点切替（一人称→三人称→三人称（前）） / Space2回 飛行(クリエイティブ)</p>
   </div>
@@ -235,8 +254,20 @@
 </div>
 
 <div id="admin" class="screen" hidden>
-  <div class="card">
+  <div class="card admin-card">
     <h2>サーバー管理 <small class="hostbadge">ホスト専用</small></h2>
+    <h3>サーバー設定</h3>
+    <label>サーバー名<input id="admin-server-name" type="text" maxlength="32"></label>
+    <label>公開範囲
+      <select id="admin-server-visibility">
+        <option value="private">プライベート（招待コード）</option>
+        <option value="friends">フレンドのみ（未実装・所有者のみ）</option>
+        <option value="account">アカウントのみ（未実装・所有者のみ）</option>
+        <option value="public">パブリック（誰でも）</option>
+      </select>
+    </label>
+    <button id="btn-server-settings-save" type="button" class="primary alt">設定を保存</button>
+    <p id="admin-server-settings-message" class="err" aria-live="polite"></p>
     <h3>プレイヤー</h3>
     <div id="adminplayers" class="adminlist"></div>
     <h3>BAN中</h3>

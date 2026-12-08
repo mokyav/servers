@@ -52,6 +52,7 @@ import { clampDropCount } from "../../shared/item-drop.js";
 import { resolveCommandTargets } from "../../shared/command-targets.js";
 import { parseTeleportPosition } from "../../shared/teleport.js";
 import type { Env } from "./env";
+import { normalizeServerVisibility, sanitizeServerName, parseServerVisibility, validateServerName, type ServerVisibility } from "../../shared/server-directory";
 
 /** クライアント→サーバーのメッセージ長上限(UTF-16文字数)。 */
 const MAX_MESSAGE_CHARS = 4096;
@@ -68,6 +69,10 @@ interface Meta {
   mode?: GameMode;
   /** ホスト認証用の秘密。旧ルームには無い → ホスト不在 */
   hostToken?: string;
+  /** Private owner credential hash used by server settings and directory management. */
+  ownerTokenHash?: string;
+  serverName?: string;
+  visibility?: ServerVisibility;
   difficulty?: Difficulty;
 }
 
@@ -197,6 +202,11 @@ function normalizeInventory(raw: unknown): number[] {
  * - ワールドは「シードから決定的に生成される地形 + 編集差分」。差分だけをチャンク単位で
  *   Durable Object Storage(SQLite バックエンド)に永続保存する。
  */
+async function fingerprintServerOwnerToken(token: string): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token));
+  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
 export class Room extends DurableObject<Env> {
   private portalCooldowns = new WeakMap<WebSocket, number>();
   private portalDwell = new WeakMap<WebSocket, { target: string; since: number }>();
@@ -241,6 +251,28 @@ export class Room extends DurableObject<Env> {
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
     ctx.blockConcurrencyWhile(async () => {
       this.meta = (await ctx.storage.get<Meta>("meta")) ?? null;
+      // Migrate old rooms without changing their player edits:
+      // - v8 terrain now uses the corrected cave-biome selector for unexplored chunks.
+      // - the old host token becomes the owner credential for the new settings UI.
+      // - older room metadata receives safe defaults for name and visibility.
+      if (this.meta) {
+        let migrated = this.meta;
+        if (migrated.worldgenVersion === 8) {
+          migrated = { ...migrated, worldgenVersion: WORLDGEN_VERSION };
+        }
+        if (!migrated.ownerTokenHash && migrated.hostToken) {
+          migrated = {
+            ...migrated,
+            ownerTokenHash: await fingerprintServerOwnerToken(migrated.hostToken),
+          };
+        }
+        if (!migrated.serverName) migrated = { ...migrated, serverName: "Koruva Server" };
+        if (!migrated.visibility) migrated = { ...migrated, visibility: "private" };
+        if (migrated !== this.meta) {
+          this.meta = migrated;
+          await ctx.storage.put("meta", this.meta);
+        }
+      }
       this.difficulty = this.meta?.difficulty ?? "normal";
       const savedFurnaces = await ctx.storage.get<unknown>("furnaces");
       if (Array.isArray(savedFurnaces)) {
@@ -323,20 +355,84 @@ export class Room extends DurableObject<Env> {
   }
 
   // ---- RPC ----
-  async create(code: string, seed: number, mode: GameMode = "creative", hostToken = ""): Promise<boolean> {
+  async create(
+    code: string,
+    seed: number,
+    mode: GameMode = "creative",
+    hostToken = "",
+    serverName = "Koruva Server",
+    visibility: ServerVisibility = "private",
+    ownerToken = "",
+  ): Promise<boolean> {
     if (this.meta) return false;
-    this.meta = { code, seed, worldgenVersion: WORLDGEN_VERSION, createdAt: Date.now(), mode: sanitizeMode(mode), hostToken: sanitizeToken(hostToken) || undefined };
+    const cleanHostToken = sanitizeToken(hostToken);
+    const cleanOwnerToken = sanitizeToken(ownerToken) || cleanHostToken;
+    this.meta = {
+      code,
+      seed,
+      worldgenVersion: WORLDGEN_VERSION,
+      createdAt: Date.now(),
+      mode: sanitizeMode(mode),
+      hostToken: cleanHostToken || undefined,
+      ownerTokenHash: cleanOwnerToken ? await fingerprintServerOwnerToken(cleanOwnerToken) : undefined,
+      serverName: sanitizeServerName(serverName),
+      visibility: normalizeServerVisibility(visibility),
+    };
     await this.ctx.storage.put("meta", this.meta);
     return true;
   }
 
-  async info(): Promise<{ exists: boolean; players: number; max: number; mode: GameMode }> {
+  async info(): Promise<{
+    exists: boolean;
+    players: number;
+    max: number;
+    mode: GameMode;
+    name: string;
+    visibility: ServerVisibility;
+    createdAt: number;
+  }> {
     return {
       exists: !!this.meta,
       mode: this.meta?.mode ?? "creative",
       players: this.ctx.getWebSockets().length,
       max: MAX_PLAYERS,
+      name: this.meta?.serverName ?? "Koruva Server",
+      visibility: this.meta?.visibility ?? "private",
+      createdAt: this.meta?.createdAt ?? 0,
     };
+  }
+
+  async isOwner(ownerToken: string): Promise<boolean> {
+    const token = sanitizeToken(ownerToken);
+    if (!token || !this.meta?.ownerTokenHash) return false;
+    return (await fingerprintServerOwnerToken(token)) === this.meta.ownerTokenHash;
+  }
+
+  async updateSettings(
+    ownerToken: string,
+    rawName: unknown,
+    rawVisibility: unknown,
+  ): Promise<{ ok: boolean; name?: string; visibility?: ServerVisibility }> {
+    if (!this.meta || !(await this.isOwner(ownerToken))) return { ok: false };
+    const name = validateServerName(rawName);
+    const visibility = parseServerVisibility(rawVisibility);
+    if (!name || !visibility) return { ok: false };
+    this.meta = { ...this.meta, serverName: name, visibility };
+    await this.ctx.storage.put("meta", this.meta);
+    if (visibility === "friends" || visibility === "account") {
+      const reason = visibility === "friends"
+        ? "サーバーがフレンド限定になりました。フレンド認証が利用可能になるまで所有者のみ参加できます"
+        : "サーバーがアカウント限定になりました。アカウント認証が利用可能になるまで所有者のみ参加できます";
+      for (const socket of this.ctx.getWebSockets()) {
+        if (this.left.has(socket)) continue;
+        const player = this.player(socket);
+        if (!player.joined || player.host) continue;
+        this.send(socket, { t: "kicked", reason });
+        this.leave(socket);
+        try { socket.close(4003, "server-visibility-changed"); } catch { /* already closed */ }
+      }
+    }
+    return { ok: true, name, visibility };
   }
 
   // ---- WebSocket ----
@@ -475,6 +571,14 @@ export class Room extends DurableObject<Env> {
       me.cid = sanitizeToken(msg.cid);
       const token = sanitizeToken(msg.hostToken);
       me.host = !!token && !!this.meta.hostToken && token === this.meta.hostToken;
+      // Friends/accounts are not implemented yet. Until their server-side identity
+      // checks exist, fail closed: only the owner can enter these restricted servers.
+      if (!me.host && (this.meta.visibility === "friends" || this.meta.visibility === "account")) {
+        const reason = this.meta.visibility === "friends"
+          ? "このサーバーはフレンドのみです。フレンド機能が実装されるまで所有者のみ入室できます"
+          : "このサーバーはアカウントのみです。アカウント機能が実装されるまで所有者のみ入室できます";
+        return this.refuse(ws, reason);
+      }
       // Reject banned CID/IP pairs before reading or writing any client-selected player save.
       // Otherwise a rejected connection can create or migrate persistent data with a fresh CID.
       if (!me.host && this.isBanned(me)) {

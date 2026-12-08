@@ -1,8 +1,10 @@
 import { ROOM_CODE_ALPHABET, ROOM_CODE_LENGTH } from "../../shared/constants";
-import { sanitizeMode } from "../../shared/validate";
+import { sanitizeMode, sanitizeToken } from "../../shared/validate";
+import { parseServerVisibility, validateServerName } from "../../shared/server-directory";
 import type { Env } from "./env";
 
 export { Room } from "./room";
+export { PublicServerDirectory } from "./directory";
 
 function json(data: unknown, status = 200): Response {
   return new Response(JSON.stringify(data), {
@@ -20,34 +22,118 @@ function roomStub(env: Env, code: string) {
   return env.ROOMS.get(env.ROOMS.idFromName(code));
 }
 
+function directoryStub(env: Env) {
+  return env.PUBLIC_SERVERS.get(env.PUBLIC_SERVERS.idFromName("public-server-directory"));
+}
+
+function restrictedVisibility(visibility: string): boolean {
+  return visibility === "friends" || visibility === "account";
+}
+
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
     const path = url.pathname;
 
-    // ルーム作成
+    // Public browser. The directory contains only explicitly published servers.
+    if (path === "/api/servers" && request.method === "GET") {
+      const directory = directoryStub(env);
+      const entries = await directory.list();
+      const resolved = await Promise.all(entries.map(async (entry) => {
+        const info = await roomStub(env, entry.code).info();
+        if (!info.exists || info.visibility !== "public") {
+          await directory.forget(entry.code);
+          return null;
+        }
+        return {
+          code: entry.code,
+          name: info.name,
+          mode: info.mode,
+          players: info.players,
+          maxPlayers: info.max,
+          createdAt: info.createdAt,
+        };
+      }));
+      return json({ servers: resolved.filter((entry): entry is NonNullable<typeof entry> => entry !== null) });
+    }
+
+    // Create a room. A public room is reserved in the directory before the
+    // Durable Object is created, so the one-public-server limit is atomic.
     if (path === "/api/rooms" && request.method === "POST") {
-      let body: { mode?: unknown } = {};
-      try { body = (await request.json()) as { mode?: unknown }; } catch { /* 本文なし = クリエイティブ */ }
+      let body: { mode?: unknown; name?: unknown; visibility?: unknown; ownerToken?: unknown } = {};
+      try { body = (await request.json()) as typeof body; } catch { /* use safe defaults */ }
       const mode = sanitizeMode(body?.mode);
-      // ホスト本人だけが持つ秘密トークン。作成者にのみ返し、参加時に提示してもらう。
+      const name = validateServerName(body?.name) ?? "Koruva Server";
+      const visibility = parseServerVisibility(body?.visibility) ?? "private";
+      const ownerToken = sanitizeToken(body?.ownerToken) || crypto.randomUUID();
       const hostToken = crypto.randomUUID();
+      const directory = visibility === "public" ? directoryStub(env) : null;
+
       for (let i = 0; i < 8; i++) {
         const code = generateCode();
         const seed = crypto.getRandomValues(new Uint32Array(1))[0] >>> 1;
-        const ok = await roomStub(env, code).create(code, seed, mode, hostToken);
-        if (ok) return json({ code, mode, hostToken });
+        if (directory) {
+          const reservation = await directory.publish(ownerToken, { code, name, mode, createdAt: Date.now() });
+          if (!reservation.ok) {
+            return json({ error: "このブラウザで保有できる公開サーバーは1つまでです。既存サーバーを非公開にしてから作成してください" }, 409);
+          }
+        }
+        const ok = await roomStub(env, code).create(code, seed, mode, hostToken, name, visibility, ownerToken);
+        if (ok) return json({ code, mode, hostToken, name, visibility });
+        if (directory) await directory.unpublish(ownerToken, code);
       }
-      return json({ error: "ルームを作成できませんでした" }, 503);
+      return json({ error: "サーバーを作成できませんでした" }, 503);
     }
 
-    // ルーム存在確認
-    const info = path.match(/^\/api\/rooms\/([A-Za-z0-9]{6})$/);
-    if (info && request.method === "GET") {
-      return json(await roomStub(env, info[1].toUpperCase()).info());
+    const roomMatch = path.match(/^\/api\/rooms\/([A-Za-z0-9]{6})$/);
+    if (roomMatch && request.method === "GET") {
+      const code = roomMatch[1].toUpperCase();
+      const room = roomStub(env, code);
+      const info = await room.info();
+      if (info.exists && restrictedVisibility(info.visibility)) {
+        const ownerToken = sanitizeToken(request.headers.get("x-koruva-owner"));
+        if (!(await room.isOwner(ownerToken))) {
+          return json({ error: info.visibility === "friends"
+            ? "このサーバーはフレンドのみです。現在フレンド認証は未実装です"
+            : "このサーバーはアカウントのみです。アカウントでログインしていないため参加できません" }, 403);
+        }
+      }
+      return json(info);
     }
 
-    // WebSocket 接続 → Durable Object へ
+    if (roomMatch && request.method === "PATCH") {
+      const code = roomMatch[1].toUpperCase();
+      const room = roomStub(env, code);
+      const previous = await room.info();
+      if (!previous.exists) return json({ error: "サーバーが見つかりません" }, 404);
+      let body: { name?: unknown; visibility?: unknown; ownerToken?: unknown } = {};
+      try { body = (await request.json()) as typeof body; }
+      catch { return json({ error: "設定データが正しくありません" }, 400); }
+      const name = validateServerName(body.name);
+      const visibility = parseServerVisibility(body.visibility);
+      const ownerToken = sanitizeToken(body.ownerToken);
+      if (!name || !visibility || !ownerToken) return json({ error: "サーバー名または公開範囲が正しくありません" }, 400);
+
+      const updated = await room.updateSettings(ownerToken, name, visibility);
+      if (!updated.ok) return json({ error: "サーバー所有者として認証できませんでした" }, 403);
+
+      const directory = directoryStub(env);
+      if (visibility === "public") {
+        const published = await directory.publish(ownerToken, {
+          code, name, mode: previous.mode, createdAt: previous.createdAt || Date.now(),
+        });
+        if (!published.ok) {
+          await room.updateSettings(ownerToken, previous.name, previous.visibility);
+          return json({ error: "公開サーバーは1つまでです。ほかの公開サーバーを非公開にしてから変更してください" }, 409);
+        }
+      } else if (previous.visibility === "public") {
+        await directory.unpublish(ownerToken, code);
+      }
+      return json({ ok: true, name, visibility });
+    }
+
+    // WebSocket handshake. The room validates host/future-identity visibility
+    // after the first hello message; this keeps the owner able to manage settings.
     const ws = path.match(/^\/ws\/([A-Za-z0-9]{6})$/);
     if (ws) {
       if (request.headers.get("Upgrade") !== "websocket") {
@@ -69,7 +155,6 @@ export default {
     }
 
     if (path.startsWith("/api/")) return json({ error: "not found" }, 404);
-    // 静的アセットは wrangler の assets 設定により先に配信される。ここはフォールバック。
     return env.ASSETS.fetch(request);
   },
 } satisfies ExportedHandler<Env>;

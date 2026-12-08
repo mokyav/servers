@@ -446,6 +446,44 @@ ok(h3b.inbox.some((m: any) => m.t === "init" && m.host === true), "BAN済みと�
   ok((await gr2.info()).mode === "creative", "再起動後もモードが保持される");
 }
 
+// フレンド/アカウント公開範囲は未実装の認証を通さず、所有者以外を拒否する
+{
+  const restrictedStore = new Map<string, any>();
+  const restrictedRoom: any = new Room(makeCtx(restrictedStore) as any, {} as any);
+  await (globalThis as any).__pending;
+  const OWNER_TOKEN = "owner-token-1234567890";
+  await restrictedRoom.create("LIMIT1", 77, "creative", HOST_TOKEN, "My Private Server", "private", OWNER_TOKEN);
+  const owner = await join2(restrictedRoom, "Owner", { cid: "cid-owner-001", hostToken: HOST_TOKEN });
+  const guest = await join2(restrictedRoom, "Guest", { cid: "cid-guest-001" });
+  ok(owner.inbox.some((m: any) => m.t === "init"), "所有者は設定変更前に参加できる");
+  ok(guest.inbox.some((m: any) => m.t === "init"), "プライベートサーバーは招待コードで参加できる");
+  ok(!(await restrictedRoom.updateSettings("invalid-owner-token", "Rejected", "friends")).ok, "別の所有者トークンでは設定できない");
+  const changed = await restrictedRoom.updateSettings(OWNER_TOKEN, "Friends Only", "friends");
+  ok(changed.ok && changed.name === "Friends Only", "所有者がサーバー名と公開範囲を変更できる");
+  ok(guest.inbox.some((m: any) => m.t === "kicked"), "フレンド限定へ変更した時点で既存の非所有者を退出させる");
+  ok((await restrictedRoom.info()).visibility === "friends", "公開範囲を永続化して返す");
+  const rejected = await join2(restrictedRoom, "Visitor", { cid: "cid-visitor-001" });
+  ok(rejected.inbox.some((m: any) => m.t === "error") && !rejected.inbox.some((m: any) => m.t === "init"),
+    "フレンド機能実装前は所有者以外の新規参加を拒否する");
+  const stillOwner = await join2(restrictedRoom, "OwnerAgain", { cid: "cid-owner-002", hostToken: HOST_TOKEN });
+  ok(stillOwner.inbox.some((m: any) => m.t === "init"), "ホストトークンを持つ所有者は参加できる");
+}
+
+// v8で作られた既存ルームはv9へ移行し、旧ホスト資格で設定を管理できる
+{
+  const LEGACY_HOST_TOKEN = "legacy-host-token-123456";
+  const legacyV8Meta = {
+    code: "MIGR89", seed: 987, worldgenVersion: 8, createdAt: 1,
+    mode: "creative", hostToken: LEGACY_HOST_TOKEN,
+  };
+  const migratingRoom: any = new Room(makeCtx(new Map([["meta", legacyV8Meta]])) as any, {} as any);
+  await (globalThis as any).__pending;
+  ok(migratingRoom.meta.worldgenVersion === 9, "既存v8ルームの生成バージョンをv9に移行する");
+  ok(await migratingRoom.isOwner(LEGACY_HOST_TOKEN), "旧ホストトークンをサーバー設定の所有者認証へ移行する");
+  const updated = await migratingRoom.updateSettings(LEGACY_HOST_TOKEN, "Migrated Server", "private");
+  ok(updated.ok, "移行済みルームの所有者がサーバー名を変更できる");
+}
+
 // 旧ルーム(mode/hostToken なし)はクリエイティブ・ホスト不在
 const legacy: any = new Room(makeCtx(new Map([["meta", { code: "OLD111", seed: 1, createdAt: 1 }]])) as any, {} as any);
 await (globalThis as any).__pending;

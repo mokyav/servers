@@ -393,11 +393,11 @@ test("v9 uses the 26.3 world bounds and keeps ordinary caves as the default clim
       const climate = climateNoises.sampleClimate(x, z);
       climateStats.minHumidity = Math.min(climateStats.minHumidity, climate.humidity);
       climateStats.maxHumidity = Math.max(climateStats.maxHumidity, climate.humidity);
-      climateStats.minWeirdness = Math.min(climateStats.minWeirdness, climate.weirdness);
-      climateStats.maxWeirdness = Math.max(climateStats.maxWeirdness, climate.weirdness);
+      climateStats.minWeirdness = Math.min(climateStats.minWeirdness, climate.foldedWeirdness);
+      climateStats.maxWeirdness = Math.max(climateStats.maxWeirdness, climate.foldedWeirdness);
       if (climate.humidity >= 0.7) climateStats.humidityAtLeast07++;
       if (climate.humidity >= 0.8) climateStats.humidityAtLeast08++;
-      if (climate.weirdness <= -0.85) climateStats.weirdnessBelowM085++;
+      if (climate.foldedWeirdness <= -0.85) climateStats.weirdnessBelowM085++;
       for (const y of [8, 16, 24, 32, 40, 48, 56]) {
         const biome = genV9_128.caveBiomeAt(sampleSeed, x, y, z, 9);
         assert.ok(Object.hasOwn(counts, biome), "v9 must only select registered underground biomes");

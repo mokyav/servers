@@ -421,10 +421,10 @@ export function createWorldgen({ blocks: B, blockIds = {}, chunkSize: S, chunkVo
   // temperature, vegetation(humidity), continentalness, erosion, depth and
   // weirdness(ridges); Koruva keeps its own terrain/shift fields.
   const CAVE_BIOME_PARAMETER_POINTS_263 = Object.freeze([
-    { name: "dripstone_caves", maxDistance: 0.08, ranges: [[-1,1],[0.8,1],[-1,1],[-1,1],[0.2,0.9],[-1,1],[0,0]] },
-    { name: "lush_caves", maxDistance: 0.08, ranges: [[-1,1],[0.7,1],[-1,1],[-1,1],[0.2,0.9],[-1,1],[0,0]] },
-    { name: "sulfur_caves", maxDistance: 0.045, ranges: [[-1,1],[-1,1],[-0.19,0.55],[0.45,1],[0.2,0.9],[-1.1,-0.85],[0,0]] },
-    { name: "deep_dark", maxDistance: 0.10, ranges: [[-1,1],[-1,1],[-1,1],[-1,-0.375],[1.1,1.1],[-1,1],[0,0]] },
+    { name: "dripstone_caves", ranges: [[-1,1],[0.8,1],[-1,1],[-1,1],[0.2,0.9],[-1,1],[0,0]] },
+    { name: "lush_caves", ranges: [[-1,1],[0.7,1],[-1,1],[-1,1],[0.2,0.9],[-1,1],[0,0]] },
+    { name: "sulfur_caves", ranges: [[-1,1],[-1,1],[-0.19,0.55],[0.45,1],[0.2,0.9],[-1.1,-0.85],[0,0]] },
+    { name: "deep_dark", ranges: [[-1,1],[-1,1],[-1,1],[-1,-0.375],[1.1,1.1],[-1,1],[0,0]] },
   ]);
   const climateRangeDistance = (value, range) => value < range[0] ? range[0] - value : value > range[1] ? value - range[1] : 0;
   function caveBiomeAtV8(seed, x, y, z) {
@@ -457,27 +457,28 @@ export function createWorldgen({ blocks: B, blockIds = {}, chunkSize: S, chunkVo
   // v9 restores normal caves as the default. The v8 selector compared every
   // climate point against depth², which could classify almost any deep cave
   // as sulfur even when its climate was outside the ZIP's sulfur parameter box.
-  // Multi-noise cave biomes now need to be close to their actual parameter range.
+  // The source surface-depth baseline now acts as the normal-cave fallback.
   function caveBiomeAtV9(seed, x, y, z) {
     const climate = caveClimateFor(seed, x, z);
     const sourceY = MINECRAFT_263_WORLD_BOUNDS.minY + y * MINECRAFT_263_WORLD_BOUNDS.verticalScale;
     const depth = 1.5 - (sourceY - MINECRAFT_263_WORLD_BOUNDS.minY) / 128;
     const values = [
       climate.temperature, climate.humidity, climate.continentalness,
-      climate.erosion, depth, climate.weirdness, 0,
+      climate.erosion, depth, climate.foldedWeirdness, 0,
     ];
-    let bestName = "cave", bestDistance = Infinity;
+    // The vanilla multi-noise source compares every underground point against
+    // the best surface point. Surface points span the climate axes but have
+    // depth=0, so depth² is the safe lower-bound fallback for an ordinary cave.
+    // This preserves the real .2.. .9 underground and 1.1 deep-dark ranges
+    // without forcing every unqualified underground location into sulfur.
+    let bestName = "cave", bestDistance = depth * depth;
     for (const point of CAVE_BIOME_PARAMETER_POINTS_263) {
-      // Underground biome depth intervals in 26.3 are explicit: surface depth
-      // is not a competing cave biome and must not be used as a distance score.
-      if (point.name !== "deep_dark" && (depth < 0.2 || depth > 0.9)) continue;
-      if (point.name === "deep_dark" && Math.abs(depth - 1.1) > 0.35) continue;
       let distance = 0;
       for (let axis = 0; axis < values.length; axis++) {
         const delta = climateRangeDistance(values[axis], point.ranges[axis]);
         distance += delta * delta;
       }
-      if (distance <= point.maxDistance && distance < bestDistance) {
+      if (distance < bestDistance) {
         bestDistance = distance;
         bestName = point.name;
       }

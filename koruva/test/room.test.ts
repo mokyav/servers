@@ -299,7 +299,7 @@ ok(h3b.inbox.some((m: any) => m.t === "init" && m.host === true), "BAN済みと�
   const tryJoin = async (name: unknown) => {
     await nr.fetch(new Request("https://x/ws/NAME22", { headers: { Upgrade: "websocket" } }));
     const sv = nr.ctx.sockets[nr.ctx.sockets.length - 1] as FakeSocket;
-    await nr.webSocketMessage(sv, JSON.stringify({ t: "hello", name, skin: {} }));
+    await nr.webSocketMessage(sv, JSON.stringify({ t: "hello", name, skin: {}, ...(!nr.meta?.serverRunning && nr.meta?.hostToken ? { hostToken: nr.meta.hostToken } : {}) }));
     return sv;
   };
   const accepted = (sv: FakeSocket) => sv.inbox.some((m: any) => m.t === "init");

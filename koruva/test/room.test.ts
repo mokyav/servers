@@ -512,12 +512,14 @@ ok(h3b.inbox.some((m: any) => m.t === "init" && m.host === true), "BAN済みと�
   await new Promise((resolve) => setTimeout(resolve, 0));
   ok(lifecycleCtx.alarmAt !== null && lifecycleCtx.alarmAt >= Date.now() + 4_900 && lifecycleCtx.alarmAt <= Date.now() + 5_100,
     "最後のプレイヤー退室から5秒後に停止アラームを予約する");
+  const idleAlarmAt = lifecycleCtx.alarmAt;
   ok((await lifecycleRoom.info()).running, "5秒の猶予中はサーバーがまだ起動状態");
 
   const graceGuest = await join2(lifecycleRoom, "GraceGuest", { cid: "cid-grace-guest-01" });
   ok(graceGuest.inbox.some((m: any) => m.t === "init") && (await lifecycleRoom.info()).players === 1,
     "5秒以内にプレイヤーが戻れば停止をキャンセルする");
-  ok(lifecycleCtx.alarmAt === null, "再参加時にアイドル停止アラームを解除する");
+  ok(lifecycleCtx.alarmAt !== null && lifecycleCtx.alarmAt !== idleAlarmAt && lifecycleCtx.alarmAt <= Date.now() + 100,
+    "再参加時に5秒停止アラームを解除し、20TPS更新アラームへ戻す");
   await lifecycleRoom.webSocketClose(graceGuest, 1000, "guest-left", true);
   await new Promise((resolve) => setTimeout(resolve, 0));
   lifecycleRoom.meta.idleShutdownAt = Date.now() - 1;

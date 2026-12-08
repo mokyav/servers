@@ -386,7 +386,7 @@ test("v9 uses the 26.3 world bounds and keeps ordinary caves as the default clim
   });
 
   const counts = { cave: 0, lush_caves: 0, dripstone_caves: 0, deep_dark: 0, sulfur_caves: 0 };
-  const climateStats = { minHumidity: Infinity, maxHumidity: -Infinity, humidityAtLeast07: 0, humidityAtLeast08: 0, minWeirdness: Infinity, maxWeirdness: -Infinity, weirdnessBelowM085: 0 };
+  const climateStats = { minHumidity: Infinity, maxHumidity: -Infinity, minContinentalness: Infinity, maxContinentalness: -Infinity, humidityAtLeast07: 0, humidityAtLeast08: 0, continentalnessAtLeast08: 0, minWeirdness: Infinity, maxWeirdness: -Infinity, weirdnessBelowM085: 0 };
   for (const sampleSeed of [20261205, 20261222, 20261306, 20270101]) {
     const climateNoises = createMinecraft263CaveNoises(sampleSeed);
     // Sample a wide area: special underground climate points can be several
@@ -395,6 +395,9 @@ test("v9 uses the 26.3 world bounds and keeps ordinary caves as the default clim
       const climate = climateNoises.sampleClimate(x, z);
       climateStats.minHumidity = Math.min(climateStats.minHumidity, climate.humidity);
       climateStats.maxHumidity = Math.max(climateStats.maxHumidity, climate.humidity);
+      climateStats.minContinentalness = Math.min(climateStats.minContinentalness, climate.continentalness);
+      climateStats.maxContinentalness = Math.max(climateStats.maxContinentalness, climate.continentalness);
+      if (climate.continentalness >= 0.8) climateStats.continentalnessAtLeast08++;
       climateStats.minWeirdness = Math.min(climateStats.minWeirdness, climate.foldedWeirdness);
       climateStats.maxWeirdness = Math.max(climateStats.maxWeirdness, climate.foldedWeirdness);
       if (climate.humidity >= 0.7) climateStats.humidityAtLeast07++;

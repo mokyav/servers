@@ -421,7 +421,7 @@ export function createWorldgen({ blocks: B, blockIds = {}, chunkSize: S, chunkVo
   // temperature, vegetation(humidity), continentalness, erosion, depth and
   // weirdness(ridges); Koruva keeps its own terrain/shift fields.
   const CAVE_BIOME_PARAMETER_POINTS_263 = Object.freeze([
-    { name: "dripstone_caves", ranges: [[-1,1],[0.8,1],[-1,1],[-1,1],[0.2,0.9],[-1,1],[0,0]] },
+    { name: "dripstone_caves", ranges: [[-1,1],[-1,1],[0.8,1],[-1,1],[0.2,0.9],[-1,1],[0,0]] },
     { name: "lush_caves", ranges: [[-1,1],[0.7,1],[-1,1],[-1,1],[0.2,0.9],[-1,1],[0,0]] },
     { name: "sulfur_caves", ranges: [[-1,1],[-1,1],[-0.19,0.55],[0.45,1],[0.2,0.9],[-1.1,-0.85],[0,0]] },
     { name: "deep_dark", ranges: [[-1,1],[-1,1],[-1,1],[-1,-0.375],[1.1,1.1],[-1,1],[0,0]] },

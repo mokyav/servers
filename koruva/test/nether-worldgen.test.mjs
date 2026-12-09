@@ -20,7 +20,7 @@ const id = name => {
 };
 
 test("the bundled Nether data contains the 26.3 noise, carver, materials and all five biome registries", () => {
-  assert.equal(Object.keys(MINECRAFT_263_NETHER_DATA).length, 113);
+  assert.equal(Object.keys(MINECRAFT_263_NETHER_DATA).length, 114);
   const settings = minecraft263NetherJson("minecraft/worldgen/noise_settings/nether.json");
   assert.equal(settings.sea_level, 32);
   assert.equal(settings.noise.min_y, 0);

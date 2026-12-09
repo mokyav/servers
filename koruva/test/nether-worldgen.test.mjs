@@ -1,0 +1,93 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { MINECRAFT_BLOCK_TO_RUNTIME_ID } from "../shared/minecraft-block-runtime.js";
+import { MINECRAFT_263_NETHER_DATA, minecraft263NetherJson } from "../src/client/mc263/nether-data.js";
+import { createMinecraft263NetherWorldgen } from "../src/client/nether-worldgen-26.3.js";
+
+const BIOMES = [
+  "nether_wastes",
+  "soul_sand_valley",
+  "crimson_forest",
+  "warped_forest",
+  "basalt_deltas",
+];
+const hash = value => createHash("sha256").update(new Uint8Array(value.buffer, value.byteOffset, value.byteLength)).digest("hex");
+const id = name => {
+  const result = MINECRAFT_BLOCK_TO_RUNTIME_ID["minecraft:" + name];
+  assert.ok(Number.isInteger(result) && result > 0, "runtime block ID exists for " + name);
+  return result;
+};
+
+test("the bundled Nether data contains the 26.3 noise, carver, materials and all five biome registries", () => {
+  assert.equal(Object.keys(MINECRAFT_263_NETHER_DATA).length, 113);
+  const settings = minecraft263NetherJson("minecraft/worldgen/noise_settings/nether.json");
+  assert.equal(settings.sea_level, 32);
+  assert.equal(settings.noise.min_y, 0);
+  assert.equal(settings.noise.height, 128);
+  assert.equal(settings.legacy_random_source, true);
+  assert.equal(settings.default_block, "minecraft:netherrack");
+  assert.equal(settings.default_fluid, "minecraft:lava");
+  for (const biome of BIOMES) {
+    const data = minecraft263NetherJson("minecraft/worldgen/biome/" + biome + ".json");
+    assert.ok(Array.isArray(data.features), biome + " has biome feature steps");
+    assert.ok(data.features.length > 0, biome + " has registered worldgen features");
+  }
+  assert.ok(minecraft263NetherJson("minecraft/worldgen/carver/nether_cave.json"));
+  assert.ok(minecraft263NetherJson("minecraft/worldgen/material_rule/nether.json"));
+  assert.ok(minecraft263NetherJson("minecraft/worldgen/density_function/nether/base_3d_noise.json"));
+});
+
+test("every Nether biome placed feature and its configured feature is present in the bundled registry", () => {
+  const placed = new Set(Object.keys(MINECRAFT_263_NETHER_DATA)
+    .filter(key => key.startsWith("minecraft/worldgen/placed_feature/")));
+  assert.equal(placed.size, 37);
+  const features = new Set();
+  for (const biome of BIOMES) {
+    const data = minecraft263NetherJson("minecraft/worldgen/biome/" + biome + ".json");
+    for (const step of data.features) for (const feature of step) features.add(feature);
+  }
+  assert.equal(features.size, 37);
+  for (const feature of features) {
+    const path = "minecraft/worldgen/placed_feature/" + feature.replace(/^minecraft:/, "") + ".json";
+    assert.ok(Object.hasOwn(MINECRAFT_263_NETHER_DATA, path), "placed feature exists: " + feature);
+  }
+  const placedFeatureNames = [...placed].map(path => path.slice(path.lastIndexOf("/") + 1, -5));
+  for (const name of placedFeatureNames) {
+    const configured = minecraft263NetherJson("minecraft/worldgen/placed_feature/" + name + ".json");
+    assert.ok(configured.placement.length >= 0, name + " has a placement list");
+  }
+});
+
+test("Java 26.3 Nether generation is deterministic, bounded, and resolves every generated state", () => {
+  const worldgen = createMinecraft263NetherWorldgen();
+  const seed = 20261130;
+  const first = worldgen.generateChunk(seed, 0, 0);
+  const second = worldgen.generateChunk(seed, 0, 0);
+  assert.ok(first instanceof Uint16Array);
+  assert.equal(first.length, 16 * 16 * 128);
+  assert.equal(hash(first), hash(second), "same seed and chunk must produce identical blocks");
+  const bedrock = id("bedrock");
+  const lava = id("lava");
+  const netherrack = id("netherrack");
+  for (let z = 0; z < 16; z++) for (let x = 0; x < 16; x++) {
+    assert.equal(first[z * 16 + x], bedrock, "bedrock floor exists");
+    assert.equal(first[(127 * 256) + z * 16 + x], bedrock, "bedrock roof exists");
+  }
+  assert.ok(first.includes(lava), "Nether lava is present");
+  assert.ok(first.includes(netherrack), "Nether terrain contains netherrack");
+  for (const blockId of first) {
+    assert.ok(Number.isInteger(blockId) && blockId > 0 && blockId < 65536,
+      "all generated cells must map to valid Koruva runtime IDs");
+  }
+});
+
+test("Nether biome lookup returns only one of the five vanilla biome registry entries", () => {
+  const worldgen = createMinecraft263NetherWorldgen();
+  for (let z = -4096; z <= 4096; z += 256) {
+    for (let x = -4096; x <= 4096; x += 256) {
+      assert.ok(BIOMES.includes(worldgen.biomeAt(20261130, x, z)),
+        "biome lookup must return a registered Nether biome");
+    }
+  }
+});

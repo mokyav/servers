@@ -1946,6 +1946,13 @@ export function createWorldgen({ blocks: B, blockIds = {}, chunkSize: S, chunkVo
 }
 
 // Simplified, deterministic dimension generators; biome registry IDs are vanilla 26.3 names.
+/**
+ * @param {{blocks: Record<string, number>, blockIds?: Record<string, number>, chunkSize: number, chunkVolume: number, worldHeight: number}} options
+ * @returns {{
+ *   biomeAt: (seed: number, x: number, z: number, dimension: string, worldgenVersion?: number) => string,
+ *   generateChunk: (seed: number, cx: number, cz: number, dimension: string, worldgenVersion?: number) => Uint16Array
+ * }}
+ */
 export function createDimensionWorldgen({ blocks: B, blockIds = {}, chunkSize: S, chunkVolume: V, worldHeight: H }) {
   const netherV12 = createMinecraft263NetherWorldgen({ blocks: B, blockIds, chunkSize: S, chunkVolume: V, worldHeight: H });
   const idx = (x, y, z) => (y * S + z) * S + x, clamp = (v, a, b) => Math.max(a, Math.min(b, v));

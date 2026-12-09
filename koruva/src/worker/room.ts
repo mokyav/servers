@@ -875,7 +875,7 @@ export class Room extends DurableObject<Env> {
             const outer = findSafeSpawn({ensureChunk:()=>undefined,get:(x:number,y:number,z:number)=>{
               const cx=chunkCoord(x),cz=chunkCoord(z),key=`${cx},${cz}`;
               let generated=outerChunks.get(key);
-              if(!generated){generated=generateDimensionChunk(this.meta?.seed??1,cx,cz,DIMENSION_IDS.END);outerChunks.set(key,generated);}
+              if(!generated){generated=generateDimensionChunk(this.meta?.seed??1,cx,cz,DIMENSION_IDS.END,normalizeWorldgenVersion(this.meta?.worldgenVersion ?? LEGACY_WORLDGEN_VERSION));outerChunks.set(key,generated);}
               const edit=this.chunksForDimension(DIMENSION_IDS.END).get(key);
               const idx=localIndex(x,y,z); return edit&&edit[idx]!==NO_EDIT?edit[idx]:generated[idx]??B.AIR;
             }},{x:128,y:48,z:0},{height:WORLD_HEIGHT,searchRadius:32,isSolid:(id:number)=>!!BLOCKS[id]?.solid,isHazard:(id:number)=>BLOCKS[id]?.render==="liquid"});
@@ -1163,7 +1163,7 @@ export class Room extends DurableObject<Env> {
         const lure = getItemEnchantment(enchants, rodId, "lure");
         const now = Date.now();
         const openWater = isFishingOpenWater((x:number,y:number,z:number)=>this.blockAt(x,y,z,me.dimensionId), water.x,water.y,water.z,[...waterIds]);
-        const biome = me.dimensionId === DIMENSION_IDS.OVERWORLD ? biomeAt(this.meta?.seed ?? 1,water.x,water.z,normalizeWorldgenVersion(this.meta?.worldgenVersion ?? LEGACY_WORLDGEN_VERSION)) : dimensionBiomeAt(this.meta?.seed ?? 1,water.x,water.z,me.dimensionId);
+        const biome = me.dimensionId === DIMENSION_IDS.OVERWORLD ? biomeAt(this.meta?.seed ?? 1,water.x,water.z,normalizeWorldgenVersion(this.meta?.worldgenVersion ?? LEGACY_WORLDGEN_VERSION)) : dimensionBiomeAt(this.meta?.seed ?? 1,water.x,water.z,me.dimensionId,normalizeWorldgenVersion(this.meta?.worldgenVersion ?? LEGACY_WORLDGEN_VERSION));
         const session: FishingSession = {
           id: `bobber-${crypto.randomUUID().slice(0,12)}`, ownerKey, ownerId: me.id, dimensionId: me.dimensionId,
           x: water.x + 0.5, y: water.y + 0.88, z: water.z + 0.5, state: "waiting", castAt: now,
@@ -2638,7 +2638,7 @@ export class Room extends DurableObject<Env> {
     const version = normalizeWorldgenVersion(this.meta?.worldgenVersion ?? LEGACY_WORLDGEN_VERSION);
     const generated = id === DIMENSION_IDS.OVERWORLD
       ? generateChunk(seed, cx, cz, version)
-      : generateDimensionChunk(seed, cx, cz, id);
+      : generateDimensionChunk(seed, cx, cz, id, version);
     this.mobChunkCache.set(cacheKey, generated);
     return generated;
   }
@@ -2685,7 +2685,7 @@ export class Room extends DurableObject<Env> {
       if (!spot) continue;
       const biome = dimensionId === DIMENSION_IDS.OVERWORLD
         ? biomeAt(seed, Math.floor(spot.x), Math.floor(spot.z), worldgenVersion)
-        : dimensionBiomeAt(seed, Math.floor(spot.x), Math.floor(spot.z), dimensionId);
+        : dimensionBiomeAt(seed, Math.floor(spot.x), Math.floor(spot.z), dimensionId, worldgenVersion);
       const type = chooseNaturalMobType(daylight, Math.random, dimensionId, biome);
       if (!type) continue;
       if ([...this.mobs.values()].some(mob => mobDimensionId(mob) === dimensionId && (mob.x - spot.x) ** 2 + (mob.z - spot.z) ** 2 < 64)) continue;
@@ -3477,7 +3477,7 @@ export class Room extends DurableObject<Env> {
       if (y < 0 || y >= WORLD_HEIGHT) return B.AIR;
       const cx=chunkCoord(x),cz=chunkCoord(z),key=`${cx},${cz}`;
       let chunk=spawnChunkCache.get(key);
-      if(!chunk){chunk=target===DIMENSION_IDS.OVERWORLD?generateChunk(this.meta?.seed??1,cx,cz,normalizeWorldgenVersion(this.meta?.worldgenVersion ?? LEGACY_WORLDGEN_VERSION)):generateDimensionChunk(this.meta?.seed??1,cx,cz,target);spawnChunkCache.set(key,chunk);}
+      if(!chunk){chunk=target===DIMENSION_IDS.OVERWORLD?generateChunk(this.meta?.seed??1,cx,cz,normalizeWorldgenVersion(this.meta?.worldgenVersion ?? LEGACY_WORLDGEN_VERSION)):generateDimensionChunk(this.meta?.seed??1,cx,cz,target,normalizeWorldgenVersion(this.meta?.worldgenVersion ?? LEGACY_WORLDGEN_VERSION));spawnChunkCache.set(key,chunk);}
       const index=localIndex(x,y,z), edits=targetEdits.get(key);
       return edits && edits[index]!==NO_EDIT ? edits[index] : chunk[index] ?? B.AIR;
     } }, mapped, {

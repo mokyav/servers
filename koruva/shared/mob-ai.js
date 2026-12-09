@@ -138,6 +138,13 @@ function hash(s){let h=2166136261;for(let i=0;i<s.length;i++){h^=s.charCodeAt(i)
 function dist2(m,p){const x=p.p[0]-m.x,z=p.p[2]-m.z;return x*x+z*z;}
 export function createMob(type,id,x,y,z,yaw=0){const d=type==="end_crystal"?END_CRYSTAL_PROFILE:MOB_PROFILES[type];if(!d)throw new TypeError("unknown mob type");return{id:String(id).slice(0,64),type,x:finite(x),y:finite(y,1),z:finite(z),yaw:finite(yaw),health:d.maxHealth,maxHealth:d.maxHealth,state:"idle",attackAt:0,wanderYaw:finite(yaw),nextThinkAt:0,fuse:0,pushVx:0,pushVz:0};}
 function validPlayers(ps){return ps.filter(p=>p&&typeof p.id==="string"&&Array.isArray(p.p)&&p.p.length>=3&&p.p.every(Number.isFinite)&&!p.dead&&p.gameMode!=="creative"&&p.gameMode!=="spectator");}
+const preparedMobActorLists = new WeakSet();
+/** Build one immutable-by-convention actor snapshot and reuse it across all Mob steps in a server tick. */
+export function prepareMobActors(players){
+ const actors=validPlayers(Array.isArray(players)?players:[]);
+ preparedMobActorLists.add(actors);
+ return actors;
+}
 const solid=(fn,x,y,z)=>typeof fn==="function"&&!!fn(Math.floor(x),Math.floor(y),Math.floor(z));
 function canOccupy(fn,x,y,z,h){return!solid(fn,x,y+.05,z)&&!solid(fn,x,y+Math.max(.2,h-.15),z);}
 function move(m,yaw,distance,height,solidAt){if(distance<=0)return false;const dx=Math.sin(yaw)*distance,dz=Math.cos(yaw)*distance,nx=m.x+dx,nz=m.z+dz;if(canOccupy(solidAt,nx,m.y,nz,height)){m.x=nx;m.z=nz;return true;}const up=Math.floor(m.y+.05)+1;if(canOccupy(solidAt,nx,up,nz,height)&&solid(solidAt,nx,up-.05,nz)){m.x=nx;m.z=nz;m.y=up;return true;}const sx=m.x,sz=m.z;if(canOccupy(solidAt,nx,m.y,m.z,height))m.x=nx;if(canOccupy(solidAt,m.x,m.y,nz,height))m.z=nz;return Math.hypot(m.x-sx,m.z-sz)>=distance*.35;}
@@ -165,7 +172,7 @@ function hasLineOfSight(m, target, mobHeight, solidAt) {
 /** Server-authoritative coarse AI; caller applies emitted damage and persists state. */
 export function stepMobAI(input,players,dtSeconds,nowMs,solidAt=()=>false){const d=input?.type==="end_crystal"?END_CRYSTAL_PROFILE:MOB_PROFILES[input?.type];if(!d)return{mob:input,attacks:[],projectiles:[],remove:false,changed:false};
  const m={...input,x:finite(input.x),y:finite(input.y,1),z:finite(input.z),yaw:finite(input.yaw),health:clamp(finite(input.health,d.maxHealth),0,d.maxHealth),maxHealth:d.maxHealth,state:input.state||"idle",attackAt:finite(input.attackAt),wanderYaw:finite(input.wanderYaw,input.yaw||0),nextThinkAt:finite(input.nextThinkAt),fuse:clamp(finite(input.fuse),0,1.5),pushVx:clamp(finite(input.pushVx),-3,3),pushVz:clamp(finite(input.pushVz),-3,3)};
- const before=[m.angryUntil,m.x,m.y,m.z,m.yaw,m.state,m.attackAt,m.wanderYaw,m.nextThinkAt,m.fuse,m.targetId,m.dragonPhase,m.dragonOrbit,m.pushVx,m.pushVz],dt=clamp(finite(dtSeconds),0,.25),now=finite(nowMs),actors=validPlayers(Array.isArray(players)?players:[]),attacks=[],projectiles=[];let remove=false;
+ const before=[m.angryUntil,m.x,m.y,m.z,m.yaw,m.state,m.attackAt,m.wanderYaw,m.nextThinkAt,m.fuse,m.targetId,m.dragonPhase,m.dragonOrbit,m.pushVx,m.pushVz],dt=clamp(finite(dtSeconds),0,.25),now=finite(nowMs),actors=Array.isArray(players)?(preparedMobActorLists.has(players)?players:validPlayers(players)):[],attacks=[],projectiles=[];let remove=false;
  let target=null;
  if(d.neutral){if(finite(m.angryUntil)>now){const t=actors.find(p=>p.id===m.angryTargetId);if(t&&dist2(m,t)<=32*32)target=t;}if(!target&&m.angryUntil){m.angryUntil=0;delete m.angryTargetId;}}
  else if(d.kind!=="passive")target=nearest(m,actors,m.type==="ender_dragon"?128:24);

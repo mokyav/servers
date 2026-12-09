@@ -483,8 +483,7 @@ test("v11 cave wall attachments use valid block-state faces and never wrap at ch
     west: [-1,0,0], up: [0,1,0], down: [0,-1,0],
   };
   let lichenCount = 0, veinCount = 0;
-  for (let cz=-1; cz<=1; cz++) for (let cx=-1; cx<=1; cx++) {
-    const chunk = genV11_128.generateChunk(seed,cx,cz,11);
+  const inspectChunk = chunk => {
     for (let y=2; y<H128-2; y++) for (let z=0; z<S; z++) for (let x=0; x<S; x++) {
       const state = MINECRAFT_BLOCK_STATE_BY_RUNTIME_ID[chunk[idx128(x,y,z)]];
       if (!state || !Object.hasOwn(supports,state.token)) continue;
@@ -502,6 +501,33 @@ test("v11 cave wall attachments use valid block-state faces and never wrap at ch
         assert.ok(neighbour && supports[state.token].has(neighbour.token),
           `${state.token} face ${face} must point to an allowed support block, got ${neighbour?.token}`);
       }
+    }
+  };
+  for (let cz=-1; cz<=1; cz++) for (let cx=-1; cx<=1; cx++) {
+    inspectChunk(genV11_128.generateChunk(seed,cx,cz,11));
+  }
+
+  // The deep-dark climate point is geographically sparse. Probe actual chunks
+  // around several source-climate locations instead of assuming it exists near
+  // world origin; the climate selector test above separately checks all points.
+  if (veinCount === 0) {
+    const candidateSeeds = [20261205,20261222,20261306,20270101,20261209,20261213];
+    const candidates = [];
+    outer: for (const sampleSeed of candidateSeeds) {
+      for (let z=-8192; z<=8192; z+=512) for (let x=-8192; x<=8192; x+=512) {
+        if (genV11_128.caveBiomeAt(sampleSeed,x,17,z,11) !== "deep_dark") continue;
+        if (candidates.every(p => p.seed !== sampleSeed || Math.hypot(p.x-x,p.z-z) > 1024)) {
+          candidates.push({seed:sampleSeed,x,z});
+          if (candidates.length >= 3) break outer;
+        }
+      }
+    }
+    for (const point of candidates) {
+      const centerCx = Math.floor(point.x/S), centerCz = Math.floor(point.z/S);
+      for (let cz=centerCz-1; cz<=centerCz+1; cz++) for (let cx=centerCx-1; cx<=centerCx+1; cx++) {
+        inspectChunk(genV11_128.generateChunk(point.seed,cx,cz,11));
+      }
+      if (veinCount > 0) break;
     }
   }
   assert.ok(lichenCount > 0, "v11 should generate supported glow lichen");

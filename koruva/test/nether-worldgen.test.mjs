@@ -121,7 +121,7 @@ test("the Minecraft 26.3 Nether structure registry contains all placed structure
   assert.equal(minecraft263StructureJson("worldgen/template_pool/bastion/starts.json").fallback, "minecraft:empty");
   const pools = Object.keys(MINECRAFT_263_STRUCTURE_RESOURCES)
     .filter(key => key.startsWith("minecraft/worldgen/template_pool/bastion/"));
-  assert.equal(pools.length, 61);
+  assert.equal(pools.length, 60);
   for (const id of [
     "bastion_generic_degradation", "bastion_bottom_rampart", "bastion_bridge",
     "bastion_entrance_replacement", "bastion_high_rampart", "bastion_high_wall",

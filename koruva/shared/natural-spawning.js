@@ -116,15 +116,19 @@ export function shouldDespawnNaturalMob(mob, players, maxDistance = NATURAL_MOB_
     || ![mob.x, mob.y, mob.z].every(Number.isFinite)
     || !Number.isFinite(maxDistance) || maxDistance <= 0 || maxDistance > 10_000) return false;
   const dimensionId = normalizeDimensionId(mob.dimensionId ?? DIMENSION_IDS.OVERWORLD);
-  const candidates = players.filter((player) => player && player.dead !== true
-    && Array.isArray(player.p) && player.p.length >= 3 && player.p.slice(0, 3).every(Number.isFinite)
-    && normalizeDimensionId(player.dimensionId ?? DIMENSION_IDS.OVERWORLD) === dimensionId);
-  if (!candidates.length) return false;
   const maxDistanceSquared = maxDistance * maxDistance;
-  return candidates.every((player) => {
+  let foundCandidate = false;
+  // Iterate directly instead of allocating a filtered player array for every Mob.
+  for (const player of players) {
+    if (!player || player.dead === true || !Array.isArray(player.p) || player.p.length < 3
+      || !Number.isFinite(player.p[0]) || !Number.isFinite(player.p[1]) || !Number.isFinite(player.p[2])) continue;
+    const playerDimension = player.dimensionId ?? DIMENSION_IDS.OVERWORLD;
+    if (playerDimension !== dimensionId && normalizeDimensionId(playerDimension) !== dimensionId) continue;
+    foundCandidate = true;
     const dx = player.p[0] - mob.x, dy = player.p[1] - mob.y, dz = player.p[2] - mob.z;
-    return dx * dx + dy * dy + dz * dz > maxDistanceSquared;
-  });
+    if (dx * dx + dy * dy + dz * dz <= maxDistanceSquared) return false;
+  }
+  return foundCandidate;
 }
 
 function isEligiblePlayer(player) {

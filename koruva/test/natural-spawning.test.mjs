@@ -68,7 +68,7 @@ test("worker runs Mob ticks in empty rooms and persists/broadcasts natural spawn
   assert.match(room, /if \(online\.length && ticks > 0\) \{/);
   assert.match(room, /trySpawnNaturalMob\(now, online\)/);
   assert.match(room, /for \(const dimensionId of NATURAL_MOB_DIMENSIONS\)/);
-  assert.match(room, /dimensionBiomeAt\(seed, Math.floor\(spot.x\), Math.floor\(spot.z\), dimensionId\)/);
+  assert.match(room, /dimensionBiomeAt\(seed, Math.floor\(spot.x\), Math.floor\(spot.z\), dimensionId, worldgenVersion\)/);
   assert.match(room, /this\.broadcastDimension\(\{ t: "mob", mob \}, dimensionId\)/);
   assert.match(room, /spawned \|\| now - this\.lastMobPersistAt/);
   assert.match(room, /shouldDespawnNaturalMob\(mobForTick/);

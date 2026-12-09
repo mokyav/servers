@@ -228,6 +228,35 @@ ok(hostState.fallFlying
   && !host.inbox.slice(flightInboxStart).some((m: any) => m.t === "teleport"),
   "Elytra keeps the fixed-tick client prediction without a second server simulation or correction stutter");
 
+// Sub-50ms packets must use their real elapsed time for speed validation.
+const flightSpeedStart = [...hostState.p];
+hostState.lastPosAt = Date.now() - 16;
+const tooFastFlight = [flightSpeedStart[0] + 1, flightSpeedStart[1], flightSpeedStart[2]];
+const fastFlightInboxStart = host.inbox.length;
+await hroom.webSocketMessage(host, JSON.stringify({
+  t: "pos", p: tooFastFlight, r: [0, 0], fallFlying: true, flightStrafe: 0,
+}));
+ok(hostState.p.join() === flightSpeedStart.join()
+  && host.inbox.slice(fastFlightInboxStart).some((m: any) => m.t === "teleport"),
+  "Elytra speed checks use actual packet elapsed time instead of a 50ms minimum");
+
+// A valid high-speed segment still cannot tunnel through a solid block.
+const collisionStart = [...hostState.p];
+const wallX = Math.floor(collisionStart[0] + 0.3) + 1;
+const wallY = Math.floor(collisionStart[1] + 0.9);
+const wallZ = Math.floor(collisionStart[2]);
+ok(await hroom.applyEdit(wallX, wallY, wallZ, B.STONE, hi.dimensionId), "Elytra collision test places a wall");
+hostState.lastPosAt = Date.now() - 100;
+const throughWall = [collisionStart[0] + 3, collisionStart[1], collisionStart[2]];
+const wallInboxStart = host.inbox.length;
+await hroom.webSocketMessage(host, JSON.stringify({
+  t: "pos", p: throughWall, r: [0, 0], fallFlying: true, flightStrafe: 0,
+}));
+ok(hostState.p.join() === collisionStart.join()
+  && host.inbox.slice(wallInboxStart).some((m: any) => m.t === "teleport"),
+  "Elytra movement cannot tunnel through a wall between the previous and next positions");
+await hroom.applyEdit(wallX, wallY, wallZ, B.AIR, hi.dimensionId);
+
 // Rejected speed-hack positions must not grant fall velocity or mutate movement flags.
 const guestState = hroom.player(guest);
 guestState.verticalVelocity = -0.25;

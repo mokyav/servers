@@ -1251,10 +1251,12 @@ export function createWorldgen({ blocks: B, blockIds = {}, chunkSize: S, chunkVo
       if (!faceStateCache.has(key)) faceStateCache.set(key, variant(name,state));
       return faceStateCache.get(key);
     };
-    const pointedUp = ["base","middle","tip"].map(thickness => variant("pointed_dripstone",{thickness,vertical_direction:"up"}));
-    const pointedDown = ["base","middle","tip"].map(thickness => variant("pointed_dripstone",{thickness,vertical_direction:"down"}));
-    const sulfurUp = ["base","middle","tip"].map(thickness => variant("sulfur_spike",{thickness,vertical_direction:"up"}));
-    const sulfurDown = ["base","middle","tip"].map(thickness => variant("sulfur_spike",{thickness,vertical_direction:"down"}));
+    // These are the exact thickness states present in the supplied 26.3 blockstates.
+    const thicknesses = ["base","frustum","middle","tip"];
+    const pointedUp = thicknesses.map(thickness => variant("pointed_dripstone",{thickness,vertical_direction:"up"}));
+    const pointedDown = thicknesses.map(thickness => variant("pointed_dripstone",{thickness,vertical_direction:"down"}));
+    const sulfurUp = thicknesses.map(thickness => variant("sulfur_spike",{thickness,vertical_direction:"up"}));
+    const sulfurDown = thicknesses.map(thickness => variant("sulfur_spike",{thickness,vertical_direction:"down"}));
     const vineHead = berries => variant("cave_vines",{berries:berries ? "true" : "false"}) || caveVines;
     const vineBody = berries => variant("cave_vines_plant",{berries:berries ? "true" : "false"}) || caveVinesPlant;
 
@@ -1268,7 +1270,12 @@ export function createWorldgen({ blocks: B, blockIds = {}, chunkSize: S, chunkVo
         if (yy < 2 || yy >= H - 2) break;
         const target = idx(x,yy,z);
         if (data[target] !== B.AIR) break;
-        const thickness = length === 1 ? 2 : step === 0 ? 0 : step === length - 1 ? 2 : 1;
+        // Vanilla-like chain: a lone point uses tip; longer chains start at
+        // base, transition through frustum, then middle, and end at tip.
+        const thickness = length === 1 ? 3
+          : step === 0 ? 0
+            : step === length - 1 ? 3
+              : length >= 4 && step === 1 ? 1 : 2;
         const stateId = variants[thickness];
         if (!stateId) break;
         data[target] = stateId;

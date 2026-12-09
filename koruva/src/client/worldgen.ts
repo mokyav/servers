@@ -15,5 +15,5 @@ export function treeAt(seed:number,x:number,z:number,h:number,version: number = 
 export function caveBiomeAt(seed:number,x:number,y:number,z:number,version: number = WORLDGEN_VERSION):string{return generator.caveBiomeAt(seed,x,y,z,normalizeWorldgenVersion(version));}
 export function caveAt(seed:number,x:number,y:number,z:number):boolean{return generator.caveAt(seed,x,y,z);}
 export function generateChunk(seed:number,cx:number,cz:number,version: number = WORLDGEN_VERSION):Uint16Array{return generator.generateChunk(seed,cx,cz,normalizeWorldgenVersion(version));}
-export function generateDimensionChunk(seed:number,cx:number,cz:number,dimension:string):Uint16Array{return dimensionGenerator.generateChunk(seed,cx,cz,normalizeDimensionId(dimension));}
-export function dimensionBiomeAt(seed:number,x:number,z:number,dimension:string):string{return dimensionGenerator.biomeAt(seed,x,z,normalizeDimensionId(dimension));}
+export function generateDimensionChunk(seed:number,cx:number,cz:number,dimension:string,version:number=WORLDGEN_VERSION):Uint16Array{return dimensionGenerator.generateChunk(seed,cx,cz,normalizeDimensionId(dimension),normalizeWorldgenVersion(version));}
+export function dimensionBiomeAt(seed:number,x:number,z:number,dimension:string,version:number=WORLDGEN_VERSION):string{return dimensionGenerator.biomeAt(seed,x,z,normalizeDimensionId(dimension),normalizeWorldgenVersion(version));}

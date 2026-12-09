@@ -4,7 +4,7 @@ import { createMinecraft263CaveNoises } from "../../shared/minecraft-26.3-cave-d
 import { createMinecraft263Aquifer } from "../../shared/minecraft-26.3-aquifer.js";
 import { END_CENTER_SURFACE_Y, END_CONTINENT_RADIUS, END_OUTER_ISLAND_MIN_DISTANCE } from "../../shared/dimensions.js";
 
-const LEGACY_WORLDGEN_VERSION = 1, WORLDGEN_VERSION = 10;
+const LEGACY_WORLDGEN_VERSION = 1, WORLDGEN_VERSION = 11;
 
 // Source bounds from the supplied Minecraft Java 26.3 overworld noise settings.
 export const MINECRAFT_263_WORLD_BOUNDS = Object.freeze({ minY: -64, maxY: 319, height: 384, localMinY: 0, localMaxY: 127, localHeight: 128, verticalScale: 3 });
@@ -139,7 +139,7 @@ function noise3(s, x, y, z) {
   return lerp(lerp(lerp(a, b, fx), lerp(c, d, fx), fy), lerp(lerp(e, f, fx), lerp(g, h, fx), fy), fz);
 }
 export { LEGACY_WORLDGEN_VERSION, WORLDGEN_VERSION };
-export function normalizeWorldgenVersion(v) { return v === 1 ? 1 : v === 2 ? 2 : v === 3 ? 3 : v === 4 ? 4 : v === 5 ? 5 : v === 6 ? 6 : v === 7 ? 7 : v === 8 ? 8 : v === 9 ? 9 : 10; }
+export function normalizeWorldgenVersion(v) { return v === 1 ? 1 : v === 2 ? 2 : v === 3 ? 3 : v === 4 ? 4 : v === 5 ? 5 : v === 6 ? 6 : v === 7 ? 7 : v === 8 ? 8 : v === 9 ? 9 : v === 10 ? 10 : 11; }
 
 
 // Minecraft 26.3 WorldgenRandom#setLargeFeatureSeed + LegacyRandomSource.
@@ -426,6 +426,14 @@ export function createWorldgen({ blocks: B, blockIds = {}, chunkSize: S, chunkVo
     { name: "sulfur_caves", ranges: [[-1,1],[-1,1],[-0.19,0.55],[0.45,1],[0.2,0.9],[-1.1,-0.85],[0,0]] },
     { name: "deep_dark", ranges: [[-1,1],[-1,1],[-1,1],[-1,-0.375],[1.1,1.1],[-1,1],[0,0]] },
   ]);
+  // In Minecraft 26.3 dripstone caves use humidity [0.8, 1.0] (axis 1),
+  // not continentalness (axis 2). Keep the v10 point table above unchanged
+  // for saved worlds; only new v11 worlds use this corrected point.
+  const CAVE_BIOME_PARAMETER_POINTS_263_V11 = Object.freeze(
+    CAVE_BIOME_PARAMETER_POINTS_263.map(point => point.name === "dripstone_caves"
+      ? { ...point, ranges: [[-1,1],[0.8,1],[-1,1],[-1,1],[0.2,0.9],[-1,1],[0,0]] }
+      : point)
+  );
   const climateRangeDistance = (value, range) => value < range[0] ? range[0] - value : value > range[1] ? value - range[1] : 0;
   function caveBiomeAtV8(seed, x, y, z) {
     const climate = caveClimateFor(seed, x, z);
@@ -473,6 +481,32 @@ export function createWorldgen({ blocks: B, blockIds = {}, chunkSize: S, chunkVo
     const depthQuantizationTolerance =
       MINECRAFT_263_WORLD_BOUNDS.verticalScale / (2 * 128) + 1e-6;
     for (const point of CAVE_BIOME_PARAMETER_POINTS_263) {
+      const matches = point.ranges.every((range, axis) => {
+        const value = values[axis];
+        if (point.name === "deep_dark" && axis === 4) {
+          return Math.abs(value - range[0]) <= depthQuantizationTolerance;
+        }
+        return value >= range[0] && value <= range[1];
+      });
+      if (matches) return point.name;
+    }
+    return "cave";
+  }
+
+  // v11 follows the 26.3 underground parameter points, including the
+  // corrected dripstone humidity axis. As in v10, the deep-dark depth point
+  // uses only the vertical quantization tolerance introduced by the 3:1 Y map.
+  function caveBiomeAtV11(seed, x, y, z) {
+    const climate = caveClimateFor(seed, x, z);
+    const sourceY = MINECRAFT_263_WORLD_BOUNDS.minY + y * MINECRAFT_263_WORLD_BOUNDS.verticalScale;
+    const depth = 1.5 - (sourceY - MINECRAFT_263_WORLD_BOUNDS.minY) / 128;
+    const values = [
+      climate.temperature, climate.humidity, climate.continentalness,
+      climate.erosion, depth, climate.foldedWeirdness, 0,
+    ];
+    const depthQuantizationTolerance =
+      MINECRAFT_263_WORLD_BOUNDS.verticalScale / (2 * 128) + 1e-6;
+    for (const point of CAVE_BIOME_PARAMETER_POINTS_263_V11) {
       const matches = point.ranges.every((range, axis) => {
         const value = values[axis];
         if (point.name === "deep_dark" && axis === 4) {
@@ -1157,6 +1191,183 @@ export function createWorldgen({ blocks: B, blockIds = {}, chunkSize: S, chunkVo
     }
   }
 
+  function decorateCaveBiomeBlocksV11(data, caveKinds, ox, oz, seed, rockIds) {
+    const moss = block("moss_block", 0), mossCarpet = block("moss_carpet", 0);
+    const rootedDirt = block("rooted_dirt", 0), hangingRoots = block("hanging_roots", 0);
+    const sporeBlossom = block("spore_blossom", 0), clay = block("clay", 0);
+    const caveVines = block("cave_vines", 0), caveVinesPlant = block("cave_vines_plant", 0);
+    const glowLichen = block("glow_lichen", 0), sculk = block("sculk", 0);
+    const sculkVein = block("sculk_vein", 0), sculkCatalyst = block("sculk_catalyst", 0);
+    const sculkSensor = block("sculk_sensor", 0), sculkShrieker = block("sculk_shrieker", 0);
+    const dripstoneBlock = block("dripstone_block", 0);
+    const sulfur = block("sulfur", 0), cinnabar = block("cinnabar", 0);
+
+    const ids = names => new Set(names.map(name => block(name, 0)).filter(id => id > 0));
+    const glowLichenSupports = new Set([
+      ...rockIds, ...[dripstoneBlock, block("calcite",0), sulfur, cinnabar].filter(id => id > 0),
+    ]);
+    const sculkVeinSupports = new Set([
+      ...rockIds, ...[dripstoneBlock, block("calcite",0)].filter(id => id > 0),
+    ]);
+    const sturdyCeilings = new Set([
+      ...glowLichenSupports,
+      ...[block("smooth_basalt",0), block("amethyst_block",0), block("budding_amethyst",0),
+        block("clay",0), block("mud",0)].filter(id => id > 0),
+    ]);
+    const mossReplaceable = new Set([
+      ...rockIds,
+      ...[block("dirt",0), block("coarse_dirt",0), rootedDirt, block("mud",0),
+        block("grass_block",0), block("podzol",0), block("mycelium",0)].filter(id => id > 0),
+    ]);
+    const sculkReplaceable = new Set([
+      ...rockIds,
+      ...["calcite","smooth_basalt","clay","dripstone_block","end_stone","sand","red_sand",
+        "gravel","soul_sand","soul_soil","sulfur","cinnabar","sandstone","red_sandstone"]
+        .map(name => block(name,0)).filter(id => id > 0),
+    ]);
+    const sulfurSpikeSupports = new Set([sulfur, cinnabar].filter(id => id > 0));
+    const water = block("water", B.WATER);
+    const faceDirs = [
+      [1,0,0,"east"], [-1,0,0,"west"], [0,1,0,"up"],
+      [0,-1,0,"down"], [0,0,1,"south"], [0,0,-1,"north"],
+    ];
+    const inside = (x,y,z) => x >= 0 && x < S && z >= 0 && z < S && y >= 0 && y < H;
+    const localBlock = (x,y,z) => inside(x,y,z) ? data[idx(x,y,z)] : B.AIR;
+    const variant = (name,state) => {
+      const id = minecraftBlockVariantId("minecraft:" + name, state);
+      return Number.isInteger(id) && id > 0 ? id : 0;
+    };
+    const faceStateCache = new Map();
+    const faceState = (name, faces) => {
+      const state = {
+        north: faces.north ? "true" : "false",
+        south: faces.south ? "true" : "false",
+        east: faces.east ? "true" : "false",
+        west: faces.west ? "true" : "false",
+        up: faces.up ? "true" : "false",
+        down: faces.down ? "true" : "false",
+      };
+      const key = name + "|" + Object.values(state).join(",");
+      if (!faceStateCache.has(key)) faceStateCache.set(key, variant(name,state));
+      return faceStateCache.get(key);
+    };
+    const pointedUp = ["base","middle","tip"].map(thickness => variant("pointed_dripstone",{thickness,vertical_direction:"up"}));
+    const pointedDown = ["base","middle","tip"].map(thickness => variant("pointed_dripstone",{thickness,vertical_direction:"down"}));
+    const sulfurUp = ["base","middle","tip"].map(thickness => variant("sulfur_spike",{thickness,vertical_direction:"up"}));
+    const sulfurDown = ["base","middle","tip"].map(thickness => variant("sulfur_spike",{thickness,vertical_direction:"down"}));
+    const vineHead = berries => variant("cave_vines",{berries:berries ? "true" : "false"}) || caveVines;
+    const vineBody = berries => variant("cave_vines_plant",{berries:berries ? "true" : "false"}) || caveVinesPlant;
+
+    const hasWaterNear = (x,y,z) => faceDirs.some(([dx,dy,dz]) => localBlock(x+dx,y+dy,z+dz) === water);
+    const growSpike = (x,z,anchorY,supports,supportId,direction,variants,length) => {
+      if (!inside(x,anchorY,z) || !supports.has(data[idx(x,anchorY,z)])) return false;
+      const supportIndex = idx(x,anchorY,z);
+      if (supportId) data[supportIndex] = supportId;
+      for (let step = 0; step < length; step++) {
+        const yy = anchorY + direction * (step + 1);
+        if (yy < 2 || yy >= H - 2) break;
+        const target = idx(x,yy,z);
+        if (data[target] !== B.AIR) break;
+        const thickness = length === 1 ? 2 : step === 0 ? 0 : step === length - 1 ? 2 : 1;
+        const stateId = variants[thickness];
+        if (!stateId) break;
+        data[target] = stateId;
+      }
+      return true;
+    };
+
+    for (let y = 4; y < H - 2; y++) for (let z = 0; z < S; z++) for (let x = 0; x < S; x++) {
+      const i = idx(x,y,z), kind = caveKinds[i];
+      if (!kind || data[i] !== B.AIR) continue;
+      const floorIndex = idx(x,y-1,z), ceilingIndex = idx(x,y+1,z);
+      const floorBlock = data[floorIndex], ceilingBlock = data[ceilingIndex];
+      const floor = mossReplaceable.has(floorBlock);
+      const ceiling = sturdyCeilings.has(ceilingBlock);
+      const wx = ox + x, wz = oz + z;
+      const roll = rand3(seed + 18001 + kind * 31, wx, y, wz);
+
+      if (kind === 1) {
+        if (floor && moss && roll < 0.18) data[floorIndex] = moss;
+        else if (floor && mossCarpet && roll < 0.235) data[i] = mossCarpet;
+        else if (floor && rootedDirt && roll > 0.86 && roll < 0.90) {
+          data[floorIndex] = rootedDirt;
+          if (hangingRoots && y > 5 && data[idx(x,y-2,z)] === B.AIR) data[idx(x,y-2,z)] = hangingRoots;
+        }
+        if (floor && clay && hasWaterNear(x,y-1,z) && rand3(seed+18007,wx,y,wz) < 0.12) data[floorIndex] = clay;
+        if (ceiling && sporeBlossom && rand3(seed+18011,wx,y,wz) > 0.986) data[i] = sporeBlossom;
+        else if (ceiling && hangingRoots && rand3(seed+18013,wx,y,wz) < 0.035) {
+          const length = 1 + Math.floor(rand3(seed+18017,wx,y,wz) * 4);
+          for (let step = 0; step < length && y-step > 2; step++) {
+            const vi = idx(x,y-step,z);
+            if (data[vi] !== B.AIR) break;
+            data[vi] = hangingRoots;
+          }
+        } else if (ceiling && caveVines && caveVinesPlant && rand3(seed+18019,wx,y,wz) < 0.052) {
+          const length = 2 + Math.floor(rand3(seed+18023,wx,y,wz) * 5);
+          const berries = rand3(seed+18029,wx,y,wz) < 0.22;
+          data[i] = vineHead(berries);
+          for (let step = 1; step < length && y-step > 2; step++) {
+            const vi = idx(x,y-step,z);
+            if (data[vi] !== B.AIR) break;
+            data[vi] = vineBody(berries);
+          }
+        }
+      } else if (kind === 2) {
+        if (rockIds.has(floorBlock) && dripstoneBlock && roll < 0.045) {
+          const length = 1 + Math.floor(rand3(seed+18031,wx,y,wz) * 4);
+          growSpike(x,z,y-1,rockIds,dripstoneBlock,1,pointedUp,length);
+        } else if (rockIds.has(ceilingBlock) && dripstoneBlock && roll > 0.955) {
+          const length = 1 + Math.floor(rand3(seed+18037,wx,y,wz) * 5);
+          growSpike(x,z,y+1,rockIds,dripstoneBlock,-1,pointedDown,length);
+        }
+      } else if (kind === 3) {
+        if (sculkReplaceable.has(floorBlock) && sculk && roll < 0.12) {
+          data[floorIndex] = sculkCatalyst && roll > 0.108 ? sculkCatalyst : sculk;
+        }
+        if (sculkReplaceable.has(floorBlock) && sculkSensor && roll > 0.994) data[floorIndex] = sculkSensor;
+        if (sculkReplaceable.has(floorBlock) && sculkShrieker && roll > 0.9985) data[floorIndex] = sculkShrieker;
+      } else if (kind === 4) {
+        if (rockIds.has(floorBlock) && sulfur && roll < 0.13) data[floorIndex] = sulfur;
+        if (sulfur && roll > 0.92) {
+          const length = 1 + Math.floor(rand3(seed+18041,wx,y,wz) * 3);
+          growSpike(x,z,y-1,new Set([...rockIds,sulfur,cinnabar]),sulfur,1,sulfurUp,length);
+        } else if (sulfur && roll < 0.08 && ceiling) {
+          const length = 1 + Math.floor(rand3(seed+18043,wx,y,wz) * 3);
+          growSpike(x,z,y+1,new Set([...rockIds,sulfur,cinnabar]),sulfur,-1,sulfurDown,length);
+        }
+      }
+
+      if (data[i] !== B.AIR) continue;
+      const lichenFaces = Object.create(null);
+      const veinFaces = Object.create(null);
+      for (const [dx,dy,dz,face] of faceDirs) {
+        const nx = x+dx, ny = y+dy, nz = z+dz;
+        // Do not let a local x/z overflow wrap into an unrelated row or height.
+        // A neighbouring chunk is not available to this synchronous chunk pass,
+        // so its face is left unset rather than guessed.
+        if (!inside(nx,ny,nz)) continue;
+        const support = data[idx(nx,ny,nz)];
+        if (glowLichenSupports.has(support)
+          && rand3(seed+18047+face.length*17,wx+dx*3,y+dy*5,wz+dz*7) < 0.38) {
+          lichenFaces[face] = true;
+        }
+        if (sculkVeinSupports.has(support)
+          && rand3(seed+18051+face.length*19,wx+dx*5,y+dy*3,wz+dz*11) < 0.38) {
+          veinFaces[face] = true;
+        }
+      }
+      if (kind === 3 && sculkVein && Object.keys(veinFaces).length
+        && rand3(seed+18053,wx,y,wz) < 0.48) {
+        const stateId = faceState("sculk_vein",veinFaces);
+        if (stateId) data[i] = stateId;
+      } else if (glowLichen && Object.keys(lichenFaces).length
+        && rand3(seed+18059,wx,y,wz) < 0.24) {
+        const stateId = faceState("glow_lichen",lichenFaces);
+        if (stateId) data[i] = stateId;
+      }
+    }
+  }
+
   function decorateCaveBiomeBlocksV5(data, caveKinds, ox, oz, seed, rockIds) {
     const moss = block("moss_block", 0), mossCarpet = block("moss_carpet", 0);
     const rootedDirt = block("rooted_dirt", 0), hangingRoots = block("hanging_roots", 0);
@@ -1329,7 +1540,7 @@ export function createWorldgen({ blocks: B, blockIds = {}, chunkSize: S, chunkVo
     // CaveWorldCarver/CanyonWorldCarver stage runs below. This keeps the existing
     // cavern volume while adding vanilla cheese caverns, spaghetti, noodle and pillars.
     const caveAt = version >= 6 ? caveV6 : caveV4;
-    const caveBiomeSelector = version >= 10 ? caveBiomeAtV10 : version >= 9 ? caveBiomeAtV9 : version >= 8 ? caveBiomeAtV8 : caveBiomeAtV4;
+    const caveBiomeSelector = version >= 11 ? caveBiomeAtV11 : version >= 10 ? caveBiomeAtV10 : version >= 9 ? caveBiomeAtV9 : version >= 8 ? caveBiomeAtV8 : caveBiomeAtV4;
     const aquifer = version >= 8 ? aquiferFor(seed) : null;
     const fluidFor = aquifer ? (x, y, z) => aquifer.computeSubstance(x, y, z, 0) : null;
     for (let z = 0; z < S; z++) for (let x = 0; x < S; x++) {
@@ -1374,9 +1585,13 @@ export function createWorldgen({ blocks: B, blockIds = {}, chunkSize: S, chunkVo
       generateOreVeinsV4(data, ox, oz, seed, cx, cz, surfaceHeights, caveAt);
     }
 
-    // Detailed cave-biome vegetation, wall attachments, and supported formations.
-    if (version >= 5) decorateCaveBiomeBlocksV5(data, caveKinds, ox, oz, seed, rockIds);
-    decorateCavesV4(data, caveKinds, ox, oz, seed, rockIds);
+    // v11 uses bounds-safe, support-tag-aware block states. Older saved versions
+    // retain their original decoration path and byte-for-byte generation.
+    if (version >= 11) decorateCaveBiomeBlocksV11(data, caveKinds, ox, oz, seed, rockIds);
+    else {
+      if (version >= 5) decorateCaveBiomeBlocksV5(data, caveKinds, ox, oz, seed, rockIds);
+      decorateCavesV4(data, caveKinds, ox, oz, seed, rockIds);
+    }
 
     for (let z = oz - 2; z < oz + S + 2; z++) for (let x = ox - 2; x < ox + S + 2; x++) {
       const h = heightAt(seed, x, z), biome = biomeAt(seed, x, z, WORLDGEN_VERSION);
@@ -1680,8 +1895,9 @@ export function createWorldgen({ blocks: B, blockIds = {}, chunkSize: S, chunkVo
   }
   function caveBiomeAt(seed, x, y, z, version = WORLDGEN_VERSION) {
     const normalized = normalizeWorldgenVersion(version);
-    return normalized >= 10 ? caveBiomeAtV10(seed, x, y, z)
-      : normalized >= 9 ? caveBiomeAtV9(seed, x, y, z)
+    return normalized >= 11 ? caveBiomeAtV11(seed, x, y, z)
+      : normalized >= 10 ? caveBiomeAtV10(seed, x, y, z)
+        : normalized >= 9 ? caveBiomeAtV9(seed, x, y, z)
         : normalized >= 8 ? caveBiomeAtV8(seed, x, y, z)
           : caveBiomeAtV4(seed, x, y, z);
   }

@@ -1137,12 +1137,18 @@ export function createWorldgen({ blocks: B, blockIds = {}, chunkSize: S, chunkVo
           if (d2 < 7.2 || d2 >= 9.2 || rand3(seed + 17013, x, y, z) > 0.24) continue;
           const lx = x - ox, lz = z - oz;
           if (lx < 0 || lx >= S || lz < 0 || lz >= S) continue;
-          const innerDirs = dirs.filter(([vx, vy, vz]) => {
+          const supportIndex = idx(lx, y, lz);
+          // A geode's curved shell can overlap pre-carved air. Only budding
+          // amethyst is a valid growth support; do not leave floating clusters
+          // just because the adjacent cavity cell happens to be empty.
+          if (data[supportIndex] !== budding) continue;
+          const innerDirs = dirs.map(([vx, vy, vz, facing]) => {
             const nx = x + vx, ny = y + vy, nz = z + vz;
             const ndx = (nx - cx) / 1.02, ndy = (ny - cy) / 0.94, ndz = (nz - cz) / 1.02;
-            return ndx * ndx + ndy * ndy + ndz * ndz < 7.0;
-          });
-          for (const [vx, vy, vz, facing] of innerDirs) {
+            return { vx, vy, vz, facing, distance: ndx * ndx + ndy * ndy + ndz * ndz };
+          }).filter(direction => direction.distance < 7.0)
+            .sort((a, b) => a.distance - b.distance);
+          for (const { vx, vy, vz, facing } of innerDirs) {
             const nx = x + vx, ny = y + vy, nz = z + vz;
             if (ny < 2 || ny >= H - 2) continue;
             const nlx = nx - ox, nlz = nz - oz;

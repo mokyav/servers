@@ -189,6 +189,15 @@ await hroom.webSocketMessage(host, JSON.stringify({ t: "chat", text: "/give @s d
 const swordId = MINECRAFT_ITEM_TO_RUNTIME_ID["minecraft:diamond_sword"];
 const swordInventory = host.inbox.filter((m: any) => m.t === "inventory").pop();
 ok(swordId > 0 && swordInventory?.counts?.[swordId] === 3, "非ブロックアイテムを /give で所持できる");
+const stoneId = MINECRAFT_ITEM_TO_RUNTIME_ID["minecraft:stone"];
+await hroom.webSocketMessage(host, JSON.stringify({ t: "chat", text: "/give @s stone 3" }));
+const bareStoneInventory = host.inbox.filter((m: any) => m.t === "inventory").pop();
+ok(stoneId > 0 && bareStoneInventory?.counts?.[stoneId] === 3,
+  "通常の /give は minecraft: を付けずにアイテムを指定できる");
+await hroom.webSocketMessage(host, JSON.stringify({ t: "chat", text: "/give @s minecraft:stone 2" }));
+const namespacedStoneInventory = host.inbox.filter((m: any) => m.t === "inventory").pop();
+ok(namespacedStoneInventory?.counts?.[stoneId] === 5,
+  "旧 minecraft: 付きIDも後方互換で受け付ける");
 await hroom.webSocketMessage(host, JSON.stringify({ t: "chat", text: "/give @s potion_swiftness 1" }));
 const swiftnessPotionId = POTION_VARIANT_ITEM_IDS.potion_swiftness;
 await hroom.webSocketMessage(host, JSON.stringify({ t: "use-item", itemId: swiftnessPotionId }));
@@ -200,6 +209,76 @@ ok(potionInventory?.counts?.[swiftnessPotionId] === 0 && potionInventory?.counts
 const hostState = hroom.player(host);
 await hroom.webSocketMessage(host, JSON.stringify({ t: "pos", p: [...hostState.p], r: [0, 0], sneak: true }));
 ok(guest.inbox.some((m: any) => m.t === "pos" && m.sneak === true), "スニーク状態がマルチへ同期される");
+
+// Elytra positions are already integrated by the client's fixed 20 TPS clock.
+// Packet arrival time must not trigger a second, variable-dt server integration.
+const elytraId = MINECRAFT_ITEM_TO_RUNTIME_ID["minecraft:elytra"];
+hostState.armorSlots[1] = elytraId;
+hostState.elytraDamage = 0;
+hostState.fallFlying = false;
+const flightStart = [...hostState.p];
+const predictedFlightPosition = [flightStart[0] + 0.1, flightStart[1], flightStart[2]];
+hostState.lastPosAt = Date.now() - 50;
+const flightInboxStart = host.inbox.length;
+await hroom.webSocketMessage(host, JSON.stringify({
+  t: "pos", p: predictedFlightPosition, r: [0, 0], fallFlying: true, flightStrafe: 0,
+}));
+ok(hostState.fallFlying
+  && hostState.p.every((value: number, axis: number) => Math.abs(value - predictedFlightPosition[axis]) < 1e-6)
+  && !host.inbox.slice(flightInboxStart).some((m: any) => m.t === "teleport"),
+  "Elytra keeps the fixed-tick client prediction without a second server simulation or correction stutter");
+
+// Sub-50ms packets must use their real elapsed time for speed validation.
+const flightSpeedStart = [...hostState.p];
+hostState.lastPosAt = Date.now() - 16;
+const tooFastFlight = [flightSpeedStart[0] + 1, flightSpeedStart[1], flightSpeedStart[2]];
+const fastFlightInboxStart = host.inbox.length;
+await hroom.webSocketMessage(host, JSON.stringify({
+  t: "pos", p: tooFastFlight, r: [0, 0], fallFlying: true, flightStrafe: 0,
+}));
+ok(hostState.p.join() === flightSpeedStart.join()
+  && host.inbox.slice(fastFlightInboxStart).some((m: any) => m.t === "teleport"),
+  "Elytra speed checks use actual packet elapsed time instead of a 50ms minimum");
+
+// A valid high-speed segment still cannot tunnel through a solid block.
+const collisionStart = [...hostState.p];
+const wallX = Math.floor(collisionStart[0] + 0.3) + 1;
+const wallY = Math.floor(collisionStart[1] + 0.9);
+const wallZ = Math.floor(collisionStart[2]);
+const previousWallBlock = hroom.blockAt(wallX, wallY, wallZ, hi.dimensionId);
+ok(await hroom.applyEdit(wallX, wallY, wallZ, B.STONE, hi.dimensionId), "Elytra collision test places a wall");
+hostState.lastPosAt = Date.now() - 100;
+const throughWall = [collisionStart[0] + 3, collisionStart[1], collisionStart[2]];
+const wallInboxStart = host.inbox.length;
+await hroom.webSocketMessage(host, JSON.stringify({
+  t: "pos", p: throughWall, r: [0, 0], fallFlying: true, flightStrafe: 0,
+}));
+ok(hostState.p.join() === collisionStart.join()
+  && host.inbox.slice(wallInboxStart).some((m: any) => m.t === "teleport"),
+  "Elytra movement cannot tunnel through a wall between the previous and next positions");
+await hroom.applyEdit(wallX, wallY, wallZ, previousWallBlock, hi.dimensionId);
+
+// A clear high-altitude glide should reuse block checks across overlapping AABB samples.
+const lookupTestStart = [...hostState.p];
+const originalBlockAt = (hroom as any).blockAt.bind(hroom);
+let sweepBlockLookups = 0;
+(hroom as any).blockAt = (...args: any[]) => {
+  sweepBlockLookups += 1;
+  return originalBlockAt(...args);
+};
+hostState.p = [lookupTestStart[0], 200, lookupTestStart[2]];
+hostState.lastPosAt = Date.now() - 50;
+const clearGlideTarget = [hostState.p[0] + 2, hostState.p[1], hostState.p[2]];
+await hroom.webSocketMessage(host, JSON.stringify({
+  t: "pos", p: clearGlideTarget, r: [0, 0], fallFlying: true, flightStrafe: 0,
+}));
+(hroom as any).blockAt = originalBlockAt;
+const clearGlideAccepted = hostState.p.join() === clearGlideTarget.join();
+ok(clearGlideAccepted && sweepBlockLookups <= 60,
+  `Elytra collision sweeping caches repeated voxel checks (observed ${sweepBlockLookups} lookups)`);
+hostState.p = lookupTestStart;
+hostState.lastPosAt = Date.now();
+
 
 // Rejected speed-hack positions must not grant fall velocity or mutate movement flags.
 const guestState = hroom.player(guest);

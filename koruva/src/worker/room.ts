@@ -8,7 +8,6 @@ import { ENCHANTMENT_MAX_LEVEL, normalizeItemEnchantments, enchantmentDamageBonu
 import { potionSpecForItemId } from "../../shared/potions.js";
 import { smithingRecipeFor } from "../../shared/processing.js";
 import { advanceFurnaceState, createFurnaceState, furnaceHasContents, insertFurnaceItems, normalizeFurnaceState, removeFurnaceItems, type FurnaceSlot, type FurnaceState, type FurnaceStation } from "../../shared/smelting.js";
-import { stepElytraPhysics } from "../../shared/elytra-physics.js";
 import { isPlayerGroundedAt } from "../../shared/player-grounding.js";
 import { fallDamageFromDistance, stepAirSupply } from "../../shared/survival-hazards.js";
 import { maxDurabilityForItemKey, shouldApplyDurabilityDamage, damageStackRecord, repairStackRecord } from "../../shared/item-durability.js";
@@ -746,7 +745,13 @@ export class Room extends DurableObject<Env> {
       }
       case "pos": {
         const now = Date.now(); const next = sanitizeVec3(msg.p, me.p);
-        const dt = Math.max(0.05, Math.min(1, (now - me.lastPosAt) / 1000));
+        // Position updates may arrive every render frame. Ignore sub-15ms duplicates
+        // and validate speed using real elapsed time, not the 50ms simulation minimum.
+        // Otherwise a client could spend the 50ms allowance on every fast packet.
+        const elapsedMs = Math.max(0, now - me.lastPosAt);
+        if (elapsedMs < 15) return;
+        const validationDt = Math.min(1, elapsedMs / 1000);
+        const dt = Math.max(0.05, validationDt);
         const distance = Math.hypot(next[0]-me.p[0], next[1]-me.p[1], next[2]-me.p[2]);
         const previousPosition: Vec3 = [...me.p];
         const wasGrounded = isPlayerGroundedAt(previousPosition, (bx, by, bz) => this.blockAt(bx, by, bz, me.dimensionId));
@@ -764,10 +769,10 @@ export class Room extends DurableObject<Env> {
         me.sprint = !!msg.sprint && !me.sneak;
         me.swimming = !!msg.swimming;
         // Exhaustion is computed from server-observed position deltas; client never sends hunger values.
-        const requestedElytra = !!msg.fallFlying && me.armorSlots[1] === (MINECRAFT_ITEM_TO_RUNTIME_ID["minecraft:elytra"] ?? -1) && me.elytraDamage < 432;
-        const maxSpeed = requestedElytra ? 44 : 24;
         const elytraId = MINECRAFT_ITEM_TO_RUNTIME_ID["minecraft:elytra"] ?? 0;
         const hasElytra = me.armorSlots[1] === elytraId && me.elytraDamage < 432;
+        const requestedElytra = !!msg.fallFlying && hasElytra && !me.swimming && me.vitals.gameMode !== "spectator";
+        const maxSpeed = requestedElytra ? 44 : 24;
         const wasFallFlying = me.fallFlying;
         const submittedDeltaY = next[1] - me.p[1];
         me.verticalVelocity = submittedDeltaY / dt;
@@ -775,30 +780,65 @@ export class Room extends DurableObject<Env> {
         else if (submittedDeltaY > 0.12) me.fallDistance = 0;
         me.fallFlying = !!msg.fallFlying && hasElytra && !me.swimming && me.vitals.gameMode !== "spectator";
         if (me.fallFlying) {
-          if (!wasFallFlying || !Array.isArray(me.elytraVelocity)) me.elytraVelocity = [
-            Math.max(-12, Math.min(12, (next[0]-previousPosition[0])/dt)),
-            Math.max(-12, Math.min(2, me.verticalVelocity ?? 0)),
-            Math.max(-12, Math.min(12, (next[2]-previousPosition[2])/dt)),
-          ];
-          const simulated = stepElytraPhysics(me.p, me.elytraVelocity, msg.r?.[0] ?? me.r[0], msg.r?.[1] ?? me.r[1], Number(msg.flightStrafe) || 0, dt);
-          let candidate = simulated.position as Vec3;
-          const blocked = (x:number,y:number,z:number) => {
-            const id=this.blockAt(Math.floor(x),Math.floor(y),Math.floor(z),me.dimensionId);
-            return id>0 && !!BLOCKS[id]?.solid;
-          };
-          const collision = blocked(candidate[0]-0.28,candidate[1]+0.15,candidate[2]-0.28) || blocked(candidate[0]+0.28,candidate[1]+0.15,candidate[2]+0.28)
-            || blocked(candidate[0],candidate[1]+1.55,candidate[2]);
-          if (collision) {
-            candidate = [me.p[0] + simulated.velocity[0]*dt*0.15, me.p[1], me.p[2] + simulated.velocity[2]*dt*0.15];
-            simulated.velocity[1]=Math.min(0,simulated.velocity[1]);
+          // The client advances Elytra travel on its fixed 20 TPS clock. Do not
+          // integrate the same movement again on the server using packet-arrival
+          // dt: jittery WebSocket intervals otherwise produce a different
+          // trajectory and periodic teleport corrections (visible as stuttering).
+          // Keep server authority with an elapsed-time speed bound and collision check.
+          if (distance > validationDt * maxSpeed + 0.2) {
+            Object.assign(me, movementStateBeforeValidation);
+            this.send(ws, { t: "teleport", p: me.p, r: me.r });
+            return;
           }
-          const correction = Math.hypot(candidate[0]-next[0],candidate[1]-next[1],candidate[2]-next[2]);
-          me.elytraVelocity = simulated.velocity as Vec3;
-          me.p = candidate;
-          if(correction>1.5) this.send(ws,{t:"teleport",p:me.p,r:me.r});
+          // Adjacent sweep samples overlap heavily. Cache voxel solidity per packet
+          // so a long, valid glide does not repeat the same chunk lookups hundreds
+          // of times while retaining the 0.2-block collision sampling interval.
+          const collisionCellCache = new Map<string, boolean>();
+          const blockedCell = (x:number,y:number,z:number) => {
+            const key = `${x},${y},${z}`;
+            const cached = collisionCellCache.get(key);
+            if (cached !== undefined) return cached;
+            const id=this.blockAt(x,y,z,me.dimensionId);
+            const solid = id>0 && !!BLOCKS[id]?.solid;
+            collisionCellCache.set(key, solid);
+            return solid;
+          };
+          // Sweep the full player AABB along the accepted segment. Checking only
+          // the destination lets a fast Elytra packet skip a one-block wall.
+          const bodyBlockedAt = (position: Vec3) => {
+            const minX=Math.floor(position[0]-0.3), maxX=Math.floor(position[0]+0.3);
+            const minY=Math.floor(position[1]+0.001), maxY=Math.floor(position[1]+1.799);
+            const minZ=Math.floor(position[2]-0.3), maxZ=Math.floor(position[2]+0.3);
+            for(let x=minX;x<=maxX;x++) for(let y=minY;y<=maxY;y++) for(let z=minZ;z<=maxZ;z++) {
+              if(blockedCell(x,y,z)) return true;
+            }
+            return false;
+          };
+          const collisionSteps=Math.max(1,Math.ceil(distance/0.2));
+          let collision=false;
+          for(let step=1;step<=collisionSteps;step++) {
+            const t=step/collisionSteps;
+            const sample:Vec3=[
+              previousPosition[0]+(next[0]-previousPosition[0])*t,
+              previousPosition[1]+(next[1]-previousPosition[1])*t,
+              previousPosition[2]+(next[2]-previousPosition[2])*t,
+            ];
+            if(bodyBlockedAt(sample)) { collision=true; break; }
+          }
+          if (collision) {
+            Object.assign(me, movementStateBeforeValidation);
+            this.send(ws, { t: "teleport", p: me.p, r: me.r });
+            return;
+          }
+          me.elytraVelocity = [
+            Math.max(-30, Math.min(30, (next[0] - previousPosition[0]) / dt)),
+            Math.max(-18, Math.min(8, me.verticalVelocity ?? 0)),
+            Math.max(-30, Math.min(30, (next[2] - previousPosition[2]) / dt)),
+          ];
+          me.p = next;
         } else {
           me.elytraVelocity = [0,0,0];
-          if (distance > dt * maxSpeed + 1 && me.vitals.gameMode !== "creative" && me.vitals.gameMode !== "spectator") {
+          if (distance > validationDt * maxSpeed + 0.2 && me.vitals.gameMode !== "creative" && me.vitals.gameMode !== "spectator") {
             Object.assign(me, movementStateBeforeValidation);
             this.send(ws,{t:"teleport",p:me.p,r:me.r}); return;
           }
@@ -3494,7 +3534,7 @@ export class Room extends DurableObject<Env> {
     if(cmd === "difficulty") { const value=(args[0]??"").toLowerCase();if(value!=="easy"&&value!=="normal"&&value!=="hard"){this.sys(ws,"使い方: /difficulty easy | normal | hard");return;}this.difficulty=value;await this.ctx.storage.put("meta",{...(this.meta??{}),difficulty:value});this.sys(ws,`難易度を ${value} にしました`);return; }
     if (cmd === "give") {
       const [who, rawItem, countRaw] = args; const itemKey = (rawItem ?? "").toLowerCase().replace(/^minecraft:/, ""); const count = Number(countRaw);
-      if (!who || !Number.isInteger(count) || count < 1 || count > 64) { this.sys(ws, "使い方: /give <player|@a|@s> <itemId|foodId> <1..64>"); return; }
+      if (!who || !Number.isInteger(count) || count < 1 || count > 64) { this.sys(ws, "使い方: /give <player|@a|@s> <itemId|foodId> <1..64> (例: stone, diamond_sword)"); return; }
       const targets = this.commandTargets(who, ws, me); if (!targets.length) { this.sys(ws, "対象プレイヤーが見つかりません"); return; }
       const food = FOOD_DEFS[itemKey];
       const resolvedItemKey = food ? FOOD_ITEM_KEYS[food.id] : itemKey;

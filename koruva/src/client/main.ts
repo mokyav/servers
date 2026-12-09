@@ -4180,8 +4180,8 @@ class Game {
     this.sky.update(this.time, this.camera, sky);
 
     this.remotes.update(dt, 0.3 + 0.7 * sky.daylight);
-    this.mobModels.update(now / 1000);
     this.mobModels.setRenderDistance?.(this.body.x, this.body.y, this.body.z, this.settings.entityRenderDistance);
+    this.mobModels.update(now / 1000, 0.3 + 0.7 * sky.daylight);
     this.projectileEntities.update();
     this.updateLocalFoodUse(dt);
     if (this.foodUseSlotKey && this.foodUseSlotKey !== `hotbar:${this.sel}`) this.stopFoodUse();

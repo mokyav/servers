@@ -9,7 +9,7 @@ import { MOB_TYPES } from "../../shared/entities";
 
 import { FOOD_DEFS } from "../../shared/food";
 
-import { commonPrefix, suggestCommand, type SuggestContext, type Suggestion } from "../../shared/commands";
+import { commonPrefix, commandItemSuggestionName, suggestCommand, type SuggestContext, type Suggestion } from "../../shared/commands";
 
 export const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -260,7 +260,7 @@ export class Chat {
   setNameProvider(fn: () => string[]) { this.nameProvider = fn; }
 
   private ctx(): SuggestContext {
-    return { players: this.nameProvider(), items: BLOCKS.slice(1).filter(b => b.itemId === b.id).map(b => b.key), foods: Object.keys(FOOD_DEFS), effects: Object.keys(EFFECT_DEFS), mobs: [...MOB_TYPES] };
+    return { players: this.nameProvider(), items: BLOCKS.slice(1).filter(b => b.itemId === b.id).map(b => commandItemSuggestionName(b.key)), foods: Object.keys(FOOD_DEFS), effects: Object.keys(EFFECT_DEFS), mobs: [...MOB_TYPES] };
   }
   private compute(input: HTMLInputElement): Suggestion | null {
     return suggestCommand(input.value, input.selectionStart ?? input.value.length, this.ctx());

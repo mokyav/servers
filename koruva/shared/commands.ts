@@ -4,6 +4,11 @@ export const GAMERULES = ["keepInventory", "pvp"] as const;
 export type GameRuleName = (typeof GAMERULES)[number];
 export const COMMANDS = ["clear", "claer", "difficulty", "dimension", "effect", "gamemode", "give", "kill", "summon", "tp"] as const;
 
+/** Keep vanilla command item IDs concise: /give uses "stone", not "minecraft:stone". */
+export function commandItemSuggestionName(key: string): string {
+  return key.replace(/^minecraft:/i, "");
+}
+
 export interface SuggestContext {
   players: string[];
   items: string[];

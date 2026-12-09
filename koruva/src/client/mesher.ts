@@ -192,19 +192,22 @@ function rotateModelPoint(point: Vec3, axis: string, degrees: number, origin: Ve
   return [x + origin[0], y + origin[1], z + origin[2]];
 }
 
+// Blockstate x/y/z rotations in vanilla model JSON are clockwise when viewed
+// from the positive axis. Element-level rotations below keep their own JSON
+// convention, so only the outer blockstate transform negates these angles.
 function rotateBlockPoint(point: Vec3, instance: MinecraftModelInstance): Vec3 {
   let next = [...point] as Vec3;
-  if (instance.x) next = rotateModelPoint(next, "x", instance.x);
-  if (instance.y) next = rotateModelPoint(next, "y", instance.y);
-  if (instance.z) next = rotateModelPoint(next, "z", instance.z);
+  if (instance.x) next = rotateModelPoint(next, "x", -instance.x);
+  if (instance.y) next = rotateModelPoint(next, "y", -instance.y);
+  if (instance.z) next = rotateModelPoint(next, "z", -instance.z);
   return next;
 }
 
-function rotateBlockVector(vector: Vec3, instance: MinecraftModelInstance): Vec3 {
+export function rotateBlockVector(vector: Vec3, instance: MinecraftModelInstance): Vec3 {
   let next = [...vector] as Vec3;
-  if (instance.x) next = rotateModelPoint(next, "x", instance.x, [0, 0, 0]);
-  if (instance.y) next = rotateModelPoint(next, "y", instance.y, [0, 0, 0]);
-  if (instance.z) next = rotateModelPoint(next, "z", instance.z, [0, 0, 0]);
+  if (instance.x) next = rotateModelPoint(next, "x", -instance.x, [0, 0, 0]);
+  if (instance.y) next = rotateModelPoint(next, "y", -instance.y, [0, 0, 0]);
+  if (instance.z) next = rotateModelPoint(next, "z", -instance.z, [0, 0, 0]);
   return next;
 }
 

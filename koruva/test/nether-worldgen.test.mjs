@@ -79,7 +79,18 @@ test("Java 26.3 Nether generation is deterministic, bounded, and resolves every 
     if (first[(127 * 256) + z * 16 + x] === bedrock) roofBedrock++;
   }
   assert.ok(roofBedrock > 0, "randomized roof bedrock appears in the generated chunk");
-  assert.ok(first.includes(lava), "Nether lava is present");
+  // Lava is placed by the Nether aquifer below sea level. It is not guaranteed in
+  // every individual chunk, so inspect a deterministic 5x5 area instead of
+  // incorrectly requiring it in chunk 0,0.
+  let lavaCount = first.reduce((count, blockId) => count + Number(blockId === lava), 0);
+  for (let cz = -2; cz <= 2 && lavaCount === 0; cz++) {
+    for (let cx = -2; cx <= 2 && lavaCount === 0; cx++) {
+      if (cx === 0 && cz === 0) continue;
+      const nearby = worldgen.generateChunk(seed, cx, cz);
+      for (const blockId of nearby) if (blockId === lava) lavaCount++;
+    }
+  }
+  assert.ok(lavaCount > 0, "vanilla Nether aquifers must produce lava in the sampled area");
   assert.ok(first.includes(netherrack), "Nether terrain contains netherrack");
   for (const blockId of first) {
     assert.ok(Number.isInteger(blockId) && blockId >= 0 && blockId <= MINECRAFT_BLOCK_STATE_RUNTIME_ID_END,

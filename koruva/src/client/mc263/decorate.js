@@ -26,6 +26,7 @@ import { STATES } from './surface.js';
 import { createFeatureContext } from './features/index.js';
 import { createWorld, HM } from './features/world.js';
 import { DecoRandom, withGaussian } from './features/rand.js';
+import { STEPS } from './structures/place.js';
 import { postProcessChunk } from './features/postprocess.js';
 
 // Memory (browser workers): `cacheChunks` bounds the proto-chunk records of the shared world, `hot` how many of them stay
@@ -90,6 +91,10 @@ export function createDecorator(cg, loader, { placeStructuresForStep = null, str
     let sw = null;
     for (let s = 0; s < NSTEPS; s++) {
       if (placeStructuresForStep) placeStructuresForStep({ step: s, region: L, random, decorationSeed: dec, cx, cz, B });
+      if (structures && s < STEPS.length) {
+        sw = sw ?? structureWorld(L);
+        structures.placer.placeStep(sw, cx, cz, STEPS[s]);
+      }
       if (s >= steps.length) continue;
       const idx = new Set();
       for (const b of possible) for (const i of biomeStep[b][s] ?? []) idx.add(i);

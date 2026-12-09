@@ -92,7 +92,7 @@ function createSeedContext(seed) {
   }
 
   function biomeAt(x, z) {
-    const biome = chunkGenerator.biomes.biomeAt(Math.floor(x), 0, Math.floor(z));
+    const biome = chunkGenerator.biomes.getNoiseBiome(Math.floor(x / 4), 0, Math.floor(z / 4));
     return biome.startsWith("minecraft:") ? biome.slice(10) : biome;
   }
 

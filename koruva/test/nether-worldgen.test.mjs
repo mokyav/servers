@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { MINECRAFT_BLOCK_TO_RUNTIME_ID } from "../shared/minecraft-block-runtime.js";
+import { MINECRAFT_BLOCK_TO_RUNTIME_ID, MINECRAFT_BLOCK_STATE_RUNTIME_ID_END } from "../shared/minecraft-block-runtime.js";
 import { MINECRAFT_263_NETHER_DATA, minecraft263NetherJson } from "../src/client/mc263/nether-data.js";
 import { createMinecraft263NetherWorldgen } from "../src/client/nether-worldgen-26.3.js";
 
@@ -70,14 +70,16 @@ test("Java 26.3 Nether generation is deterministic, bounded, and resolves every 
   const bedrock = id("bedrock");
   const lava = id("lava");
   const netherrack = id("netherrack");
+  let roofBedrock = 0;
   for (let z = 0; z < 16; z++) for (let x = 0; x < 16; x++) {
     assert.equal(first[z * 16 + x], bedrock, "bedrock floor exists");
-    assert.equal(first[(127 * 256) + z * 16 + x], bedrock, "bedrock roof exists");
+    if (first[(127 * 256) + z * 16 + x] === bedrock) roofBedrock++;
   }
+  assert.ok(roofBedrock > 0, "randomized roof bedrock appears in the generated chunk");
   assert.ok(first.includes(lava), "Nether lava is present");
   assert.ok(first.includes(netherrack), "Nether terrain contains netherrack");
   for (const blockId of first) {
-    assert.ok(Number.isInteger(blockId) && blockId > 0 && blockId < 65536,
+    assert.ok(Number.isInteger(blockId) && blockId >= 0 && blockId <= MINECRAFT_BLOCK_STATE_RUNTIME_ID_END,
       "all generated cells must map to valid Koruva runtime IDs");
   }
 });

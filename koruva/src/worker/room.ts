@@ -27,7 +27,7 @@ import { craftFromGrid, craftGridForRecipe, craftRecipeFitsGrid, createCraftReci
 import { addEffect, addExhaustion, applyDamage, applyFood, canAdventureEdit, clearEffect, createVitals, EFFECT_DEFS, normalizeVitals, tickVitals, type DamageCause, type Difficulty, type PlayerVitals } from "../../shared/vitals";
 import { FOOD_DEFS, FOOD_ITEM_KEYS, foodIdForItemKey } from "../../shared/food";
 import { MOB_TYPES, type MobInfo, type MobType, type ProjectileInfo } from "../../shared/entities";
-import { createMob, hasClearLine, MOB_PROFILES, stepMobAI, MOB_TICK_INTERVAL_MS, MOB_TICK_SECONDS, mobIsPushable, mobCollisionOverlaps, entityPushImpulse } from "../../shared/mob-ai.js";
+import { createMob, hasClearLine, MOB_PROFILES, stepMobAI, prepareMobActors, MOB_TICK_INTERVAL_MS, MOB_TICK_SECONDS, mobIsPushable, mobCollisionOverlaps, entityPushImpulse } from "../../shared/mob-ai.js";
 import { rollMobFoodLoot, rollMobMaterialLoot } from "../../shared/mob-loot.js";
 import { addExperience, rollMobExperience, getExperienceProgress, experienceThreshold, experienceDropOnDeath, takeExperienceFromDrop } from "../../shared/experience.js";
 import { NATURAL_MOB_DIMENSIONS, NATURAL_MOB_MAX_PER_DIMENSION, chooseNaturalMobType, daylightAtTime, findNaturalSpawnSpot, findNaturalSpawnGroup, naturalMobSpawnGroupSize, isNaturalMobSpawnDue, shouldDespawnNaturalMob } from "../../shared/natural-spawning.js";
@@ -696,7 +696,7 @@ export class Room extends DurableObject<Env> {
       if (me.cid) await this.persistVersionedPlayerSave(me);
       await this.persistPlayerLocation(me);
 
-      const edits = this.allEdits(me.dimensionId);
+      const editCount = this.countEdits(me.dimensionId);
       const others: PlayerInfo[] = [];
       for (const s of this.ctx.getWebSockets()) {
         if (s === ws) continue;
@@ -707,19 +707,12 @@ export class Room extends DurableObject<Env> {
         t: "init", id: me.id, code: this.meta.code, seed: this.meta.seed,
         dimensionId: me.dimensionId, p: [...me.p], r: [...me.r],
         worldgenVersion: this.meta.worldgenVersion ?? LEGACY_WORLDGEN_VERSION,
-        now: Date.now(), t0: this.meta.createdAt, players: others, editCount: edits.length / 4,
+        now: Date.now(), t0: this.meta.createdAt, players: others, editCount,
         mode: this.meta.mode ?? "creative", host: me.host, vitals: me.vitals, counts: [...me.counts], armorSlots: [...me.armorSlots], itemEnchantments: me.itemEnchantments, stackData: me.stackData, elytraDamage: me.elytraDamage, mobs: mobsForDimension(this.mobs.values(), me.dimensionId),
         projectiles: this.projectilesForDimension(me.dimensionId),
         drops: (await this.liveDrops(me.dimensionId)).map(({ eid, x, y, z, b, itemId, xp, count }) => ({ eid, x, y, z, ...(b !== undefined ? { b } : {}), ...(itemId !== undefined ? { itemId } : {}), ...(xp !== undefined ? { xp } : {}), ...(count !== undefined ? { count } : {}) })),
       });
-      const step = EDIT_BATCH * 4;
-      if (edits.length === 0) {
-        this.send(ws, { t: "edits", list: [], done: true });
-      } else {
-        for (let i = 0; i < edits.length; i += step) {
-          this.send(ws, { t: "edits", list: edits.slice(i, i + step), done: i + step >= edits.length });
-        }
-      }
+      this.sendEditBatches(ws, me.dimensionId, EDIT_BATCH * 4);
       this.broadcastDimension({ t: "join", player: this.info2(me) }, me.dimensionId, ws);
       if (me.dimensionId === DIMENSION_IDS.END) await this.ensureEnderDragon();
       await this.syncEndBossBar(ws, me.dimensionId);
@@ -2098,15 +2091,73 @@ export class Room extends DurableObject<Env> {
     let spawned = false;
     const attacks: { targetId: string; damage: number; dimensionId: string; kind: "melee" | "ranged" | "explosion"; sourceMobId: string }[] = [];
     let removed = false;
+
+    // Build one player snapshot per dimension. Previously every Mob re-filtered
+    // the socket list and rebuilt actor arrays on every 50ms simulation tick.
+    const playerContexts = new Map<string, {
+      despawnPlayers: { p: [number, number, number]; dimensionId: string; dead: boolean }[];
+      actors: ReturnType<typeof prepareMobActors>;
+    }>();
+    for (const { st } of online) {
+      const dimensionId = normalizeDimensionId(st.dimensionId);
+      let context = playerContexts.get(dimensionId);
+      if (!context) {
+        context = { despawnPlayers: [], actors: [] };
+        playerContexts.set(dimensionId, context);
+      }
+      const p = st.p as [number, number, number];
+      context.despawnPlayers.push({ p, dimensionId, dead: st.vitals.dead });
+      context.actors.push({ id: st.id, p, dead: st.vitals.dead, gameMode: st.vitals.gameMode });
+    }
+    for (const context of playerContexts.values()) {
+      context.actors = prepareMobActors(context.actors);
+    }
+
+    // Cache crystal candidates and generated-chunk references for this tick,
+    // avoiding repeated full-Mob scans and LRU mutations inside collision rays.
+    const crystalsByDimension = new Map<string, MobInfo[]>();
+    for (const candidate of this.mobs.values()) {
+      if (candidate.type !== "end_crystal") continue;
+      const dimensionId = mobDimensionId(candidate);
+      const crystals = crystalsByDimension.get(dimensionId) ?? [];
+      crystals.push(candidate);
+      crystalsByDimension.set(dimensionId, crystals);
+    }
+    const solidAtByDimension = new Map<string, (x: number, y: number, z: number) => boolean>();
+    const solidAtForDimension = (dimensionId: string) => {
+      let solidAt = solidAtByDimension.get(dimensionId);
+      if (solidAt) return solidAt;
+      const editedChunks = this.chunksForDimension(dimensionId);
+      const generatedChunks = new Map<string, Uint16Array>();
+      solidAt = (x: number, y: number, z: number) => {
+        if (y < 0) return true;
+        if (y >= WORLD_HEIGHT) return false;
+        const cx = chunkCoord(x), cz = chunkCoord(z), key = `${cx},${cz}`, index = localIndex(x,y,z);
+        const edited = editedChunks.get(key);
+        let block: number;
+        if (edited && edited[index] !== NO_EDIT) block = edited[index];
+        else {
+          let generated = generatedChunks.get(key);
+          if (!generated) {
+            generated = this.generatedChunkAt(cx, cz, dimensionId);
+            generatedChunks.set(key, generated);
+          }
+          block = generated[index] ?? B.AIR;
+        }
+        return !!BLOCKS[block]?.solid;
+      };
+      solidAtByDimension.set(dimensionId, solidAt);
+      return solidAt;
+    };
+
     for (const [id, storedMob] of this.mobs) {
       const dimensionId = mobDimensionId(storedMob);
-      const dimensionOnline = online.filter(({ st }) => st.dimensionId === dimensionId);
-      if (!dimensionOnline.length) continue;
+      const context = playerContexts.get(dimensionId);
+      if (!context) continue;
       let mobForTick = storedMob;
       if (storedMob.type === "ender_dragon") {
-        const hasNearbyCrystal = [...this.mobs.values()].some((candidate) => candidate.type === "end_crystal"
-          && mobDimensionId(candidate) === dimensionId
-          && Math.hypot(candidate.x - storedMob.x, candidate.z - storedMob.z) <= 64);
+        const hasNearbyCrystal = (crystalsByDimension.get(dimensionId) ?? []).some((candidate) =>
+          Math.hypot(candidate.x - storedMob.x, candidate.z - storedMob.z) <= 64);
         const healing = tickDragonCrystalHealing({ health: storedMob.health ?? 200, maxHealth: storedMob.maxHealth ?? 200,
           nextHealAt: storedMob.nextHealAt ?? 0, now, hasCrystal: hasNearbyCrystal });
         if (healing.nextHealAt !== (storedMob.nextHealAt ?? 0) || healing.health !== (storedMob.health ?? 200)) {
@@ -2114,27 +2165,15 @@ export class Room extends DurableObject<Env> {
           this.mobs.set(id, mobForTick);
         }
       }
-      if (shouldDespawnNaturalMob(mobForTick, dimensionOnline.map(({ st }) => ({ p: st.p as [number, number, number], dimensionId: st.dimensionId, dead: st.vitals.dead })))) {
+      if (shouldDespawnNaturalMob(mobForTick, context.despawnPlayers)) {
         this.mobs.delete(id);
         this.broadcastDimension({ t: "mobgone", id }, dimensionId);
         removed = true;
         continue;
       }
-      const actors = dimensionOnline.map(({ st }) => ({ id: st.id, p: st.p as [number, number, number], dead: st.vitals.dead, gameMode: st.vitals.gameMode }));
-      const active = actors.filter((p) => !p.dead && p.gameMode !== "creative" && p.gameMode !== "spectator");
-      if (!active.some((p) => (p.p[0] - mobForTick.x) ** 2 + (p.p[2] - mobForTick.z) ** 2 <= 96 ** 2)) continue;
-      const solidAt = (x: number, y: number, z: number) => {
-        if (y < 0) return true;
-        if (y >= WORLD_HEIGHT) return false;
-        const cx = chunkCoord(x), cz = chunkCoord(z), chunkKey = `${cx},${cz}`, index = localIndex(x,y,z);
-        const edited = this.chunksForDimension(dimensionId).get(chunkKey);
-        let block: number;
-        if (edited && edited[index] !== NO_EDIT) block = edited[index];
-        else {
-          block = this.generatedChunkAt(cx, cz, dimensionId)[index] ?? B.AIR;
-        }
-        return !!BLOCKS[block]?.solid;
-      };
+      const actors = context.actors;
+      if (!actors.some((p) => (p.p[0] - mobForTick.x) ** 2 + (p.p[2] - mobForTick.z) ** 2 <= 96 ** 2)) continue;
+      const solidAt = solidAtForDimension(dimensionId);
       const mob = withMobDimension(mobForTick, dimensionId);
       const result = stepMobAI(mob, actors, dt, now, solidAt);
       if (result.remove) {
@@ -3508,11 +3547,7 @@ export class Room extends DurableObject<Env> {
       mobs: mobsForDimension(this.mobs.values(), target),
       projectiles: this.projectilesForDimension(target),
     });
-    const edits = this.allEdits(target);
-    if (edits.length === 0) this.send(ws, { t: "edits", list: [], done: true });
-    else for (let i = 0; i < edits.length; i += EDIT_BATCH) {
-      this.send(ws, { t: "edits", list: edits.slice(i, i + EDIT_BATCH), done: i + EDIT_BATCH >= edits.length });
-    }
+    this.sendEditBatches(ws, target, EDIT_BATCH);
     this.broadcastDimension({ t: "join", player: this.info2(me) }, target, ws);
     if (target === DIMENSION_IDS.END) await this.ensureEnderDragon();
     await this.syncEndBossBar(ws, target);
@@ -3867,15 +3902,42 @@ export class Room extends DurableObject<Env> {
     return writer;
   }
 
-  private allEdits(dimensionId: string = DIMENSION_IDS.OVERWORLD): number[] {
-    const out: number[] = [];
+  private countEdits(dimensionId: string = DIMENSION_IDS.OVERWORLD): number {
+    let count = 0;
+    for (const arr of this.chunksForDimension(dimensionId).values()) {
+      for (let i = 0; i < arr.length; i++) if (arr[i] !== NO_EDIT) count++;
+    }
+    return count;
+  }
+
+  /** Stream bounded edit batches without flattening an entire world's edits into one array. */
+  private sendEditBatches(ws: WebSocket, dimensionId: string, maxValues: number) {
+    const step = Math.max(4, Math.floor(maxValues / 4) * 4);
+    let batch: number[] = [];
+    let pending: number[] | null = null;
     for (const [key, arr] of this.chunksForDimension(dimensionId)) {
-      const [cx, cz] = key.split(",").map(Number);
+      const separator = key.indexOf(",");
+      const cx = Number(key.slice(0, separator));
+      const cz = Number(key.slice(separator + 1));
+      const worldX = cx * CHUNK_SIZE;
+      const worldZ = cz * CHUNK_SIZE;
       for (let i = 0; i < arr.length; i++) {
-        if (arr[i] === NO_EDIT) continue;
-        out.push(cx * CHUNK_SIZE + (i & 15), i >> 8, cz * CHUNK_SIZE + ((i >> 4) & 15), arr[i]);
+        const block = arr[i];
+        if (block === NO_EDIT) continue;
+        batch.push(worldX + (i & 15), i >> 8, worldZ + ((i >> 4) & 15), block);
+        if (batch.length < step) continue;
+        if (pending) this.send(ws, { t: "edits", list: pending, done: false });
+        pending = batch;
+        batch = [];
       }
     }
-    return out;
+    if (batch.length > 0) {
+      if (pending) this.send(ws, { t: "edits", list: pending, done: false });
+      this.send(ws, { t: "edits", list: batch, done: true });
+    } else if (pending) {
+      this.send(ws, { t: "edits", list: pending, done: true });
+    } else {
+      this.send(ws, { t: "edits", list: [], done: true });
+    }
   }
 }

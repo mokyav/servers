@@ -37,6 +37,14 @@ test("server Mob AI advances at 20 TPS with bounded catch-up and batched client 
  assert.match(main,/case "mobbatch"/);
 });
 
+test("room edit synchronization streams bounded batches instead of flattening all edits",()=>{
+ assert.ok(room.includes("private countEdits("));
+ assert.ok(room.includes("private sendEditBatches("));
+ assert.ok(room.includes("sendEditBatches(ws, me.dimensionId, EDIT_BATCH * 4)"));
+ assert.ok(room.includes("sendEditBatches(ws, target, EDIT_BATCH)"));
+ assert.ok(!room.includes("private allEdits("));
+});
+
 
 test("item drops persist across restart, expiry, eviction, and pickup", () => {
  assert.match(room,/normalizeSavedDrops\(await ctx\.storage\.get<Drop\[\]>\("drops"\)/);
@@ -93,7 +101,11 @@ test("online mobs are loaded, simulated, and delivered within their dimension", 
   assert.match(room, /mobs: mobsForDimension\(this\.mobs\.values\(\), me\.dimensionId\)/);
   assert.match(room, /mobs: mobsForDimension\(this\.mobs\.values\(\), target\)/);
   assert.match(room, /mobDimensionId\(target\) !== me\.dimensionId/);
-  assert.match(room, /dimensionOnline = online\.filter\(\(\{ st \}\) => st\.dimensionId === dimensionId\)/);
+  assert.ok(room.includes("playerContexts = new Map<string, {"));
+  assert.ok(room.includes("context.actors = prepareMobActors(context.actors)"));
+  assert.ok(room.includes("const actors = context.actors"));
+  assert.ok(room.includes("generatedChunks = new Map<string, Uint16Array>"));
+  assert.ok(!room.includes("dimensionOnline = online.filter("), "Mob ticks must not rebuild a dimension player list for every Mob");
   assert.match(room, /private generatedChunkAt\(cx: number, cz: number, dimensionId: string\): Uint16Array/);
   assert.match(room, /const generated = id === DIMENSION_IDS\.OVERWORLD\s*\? generateChunk\(seed, cx, cz, version\)\s*:\s*generateDimensionChunk\(seed, cx, cz, id\)/);
   assert.match(room, /return this\.generatedChunkAt\(cx, cz, dimensionId\)\[index\] \?\? B\.AIR;/);

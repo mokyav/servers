@@ -16,6 +16,7 @@ export function mobCollisionOverlaps(a:MobCollisionEntity,b:MobCollisionEntity):
 /** Horizontal impulse from Java 26.3 Entity.push(Entity), in blocks per tick. */
 export function entityPushImpulse(entity:MobCollisionEntity,other:MobCollisionEntity):PushImpulse;
 export function createMob(type:MobType,id:string,x:number,y:number,z:number,yaw?:number):MobInfo;
+export function prepareMobActors(players:MobActor[]):MobActor[];
 export function stepMobAI(mob:MobInfo,players:MobActor[],dtSeconds:number,nowMs:number,isSolid?:(x:number,y:number,z:number)=>boolean):{mob:MobInfo;attacks:MobAttack[];projectiles:MobProjectile[];remove:boolean;changed:boolean};
 /** Voxel-ray visibility test used by player and mob combat. */
 export function hasClearLine(

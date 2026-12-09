@@ -11,10 +11,12 @@ export interface NetCloseInfo {
 }
 
 const CONNECT_TIMEOUT_MS = 30_000;
-const PING_INTERVAL_MS = 2_000;
+const PING_INTERVAL_MS = 10_000;
 const PENDING_PING_TIMEOUT_MS = 10_000;
 const HEARTBEAT_INTERVAL_MS = 15_000;
 const HEARTBEAT_TIMEOUT_MS = 45_000;
+// Position snapshots are replaceable; never let a slow connection queue them indefinitely.
+const MAX_BUFFERED_POSITION_BYTES = 256 * 1024;
 
 export interface RoomInfo {
   exists: boolean;
@@ -256,6 +258,9 @@ export class Net {
   send(msg: ClientMsg): boolean {
     const ws = this.ws;
     if (ws?.readyState !== WebSocket.OPEN) return false;
+    // A newer position packet supersedes older queued positions. Drop only this
+    // high-frequency snapshot; never discard commands, inventory, or interactions.
+    if (msg.t === "pos" && ws.bufferedAmount > MAX_BUFFERED_POSITION_BYTES) return false;
     try {
       ws.send(JSON.stringify(msg));
       return true;

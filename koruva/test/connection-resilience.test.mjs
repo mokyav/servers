@@ -8,6 +8,9 @@ const room = readFileSync(new URL("../src/worker/room.ts", import.meta.url), "ut
 
 test("WebSocket keeps a connection heartbeat and reports actionable close diagnostics", () => {
   assert.match(net, /CONNECT_TIMEOUT_MS\s*=\s*30_000/);
+  assert.match(net, /PING_INTERVAL_MS\s*=\s*10_000/, "heartbeat ping cadence should not wake four extra times per interval");
+  assert.match(net, /msg\.t === "pos" && ws\.bufferedAmount > MAX_BUFFERED_POSITION_BYTES/,
+    "stale positional snapshots are dropped when the socket send queue is congested");
   assert.match(net, /HEARTBEAT_INTERVAL_MS\s*=\s*15_000/);
   assert.match(net, /HEARTBEAT_TIMEOUT_MS\s*=\s*45_000/);
   assert.match(net, /lastPongAgeMs/);

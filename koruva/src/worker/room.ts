@@ -696,7 +696,7 @@ export class Room extends DurableObject<Env> {
       if (me.cid) await this.persistVersionedPlayerSave(me);
       await this.persistPlayerLocation(me);
 
-      const edits = this.allEdits(me.dimensionId);
+      const editCount = this.countEdits(me.dimensionId);
       const others: PlayerInfo[] = [];
       for (const s of this.ctx.getWebSockets()) {
         if (s === ws) continue;
@@ -707,19 +707,12 @@ export class Room extends DurableObject<Env> {
         t: "init", id: me.id, code: this.meta.code, seed: this.meta.seed,
         dimensionId: me.dimensionId, p: [...me.p], r: [...me.r],
         worldgenVersion: this.meta.worldgenVersion ?? LEGACY_WORLDGEN_VERSION,
-        now: Date.now(), t0: this.meta.createdAt, players: others, editCount: edits.length / 4,
+        now: Date.now(), t0: this.meta.createdAt, players: others, editCount,
         mode: this.meta.mode ?? "creative", host: me.host, vitals: me.vitals, counts: [...me.counts], armorSlots: [...me.armorSlots], itemEnchantments: me.itemEnchantments, stackData: me.stackData, elytraDamage: me.elytraDamage, mobs: mobsForDimension(this.mobs.values(), me.dimensionId),
         projectiles: this.projectilesForDimension(me.dimensionId),
         drops: (await this.liveDrops(me.dimensionId)).map(({ eid, x, y, z, b, itemId, xp, count }) => ({ eid, x, y, z, ...(b !== undefined ? { b } : {}), ...(itemId !== undefined ? { itemId } : {}), ...(xp !== undefined ? { xp } : {}), ...(count !== undefined ? { count } : {}) })),
       });
-      const step = EDIT_BATCH * 4;
-      if (edits.length === 0) {
-        this.send(ws, { t: "edits", list: [], done: true });
-      } else {
-        for (let i = 0; i < edits.length; i += step) {
-          this.send(ws, { t: "edits", list: edits.slice(i, i + step), done: i + step >= edits.length });
-        }
-      }
+      this.sendEditBatches(ws, me.dimensionId, EDIT_BATCH * 4);
       this.broadcastDimension({ t: "join", player: this.info2(me) }, me.dimensionId, ws);
       if (me.dimensionId === DIMENSION_IDS.END) await this.ensureEnderDragon();
       await this.syncEndBossBar(ws, me.dimensionId);
@@ -3554,11 +3547,7 @@ export class Room extends DurableObject<Env> {
       mobs: mobsForDimension(this.mobs.values(), target),
       projectiles: this.projectilesForDimension(target),
     });
-    const edits = this.allEdits(target);
-    if (edits.length === 0) this.send(ws, { t: "edits", list: [], done: true });
-    else for (let i = 0; i < edits.length; i += EDIT_BATCH) {
-      this.send(ws, { t: "edits", list: edits.slice(i, i + EDIT_BATCH), done: i + EDIT_BATCH >= edits.length });
-    }
+    this.sendEditBatches(ws, target, EDIT_BATCH);
     this.broadcastDimension({ t: "join", player: this.info2(me) }, target, ws);
     if (target === DIMENSION_IDS.END) await this.ensureEnderDragon();
     await this.syncEndBossBar(ws, target);
@@ -3913,15 +3902,42 @@ export class Room extends DurableObject<Env> {
     return writer;
   }
 
-  private allEdits(dimensionId: string = DIMENSION_IDS.OVERWORLD): number[] {
-    const out: number[] = [];
+  private countEdits(dimensionId: string = DIMENSION_IDS.OVERWORLD): number {
+    let count = 0;
+    for (const arr of this.chunksForDimension(dimensionId).values()) {
+      for (let i = 0; i < arr.length; i++) if (arr[i] !== NO_EDIT) count++;
+    }
+    return count;
+  }
+
+  /** Stream bounded edit batches without flattening an entire world's edits into one array. */
+  private sendEditBatches(ws: WebSocket, dimensionId: string, maxValues: number) {
+    const step = Math.max(4, Math.floor(maxValues / 4) * 4);
+    let batch: number[] = [];
+    let pending: number[] | null = null;
     for (const [key, arr] of this.chunksForDimension(dimensionId)) {
-      const [cx, cz] = key.split(",").map(Number);
+      const separator = key.indexOf(",");
+      const cx = Number(key.slice(0, separator));
+      const cz = Number(key.slice(separator + 1));
+      const worldX = cx * CHUNK_SIZE;
+      const worldZ = cz * CHUNK_SIZE;
       for (let i = 0; i < arr.length; i++) {
-        if (arr[i] === NO_EDIT) continue;
-        out.push(cx * CHUNK_SIZE + (i & 15), i >> 8, cz * CHUNK_SIZE + ((i >> 4) & 15), arr[i]);
+        const block = arr[i];
+        if (block === NO_EDIT) continue;
+        batch.push(worldX + (i & 15), i >> 8, worldZ + ((i >> 4) & 15), block);
+        if (batch.length < step) continue;
+        if (pending) this.send(ws, { t: "edits", list: pending, done: false });
+        pending = batch;
+        batch = [];
       }
     }
-    return out;
+    if (batch.length > 0) {
+      if (pending) this.send(ws, { t: "edits", list: pending, done: false });
+      this.send(ws, { t: "edits", list: batch, done: true });
+    } else if (pending) {
+      this.send(ws, { t: "edits", list: pending, done: true });
+    } else {
+      this.send(ws, { t: "edits", list: [], done: true });
+    }
   }
 }

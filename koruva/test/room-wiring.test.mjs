@@ -37,6 +37,14 @@ test("server Mob AI advances at 20 TPS with bounded catch-up and batched client 
  assert.match(main,/case "mobbatch"/);
 });
 
+test("room edit synchronization streams bounded batches instead of flattening all edits",()=>{
+ assert.ok(room.includes("private countEdits("));
+ assert.ok(room.includes("private sendEditBatches("));
+ assert.ok(room.includes("sendEditBatches(ws, me.dimensionId, EDIT_BATCH * 4)"));
+ assert.ok(room.includes("sendEditBatches(ws, target, EDIT_BATCH)"));
+ assert.ok(!room.includes("private allEdits("));
+});
+
 
 test("item drops persist across restart, expiry, eviction, and pickup", () => {
  assert.match(room,/normalizeSavedDrops\(await ctx\.storage\.get<Drop\[\]>\("drops"\)/);

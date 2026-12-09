@@ -9,7 +9,7 @@ import { resolveBlockTextureResource } from "../shared/legacy-texture-aliases.js
 import { canToggleFlight, isSpectatorFlightLocked } from "../shared/flight-mode.js";
 import { itemDropTexturePath } from "../shared/drop-item-texture.js";
 import { blockMaterial, blockSoundFallback } from "../src/client/sound";
-import { applyMobHurtTint, MOB_HURT_FLASH_DURATION_MS, MOB_INTERPOLATION_DELAY_MS, interpolateMobPose, disposeMobResources } from "../src/client/mobs";
+import { applyMobHurtTint, shouldUpdateMobTint, MOB_HURT_FLASH_DURATION_MS, MOB_INTERPOLATION_DELAY_MS, interpolateMobPose, disposeMobResources } from "../src/client/mobs";
 import * as THREE from "three";
 import { CHUNK_SIZE, CHUNK_VOLUME, WORLD_HEIGHT } from "../shared/constants";
 import { buildChunkMesh, isFullOpaqueCubeBlock } from "../src/client/mesher";
@@ -46,6 +46,19 @@ test("mob textures follow world daylight while emissive layers remain bright", (
   applyMobHurtTint(material, baseColor, false, 0.3);
   assert.ok(material.color.equals(baseColor), "emissive mob layers ignore daylight dimming");
   material.dispose();
+});
+
+test("mob daylight tint only updates when quantized light or hurt state changes", () => {
+  assert.equal(shouldUpdateMobTint(undefined, undefined, 0.3, false), true,
+    "new mob materials need an initial tint");
+  assert.equal(shouldUpdateMobTint(0.3, false, 0.3, false), false,
+    "unchanged tint state must not rewrite materials");
+  assert.equal(shouldUpdateMobTint(0.3, false, 0.3 + 1 / 510, false), false,
+    "sub-8-bit daylight changes do not need a material update");
+  assert.equal(shouldUpdateMobTint(0.3, false, 0.3 + 2 / 255, false), true,
+    "visible daylight changes update mob materials");
+  assert.equal(shouldUpdateMobTint(0.3, false, 0.3, true), true,
+    "hurt flashes update immediately even when daylight is unchanged");
 });
 
 test("vanilla blockstate rotations point amethyst clusters toward their facing", () => {

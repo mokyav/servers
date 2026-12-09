@@ -790,9 +790,18 @@ export class Room extends DurableObject<Env> {
             this.send(ws, { t: "teleport", p: me.p, r: me.r });
             return;
           }
+          // Adjacent sweep samples overlap heavily. Cache voxel solidity per packet
+          // so a long, valid glide does not repeat the same chunk lookups hundreds
+          // of times while retaining the 0.2-block collision sampling interval.
+          const collisionCellCache = new Map<string, boolean>();
           const blockedCell = (x:number,y:number,z:number) => {
+            const key = `${x},${y},${z}`;
+            const cached = collisionCellCache.get(key);
+            if (cached !== undefined) return cached;
             const id=this.blockAt(x,y,z,me.dimensionId);
-            return id>0 && !!BLOCKS[id]?.solid;
+            const solid = id>0 && !!BLOCKS[id]?.solid;
+            collisionCellCache.set(key, solid);
+            return solid;
           };
           // Sweep the full player AABB along the accepted segment. Checking only
           // the destination lets a fast Elytra packet skip a one-block wall.

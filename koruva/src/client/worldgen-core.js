@@ -1954,7 +1954,8 @@ export function createWorldgen({ blocks: B, blockIds = {}, chunkSize: S, chunkVo
  * }}
  */
 export function createDimensionWorldgen({ blocks: B, blockIds = {}, chunkSize: S, chunkVolume: V, worldHeight: H }) {
-  const netherV12 = createMinecraft263NetherWorldgen({ blocks: B, blockIds, chunkSize: S, chunkVolume: V, worldHeight: H });
+  let netherV12 = null;
+  const netherWorldgenV12 = () => netherV12 ??= createMinecraft263NetherWorldgen({ blocks: B, blockIds, chunkSize: S, chunkVolume: V, worldHeight: H });
   const idx = (x, y, z) => (y * S + z) * S + x, clamp = (v, a, b) => Math.max(a, Math.min(b, v));
   const block = (name, fallback) => Number.isInteger(blockIds[`minecraft:${name}`]) ? blockIds[`minecraft:${name}`] : fallback;
   function netherBiome(seed, x, z) {
@@ -2074,7 +2075,7 @@ export function createDimensionWorldgen({ blocks: B, blockIds = {}, chunkSize: S
     return data;
   }
   function biomeAt(seed, x, z, dimension, worldgenVersion = WORLDGEN_VERSION) {
-    if (dimension === "minecraft:the_nether") return normalizeWorldgenVersion(worldgenVersion) >= 12 ? netherV12.biomeAt(seed, x, z) : netherBiome(seed, x, z);
+    if (dimension === "minecraft:the_nether") return normalizeWorldgenVersion(worldgenVersion) >= 12 ? netherWorldgenV12().biomeAt(seed, x, z) : netherBiome(seed, x, z);
     if (dimension === "minecraft:the_end") {
       const col = islandColumn(seed, x, z); if (!col) return "the_void";
       if (col.outer) return "small_end_islands";
@@ -2083,7 +2084,7 @@ export function createDimensionWorldgen({ blocks: B, blockIds = {}, chunkSize: S
     return "plains";
   }
   function generateChunk(seed, cx, cz, dimension, worldgenVersion = WORLDGEN_VERSION) {
-    if (dimension === "minecraft:the_nether") return normalizeWorldgenVersion(worldgenVersion) >= 12 ? netherV12.generateChunk(seed, cx, cz) : generateNether(seed, cx, cz);
+    if (dimension === "minecraft:the_nether") return normalizeWorldgenVersion(worldgenVersion) >= 12 ? netherWorldgenV12().generateChunk(seed, cx, cz) : generateNether(seed, cx, cz);
     if (dimension === "minecraft:the_end") return generateEnd(seed, cx, cz);
     throw new RangeError("dimension generator only accepts Nether or End");
   }

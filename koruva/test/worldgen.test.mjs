@@ -369,10 +369,11 @@ test("v8 selects the 26.3 underground biomes from their climate parameter ranges
   assert.ok(found.has("lush_caves") || found.has("dripstone_caves"), "humidity ranges should select lush or dripstone caves");
 });
 
-test("v9 remains selectable for old saves while v10 is the default", () => {
+test("v9 and v10 remain selectable for old saves while v11 is the default", () => {
   assert.equal(normalizeWorldgenVersion(9), 9);
   assert.equal(normalizeWorldgenVersion(10), 10);
-  assert.equal(WORLDGEN_VERSION, 10);
+  assert.equal(normalizeWorldgenVersion(11), 11);
+  assert.equal(WORLDGEN_VERSION, 11);
 });
 
 test("v10 uses the 26.3 world bounds and limits special caves to their parameter ranges", () => {

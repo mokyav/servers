@@ -37,6 +37,7 @@ test("the bundled Nether data contains the 26.3 noise, carver, materials and all
   }
   assert.ok(minecraft263NetherJson("minecraft/worldgen/carver/nether_cave.json"));
   assert.ok(minecraft263NetherJson("minecraft/worldgen/material_rule/nether.json"));
+  for (const condition of ["not_under_deep_water", "deep_under_floor", "very_deep_under_floor", "on_floor", "under_ceiling", "on_ceiling", "not_underwater", "under_floor"]) assert.ok(minecraft263NetherJson("minecraft/worldgen/material_condition/" + condition + ".json"));
   assert.ok(minecraft263NetherJson("minecraft/worldgen/density_function/nether/base_3d_noise.json"));
 });
 

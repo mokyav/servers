@@ -245,6 +245,7 @@ const collisionStart = [...hostState.p];
 const wallX = Math.floor(collisionStart[0] + 0.3) + 1;
 const wallY = Math.floor(collisionStart[1] + 0.9);
 const wallZ = Math.floor(collisionStart[2]);
+const previousWallBlock = hroom.blockAt(wallX, wallY, wallZ, hi.dimensionId);
 ok(await hroom.applyEdit(wallX, wallY, wallZ, B.STONE, hi.dimensionId), "Elytra collision test places a wall");
 hostState.lastPosAt = Date.now() - 100;
 const throughWall = [collisionStart[0] + 3, collisionStart[1], collisionStart[2]];
@@ -255,7 +256,7 @@ await hroom.webSocketMessage(host, JSON.stringify({
 ok(hostState.p.join() === collisionStart.join()
   && host.inbox.slice(wallInboxStart).some((m: any) => m.t === "teleport"),
   "Elytra movement cannot tunnel through a wall between the previous and next positions");
-await hroom.applyEdit(wallX, wallY, wallZ, B.AIR, hi.dimensionId);
+await hroom.applyEdit(wallX, wallY, wallZ, previousWallBlock, hi.dimensionId);
 
 // Rejected speed-hack positions must not grant fall velocity or mutate movement flags.
 const guestState = hroom.player(guest);

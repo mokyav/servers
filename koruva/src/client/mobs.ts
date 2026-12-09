@@ -575,6 +575,9 @@ export class MobModels {
  update(t:number,daylight=1){
   const now=performance.now();
   for(const e of this.entries.values()){
+   // Hidden mobs still receive network snapshots, but their pose and material
+   // animation work can wait until they re-enter the configured render distance.
+   if(!e.root.visible)continue;
    const hurt=now<e.hurtFlashUntil;
    const light = Number.isFinite(daylight) ? Math.max(0, Math.min(1, daylight)) : 1;
    if (shouldUpdateMobTint(e.lastTintDaylight, e.lastTintHurt, light, hurt)) {

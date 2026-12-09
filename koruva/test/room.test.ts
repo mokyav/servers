@@ -258,6 +258,28 @@ ok(hostState.p.join() === collisionStart.join()
   "Elytra movement cannot tunnel through a wall between the previous and next positions");
 await hroom.applyEdit(wallX, wallY, wallZ, previousWallBlock, hi.dimensionId);
 
+// A clear high-altitude glide should reuse block checks across overlapping AABB samples.
+const lookupTestStart = [...hostState.p];
+const originalBlockAt = (hroom as any).blockAt.bind(hroom);
+let sweepBlockLookups = 0;
+(hroom as any).blockAt = (...args: any[]) => {
+  sweepBlockLookups += 1;
+  return originalBlockAt(...args);
+};
+hostState.p = [lookupTestStart[0], 200, lookupTestStart[2]];
+hostState.lastPosAt = Date.now() - 50;
+const clearGlideTarget = [hostState.p[0] + 2, hostState.p[1], hostState.p[2]];
+await hroom.webSocketMessage(host, JSON.stringify({
+  t: "pos", p: clearGlideTarget, r: [0, 0], fallFlying: true, flightStrafe: 0,
+}));
+(hroom as any).blockAt = originalBlockAt;
+const clearGlideAccepted = hostState.p.join() === clearGlideTarget.join();
+ok(clearGlideAccepted && sweepBlockLookups <= 60,
+  `Elytra collision sweeping caches repeated voxel checks (observed ${sweepBlockLookups} lookups)`);
+hostState.p = lookupTestStart;
+hostState.lastPosAt = Date.now();
+
+
 // Rejected speed-hack positions must not grant fall velocity or mutate movement flags.
 const guestState = hroom.player(guest);
 guestState.verticalVelocity = -0.25;

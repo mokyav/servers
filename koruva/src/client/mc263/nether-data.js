@@ -4,6 +4,7 @@ const packed = "H4sIAAAAAAAC/+09y3LjOJL/ojmuyyb1sGQfZw8bE7vbfZnYS4WDAZGQxDZFsPmw
 const compressed = Uint8Array.from(atob(packed), c => c.charCodeAt(0));
 const stream = new ReadableStream({ start(controller) { controller.enqueue(compressed); controller.close(); } }).pipeThrough(new DecompressionStream("gzip"));
 export const MINECRAFT_263_NETHER_DATA = JSON.parse(await new Response(stream).text());
+MINECRAFT_263_NETHER_DATA["minecraft/worldgen/noise/surface.json"] = { base_amplitude: 0.9381732587751008, base_octave: -6, octave_count: 3 };
 export function minecraft263NetherJson(path) {
   const key = path.startsWith("minecraft/") ? path : "minecraft/" + path.replace(/^minecraft:/, "");
   const value = MINECRAFT_263_NETHER_DATA[key];

@@ -93,7 +93,11 @@ test("online mobs are loaded, simulated, and delivered within their dimension", 
   assert.match(room, /mobs: mobsForDimension\(this\.mobs\.values\(\), me\.dimensionId\)/);
   assert.match(room, /mobs: mobsForDimension\(this\.mobs\.values\(\), target\)/);
   assert.match(room, /mobDimensionId\(target\) !== me\.dimensionId/);
-  assert.match(room, /dimensionOnline = online\.filter\(\(\{ st \}\) => st\.dimensionId === dimensionId\)/);
+  assert.ok(room.includes("playerContexts = new Map<string, {"));
+  assert.ok(room.includes("context.actors = prepareMobActors(context.actors)"));
+  assert.ok(room.includes("const actors = context.actors"));
+  assert.ok(room.includes("generatedChunks = new Map<string, Uint16Array>"));
+  assert.ok(!room.includes("dimensionOnline = online.filter("), "Mob ticks must not rebuild a dimension player list for every Mob");
   assert.match(room, /private generatedChunkAt\(cx: number, cz: number, dimensionId: string\): Uint16Array/);
   assert.match(room, /const generated = id === DIMENSION_IDS\.OVERWORLD\s*\? generateChunk\(seed, cx, cz, version\)\s*:\s*generateDimensionChunk\(seed, cx, cz, id\)/);
   assert.match(room, /return this\.generatedChunkAt\(cx, cz, dimensionId\)\[index\] \?\? B\.AIR;/);

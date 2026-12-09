@@ -20,6 +20,17 @@ export function interpolateMobPose(from:MobPose,to:MobPose,renderAt:number):Omit
  };
 }
 
+export function shouldUpdateMobTint(
+ previousDaylight: number | undefined,
+ previousHurt: boolean | undefined,
+ daylight: number,
+ hurt: boolean,
+): boolean {
+ const light = Number.isFinite(daylight) ? Math.max(0, Math.min(1, daylight)) : 1;
+ // Daylight tint is quantized at 8-bit precision; recalculating every render
+ // frame adds material writes without a visible change.
+ return previousHurt !== hurt || previousDaylight === undefined || Math.abs(light - previousDaylight) >= 1 / 255;
+}
 export function applyMobHurtTint(
  material: THREE.MeshBasicMaterial,
  baseColor: THREE.Color,
@@ -213,7 +224,7 @@ function applyPlaneAtlasUV(g:THREE.BufferGeometry,rect:[number,number,number,num
 interface DragonRig { head:THREE.Group; jaw:THREE.Group; wings:THREE.Group[]; wingTips:THREE.Group[]; neck:THREE.Group[]; tail:THREE.Group[]; legs:THREE.Group[]; legBaseX:number[] }
 interface WitherRig { heads:THREE.Group[]; ribcage:THREE.Group; tail:THREE.Group }
 interface WardenRig { head:THREE.Group; tendrils:THREE.Group[]; arms:THREE.Mesh[]; legs:THREE.Group[]; ribs:THREE.Group[] }
-interface MobEntry { root:THREE.Group; info:MobInfo; previousPose:MobPose; currentPose:MobPose; legs:THREE.Object3D[]; legBaseRotations:number[]; lastFramePosition:[number,number,number]; lastUpdateAt:number; walkPhase:number; walkAmount:number; hurtMaterials:HurtMaterial[]; hurtFlashUntil:number; wings?:THREE.Group[]; crystal?:THREE.Mesh; beam?:THREE.Mesh; dragon?:DragonRig; wither?:WitherRig; warden?:WardenRig }
+interface MobEntry { root:THREE.Group; info:MobInfo; previousPose:MobPose; currentPose:MobPose; legs:THREE.Object3D[]; legBaseRotations:number[]; lastFramePosition:[number,number,number]; lastUpdateAt:number; walkPhase:number; walkAmount:number; hurtMaterials:HurtMaterial[]; hurtFlashUntil:number; lastTintDaylight?:number; lastTintHurt?:boolean; wings?:THREE.Group[]; crystal?:THREE.Mesh; beam?:THREE.Mesh; dragon?:DragonRig; wither?:WitherRig; warden?:WardenRig }
 
 /** Dispose per-instance GPU resources while keeping cached materials shared by other mobs. */
 export function disposeMobResources(root: THREE.Object3D, sharedMaterials: ReadonlySet<THREE.Material>) {
@@ -565,7 +576,12 @@ export class MobModels {
   const now=performance.now();
   for(const e of this.entries.values()){
    const hurt=now<e.hurtFlashUntil;
-   for(const entry of e.hurtMaterials)applyMobHurtTint(entry.material,entry.baseColor,hurt,daylight);
+   const light = Number.isFinite(daylight) ? Math.max(0, Math.min(1, daylight)) : 1;
+   if (shouldUpdateMobTint(e.lastTintDaylight, e.lastTintHurt, light, hurt)) {
+    for(const entry of e.hurtMaterials)applyMobHurtTint(entry.material,entry.baseColor,hurt,light);
+    e.lastTintDaylight=light;
+    e.lastTintHurt=hurt;
+   }
    const frameSeconds=Math.max(.001,Math.min(.1,(now-e.lastUpdateAt)/1000));e.lastUpdateAt=now;
    const pose=interpolateMobPose(e.previousPose,e.currentPose,now-MOB_INTERPOLATION_DELAY_MS);
    e.root.position.set(pose.x-this.renderOriginX,pose.y+(Number(e.root.userData.yOffset)||0),pose.z-this.renderOriginZ);

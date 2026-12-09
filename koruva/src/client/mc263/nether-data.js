@@ -6,6 +6,16 @@ const compressed = Uint8Array.from(atob(packed), c => c.charCodeAt(0));
 const stream = new ReadableStream({ start(controller) { controller.enqueue(compressed); controller.close(); } }).pipeThrough(new DecompressionStream("gzip"));
 export const MINECRAFT_263_NETHER_DATA = JSON.parse(await new Response(stream).text());
 Object.assign(MINECRAFT_263_NETHER_DATA, MINECRAFT_263_NOISE_DATA);
+Object.assign(MINECRAFT_263_NETHER_DATA, {
+  "minecraft/worldgen/material_condition/not_under_deep_water.json": { type: "minecraft:water", add_stone_depth: true, offset: -6, surface_depth_multiplier: -1 },
+  "minecraft/worldgen/material_condition/deep_under_floor.json": { type: "minecraft:stone_depth", add_surface_depth: true, offset: 0, secondary_depth_range: 6, surface_type: "floor" },
+  "minecraft/worldgen/material_condition/very_deep_under_floor.json": { type: "minecraft:stone_depth", add_surface_depth: true, offset: 0, secondary_depth_range: 30, surface_type: "floor" },
+  "minecraft/worldgen/material_condition/on_floor.json": { type: "minecraft:stone_depth", add_surface_depth: false, offset: 0, secondary_depth_range: 0, surface_type: "floor" },
+  "minecraft/worldgen/material_condition/under_ceiling.json": { type: "minecraft:stone_depth", add_surface_depth: true, offset: 0, secondary_depth_range: 0, surface_type: "ceiling" },
+  "minecraft/worldgen/material_condition/on_ceiling.json": { type: "minecraft:stone_depth", add_surface_depth: false, offset: 0, secondary_depth_range: 0, surface_type: "ceiling" },
+  "minecraft/worldgen/material_condition/not_underwater.json": { type: "minecraft:water", add_stone_depth: false, offset: -1, surface_depth_multiplier: 0 },
+  "minecraft/worldgen/material_condition/under_floor.json": { type: "minecraft:stone_depth", add_surface_depth: true, offset: 0, secondary_depth_range: 0, surface_type: "floor" },
+});
 export function minecraft263NetherJson(path) {
   const key = path.startsWith("minecraft/") ? path : "minecraft/" + path.replace(/^minecraft:/, "");
   const value = MINECRAFT_263_NETHER_DATA[key];

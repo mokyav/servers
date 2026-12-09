@@ -463,7 +463,7 @@ test("v11 selects all four 26.3 underground biomes using the correct climate axe
     && c.erosion >= 0.45 && c.erosion <= 1
     && c.foldedWeirdness >= -1.1 && c.foldedWeirdness <= -0.85,
   32, "sulfur_caves"), "sulfur caves must remain selectable in their climate range");
-  assert.ok(findAndAssert(c => c.erosion >= -1 && c.erosion <= -0.375, 17, "deep_dark"),
+  assert.ok(findAndAssert(c => c.humidity < 0.7 && c.erosion >= -1 && c.erosion <= -0.375, 17, "deep_dark"),
     "deep dark must remain selectable only at its quantized depth point");
 });
 

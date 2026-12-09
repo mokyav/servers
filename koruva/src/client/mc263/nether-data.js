@@ -9,6 +9,7 @@ MINECRAFT_263_NETHER_DATA["minecraft/worldgen/noise/surface_secondary.json"] = {
 MINECRAFT_263_NETHER_DATA["minecraft/worldgen/noise/clay_bands_offset.json"] = { base_amplitude: 0.955388882960065, base_octave: -8 };
 MINECRAFT_263_NETHER_DATA["minecraft/worldgen/noise/badlands_pillar.json"] = { base_amplitude: 0.939546696581729, base_octave: -2, octave_count: 4 };
 MINECRAFT_263_NETHER_DATA["minecraft/worldgen/noise/badlands_pillar_roof.json"] = { base_amplitude: 0.955388882960065, base_octave: -8 };
+MINECRAFT_263_NETHER_DATA["minecraft/worldgen/noise/badlands_surface.json"] = { base_amplitude: 0.9381732587751008, base_octave: -6, octave_count: 3 };
 export function minecraft263NetherJson(path) {
   const key = path.startsWith("minecraft/") ? path : "minecraft/" + path.replace(/^minecraft:/, "");
   const value = MINECRAFT_263_NETHER_DATA[key];

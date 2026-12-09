@@ -1,5 +1,5 @@
 import { MINECRAFT_BIOME_IDS } from "../../shared/minecraft-worldgen-catalog.js";
-import { minecraftBlockVariantId } from "../../shared/minecraft-block-runtime.js";
+import { minecraftBlockVariantId, MINECRAFT_BLOCK_STATE_BY_RUNTIME_ID } from "../../shared/minecraft-block-runtime.js";
 import { createMinecraft263CaveNoises } from "../../shared/minecraft-26.3-cave-density.js";
 import { createMinecraft263Aquifer } from "../../shared/minecraft-26.3-aquifer.js";
 import { END_CENTER_SURFACE_Y, END_CONTINENT_RADIUS, END_OUTER_ISLAND_MIN_DISTANCE } from "../../shared/dimensions.js";
@@ -1375,6 +1375,30 @@ export function createWorldgen({ blocks: B, blockIds = {}, chunkSize: S, chunkVo
         const stateId = faceState("glow_lichen",lichenFaces);
         if (stateId) data[i] = stateId;
       }
+    }
+
+    // Reconcile all multiface attachments after every cave feature has finished.
+    // Later flora/mineral placement can replace an earlier support block (for
+    // example stone -> sculk); remove that stale face instead of leaving a
+    // lichen/vein floating or pointing at a non-supporting block.
+    for (let y=2; y<H-2; y++) for (let z=0; z<S; z++) for (let x=0; x<S; x++) {
+      const i = idx(x,y,z);
+      const placedState = MINECRAFT_BLOCK_STATE_BY_RUNTIME_ID[data[i]];
+      if (!placedState || (placedState.token !== "glow_lichen" && placedState.token !== "sculk_vein")) continue;
+      const allowedSupports = placedState.token === "glow_lichen" ? glowLichenSupports : sculkVeinSupports;
+      const validFaces = Object.create(null);
+      for (const [dx,dy,dz,face] of faceDirs) {
+        if (String(placedState.state?.[face]) !== "true") continue;
+        const nx=x+dx, ny=y+dy, nz=z+dz;
+        if (!inside(nx,ny,nz)) continue;
+        if (allowedSupports.has(data[idx(nx,ny,nz)])) validFaces[face] = true;
+      }
+      if (!Object.keys(validFaces).length) {
+        data[i] = B.AIR;
+        continue;
+      }
+      const reconciledId = faceState(placedState.token,validFaces);
+      data[i] = reconciledId || B.AIR;
     }
   }
 

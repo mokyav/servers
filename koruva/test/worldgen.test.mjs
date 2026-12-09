@@ -119,7 +119,7 @@ test("End main continent has a constant surface Y and the End arrival coordinate
 
 
 test("v5 adds Java 26.3 cave formations, geodes, and attached cave blocks deterministically", () => {
-  assert.equal(WORLDGEN_VERSION, 11);
+  assert.equal(WORLDGEN_VERSION, 12);
   assert.equal(normalizeWorldgenVersion(4), 4, "saved v4 worlds must retain their generator");
   assert.equal(normalizeWorldgenVersion(5), 5, "saved v5 worlds must retain their generator");
   assert.equal(normalizeWorldgenVersion(6), 6, "saved v6 worlds must retain their generator");
@@ -128,7 +128,8 @@ test("v5 adds Java 26.3 cave formations, geodes, and attached cave blocks determ
   assert.equal(normalizeWorldgenVersion(9), 9);
   assert.equal(normalizeWorldgenVersion(10), 10, "saved v10 worlds must retain their generator");
   assert.equal(normalizeWorldgenVersion(11), 11);
-  assert.equal(normalizeWorldgenVersion(undefined), 11, "unknown versions fall back to the current generator");
+  assert.equal(normalizeWorldgenVersion(12), 12);
+  assert.equal(normalizeWorldgenVersion(undefined), 12, "unknown versions fall back to the current generator");
   const seed = 20261123;
   const names = ["smooth_basalt", "calcite", "amethyst_block", "budding_amethyst", "amethyst_cluster", "glow_lichen", "pointed_dripstone", "sculk_vein", "hanging_roots", "rooted_dirt", "sulfur_spike"];
   const ids = Object.fromEntries(names.map(name => [name, MINECRAFT_BLOCK_TO_RUNTIME_ID["minecraft:" + name] ?? 0]));
@@ -386,7 +387,7 @@ test("v8 selects the 26.3 underground biomes from their climate parameter ranges
   assert.ok(found.has("lush_caves") || found.has("dripstone_caves"), "humidity ranges should select lush or dripstone caves");
 });
 
-test("v9 and v10 remain selectable for old saves while v11 is the default", () => {
+test("v9 through v11 remain selectable for old saves while v12 is the default", () => {
   assert.equal(normalizeWorldgenVersion(9), 9);
   assert.equal(normalizeWorldgenVersion(10), 10);
   assert.equal(normalizeWorldgenVersion(11), 11);

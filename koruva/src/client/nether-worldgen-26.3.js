@@ -665,6 +665,26 @@ export function createMinecraft263NetherWorldgen({ blocks: B, blockIds = {}, chu
   };
 }
 
+const fadeNoise = value => value * value * (3 - 2 * value);
+const hashNoise3 = (seed, x, y, z) => {
+  let h = (Number(seed) | 0) ^ Math.imul(x | 0, 374761393) ^ Math.imul(y | 0, 1274126177) ^ Math.imul(z | 0, 668265263);
+  h = Math.imul(h ^ (h >>> 13), 2246822519);
+  h = Math.imul(h ^ (h >>> 16), 3266489917);
+  return (h ^ (h >>> 15)) >>> 0;
+};
+const randNoise3 = (seed, x, y, z) => hashNoise3(seed, x, y, z) / 4294967296;
+function noise3(seed, x, y, z) {
+  const x0 = Math.floor(x), y0 = Math.floor(y), z0 = Math.floor(z);
+  const fx = fadeNoise(x - x0), fy = fadeNoise(y - y0), fz = fadeNoise(z - z0);
+  const a = randNoise3(seed, x0, y0, z0), b = randNoise3(seed, x0 + 1, y0, z0);
+  const c = randNoise3(seed, x0, y0 + 1, z0), d = randNoise3(seed, x0 + 1, y0 + 1, z0);
+  const e = randNoise3(seed, x0, y0, z0 + 1), f = randNoise3(seed, x0 + 1, y0, z0 + 1);
+  const g = randNoise3(seed, x0, y0 + 1, z0 + 1), h = randNoise3(seed, x0 + 1, y0 + 1, z0 + 1);
+  const x00 = lerp(a, b, fx), x10 = lerp(c, d, fx);
+  const x01 = lerp(e, f, fx), x11 = lerp(g, h, fx);
+  return lerp(lerp(x00, x10, fy), lerp(x01, x11, fy), fz);
+}
+
 function randColumn(seed,x,z) {
   let h=(Number(seed)|0)^Math.imul(x|0,374761393)^Math.imul(z|0,668265263);
   h=Math.imul(h^(h>>>13),1274126177);h=Math.imul(h^(h>>>16),2246822519);

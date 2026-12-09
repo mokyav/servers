@@ -473,7 +473,7 @@ ok(h3b.inbox.some((m: any) => m.t === "init" && m.host === true), "BAN済みと�
   ok(stillOwner.inbox.some((m: any) => m.t === "init"), "ホストトークンを持つ所有者は参加できる");
 }
 
-// v8/v9で作られた既存ルームはv10へ移行し、旧ホスト資格で設定を管理できる
+// v8/v9で作られた既存ルームはv11へ移行し、旧ホスト資格で設定を管理できる
 {
   const LEGACY_HOST_TOKEN = "legacy-host-token-123456";
   const legacyV8Meta = {
@@ -482,7 +482,7 @@ ok(h3b.inbox.some((m: any) => m.t === "init" && m.host === true), "BAN済みと�
   };
   const migratingRoom: any = new Room(makeCtx(new Map([["meta", legacyV8Meta]])) as any, {} as any);
   await (globalThis as any).__pending;
-  ok(migratingRoom.meta.worldgenVersion === 10, "既存v8ルームの生成バージョンをv10に移行する");
+  ok(migratingRoom.meta.worldgenVersion === 11, "既存v8ルームの生成バージョンをv11に移行する");
   ok(await migratingRoom.isOwner(LEGACY_HOST_TOKEN), "旧ホストトークンをサーバー設定の所有者認証へ移行する");
   const updated = await migratingRoom.updateSettings(LEGACY_HOST_TOKEN, "Migrated Server", "private");
   ok(updated.ok, "移行済みルームの所有者がサーバー名を変更できる");

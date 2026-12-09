@@ -123,10 +123,10 @@ test("the Minecraft 26.3 Nether structure registry contains all placed structure
     .filter(key => key.startsWith("minecraft/worldgen/template_pool/bastion/"));
   assert.equal(pools.length, 60);
   for (const id of [
-    "bastion_generic_degradation", "bastion_bottom_rampart", "bastion_bridge",
-    "bastion_entrance_replacement", "bastion_high_rampart", "bastion_high_wall",
-    "bastion_housing", "bastion_rampart_degradation", "bastion_roof",
-    "bastion_side_wall_degradation", "bastion_stable_degradation", "bastion_treasure_rooms"
+    "bastion_generic_degradation", "bottom_rampart", "bridge",
+    "entrance_replacement", "high_rampart", "high_wall",
+    "housing", "rampart_degradation", "roof",
+    "side_wall_degradation", "stable_degradation", "treasure_rooms"
   ]) {
     assert.ok(minecraft263StructureJson("worldgen/processor_list/" + id + ".json"), id);
   }

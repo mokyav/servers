@@ -5,7 +5,7 @@ import {createMinecraft263CaveNoises} from "../shared/minecraft-26.3-cave-densit
 import {DIMENSION_IDS, END_CENTER_SURFACE_Y, END_CONTINENT_RADIUS, mapDimensionCoordinates} from "../shared/dimensions.js"; import {MINECRAFT_BIOME_IDS,MINECRAFT_STRUCTURE_IDS,MINECRAFT_WORLDGEN_REGISTRY_COUNTS} from "../shared/minecraft-worldgen-catalog.js";
 
 const B={AIR:0,GRASS:1,DIRT:2,STONE:3,SAND:4,LOG:5,LEAVES:6,PLANKS:7,GLASS:8,COBBLE:9,BRICK:10,SNOW:11,WATER:12,LAMP:13,BEDROCK:14,GRAVEL:15,ORE:16,RED:17,BLUE:18,YELLOW:19,WHITE:20,OAK_PLANKS:21,SPRUCE_PLANKS:22,BIRCH_PLANKS:23,OAK_SLAB:24,STONE_SLAB:25,COBBLE_SLAB:26,BRICK_SLAB:27,SANDSTONE:28,COAL_ORE:29,IRON_ORE:30,GOLD_ORE:31,OAK_STAIRS:32,STONE_STAIRS:36,COBBLE_STAIRS:40,BRICK_STAIRS:44,SANDSTONE_STAIRS:48,SPRUCE_STAIRS:52,BIRCH_STAIRS:56,END_STONE:64};
-const S=16,H=64,H128=128,gen=createWorldgen({blocks:B,chunkSize:S,chunkVolume:S*S*H,seaLevel:22,worldHeight:H}),genV4=createWorldgen({blocks:B,blockIds:MINECRAFT_BLOCK_TO_RUNTIME_ID,chunkSize:S,chunkVolume:S*S*H,seaLevel:22,worldHeight:H}),genV5=createWorldgen({blocks:B,blockIds:MINECRAFT_BLOCK_TO_RUNTIME_ID,chunkSize:S,chunkVolume:S*S*H,seaLevel:22,worldHeight:H}),genV7=createWorldgen({blocks:B,blockIds:MINECRAFT_BLOCK_TO_RUNTIME_ID,chunkSize:S,chunkVolume:S*S*H,seaLevel:22,worldHeight:H}),genV6_128=createWorldgen({blocks:B,blockIds:MINECRAFT_BLOCK_TO_RUNTIME_ID,chunkSize:S,chunkVolume:S*S*H128,seaLevel:22,worldHeight:H128}),genV7_128=createWorldgen({blocks:B,blockIds:MINECRAFT_BLOCK_TO_RUNTIME_ID,chunkSize:S,chunkVolume:S*S*H128,seaLevel:22,worldHeight:H128}),genV8_128=createWorldgen({blocks:B,blockIds:MINECRAFT_BLOCK_TO_RUNTIME_ID,chunkSize:S,chunkVolume:S*S*H128,seaLevel:22,worldHeight:H128}),genV9_128=createWorldgen({blocks:B,blockIds:MINECRAFT_BLOCK_TO_RUNTIME_ID,chunkSize:S,chunkVolume:S*S*H128,seaLevel:22,worldHeight:H128}),idx=(x,y,z)=>(y*S+z)*S+x,idx128=(x,y,z)=>(y*S+z)*S+x,sha=a=>createHash('sha256').update(Uint8Array.from(a)).digest('hex');
+const S=16,H=64,H128=128,gen=createWorldgen({blocks:B,chunkSize:S,chunkVolume:S*S*H,seaLevel:22,worldHeight:H}),genV4=createWorldgen({blocks:B,blockIds:MINECRAFT_BLOCK_TO_RUNTIME_ID,chunkSize:S,chunkVolume:S*S*H,seaLevel:22,worldHeight:H}),genV5=createWorldgen({blocks:B,blockIds:MINECRAFT_BLOCK_TO_RUNTIME_ID,chunkSize:S,chunkVolume:S*S*H,seaLevel:22,worldHeight:H}),genV7=createWorldgen({blocks:B,blockIds:MINECRAFT_BLOCK_TO_RUNTIME_ID,chunkSize:S,chunkVolume:S*S*H,seaLevel:22,worldHeight:H}),genV6_128=createWorldgen({blocks:B,blockIds:MINECRAFT_BLOCK_TO_RUNTIME_ID,chunkSize:S,chunkVolume:S*S*H128,seaLevel:22,worldHeight:H128}),genV7_128=createWorldgen({blocks:B,blockIds:MINECRAFT_BLOCK_TO_RUNTIME_ID,chunkSize:S,chunkVolume:S*S*H128,seaLevel:22,worldHeight:H128}),genV8_128=createWorldgen({blocks:B,blockIds:MINECRAFT_BLOCK_TO_RUNTIME_ID,chunkSize:S,chunkVolume:S*S*H128,seaLevel:22,worldHeight:H128}),genV9_128=createWorldgen({blocks:B,blockIds:MINECRAFT_BLOCK_TO_RUNTIME_ID,chunkSize:S,chunkVolume:S*S*H128,seaLevel:22,worldHeight:H128}),genV11_128=createWorldgen({blocks:B,blockIds:MINECRAFT_BLOCK_TO_RUNTIME_ID,chunkSize:S,chunkVolume:S*S*H128,seaLevel:22,worldHeight:H128}),idx=(x,y,z)=>(y*S+z)*S+x,idx128=(x,y,z)=>(y*S+z)*S+x,sha=a=>createHash('sha256').update(Uint8Array.from(a)).digest('hex');
 test('legacy v1 chunk is byte-for-byte compatible with the previous generator',()=>assert.equal(sha(gen.generateChunk(123456789,-2,3,1)),'ef13bceb8ac520e1d8d54842ee075d7c4785b70f8845b47097807668c14905ed'));
 test('v2 is seeded, deterministic, bounded, and keeps bedrock',()=>{const a=gen.generateChunk(918273,-2,3,2),b=gen.generateChunk(918273,-2,3,2),c=gen.generateChunk(918274,-2,3,2);assert.equal(sha(a),sha(b));assert.notEqual(sha(a),sha(c));assert.ok(a instanceof Uint16Array);assert.equal(a.length,S*S*H);for(let z=0;z<S;z++)for(let x=0;x<S;x++)assert.equal(a[idx(x,0,z)],B.BEDROCK);for(const q of a)assert.ok(Number.isInteger(q)&&q>=0&&q<=56);});
 test('climate makes all five deterministic biomes',()=>{const seen=new Set();for(let z=-2048;z<=2048;z+=128)for(let x=-2048;x<=2048;x+=128)seen.add(gen.biomeAt(404,x,z,2));assert.deepEqual([...seen].sort(),['desert','forest','plains','snowy','taiga']);assert.equal(gen.biomeAt(404,123,-456,1),'legacy');});
@@ -119,14 +119,16 @@ test("End main continent has a constant surface Y and the End arrival coordinate
 
 
 test("v5 adds Java 26.3 cave formations, geodes, and attached cave blocks deterministically", () => {
-  assert.equal(WORLDGEN_VERSION, 10);
+  assert.equal(WORLDGEN_VERSION, 11);
   assert.equal(normalizeWorldgenVersion(4), 4, "saved v4 worlds must retain their generator");
   assert.equal(normalizeWorldgenVersion(5), 5, "saved v5 worlds must retain their generator");
   assert.equal(normalizeWorldgenVersion(6), 6, "saved v6 worlds must retain their generator");
   assert.equal(normalizeWorldgenVersion(7), 7, "saved v7 worlds must retain their generator");
   assert.equal(normalizeWorldgenVersion(8), 8, "saved v8 worlds must retain their generator");
   assert.equal(normalizeWorldgenVersion(9), 9);
-  assert.equal(normalizeWorldgenVersion(undefined), 10, "unknown versions fall back to the current generator");
+  assert.equal(normalizeWorldgenVersion(10), 10, "saved v10 worlds must retain their generator");
+  assert.equal(normalizeWorldgenVersion(11), 11);
+  assert.equal(normalizeWorldgenVersion(undefined), 11, "unknown versions fall back to the current generator");
   const seed = 20261123;
   const names = ["smooth_basalt", "calcite", "amethyst_block", "budding_amethyst", "amethyst_cluster", "glow_lichen", "pointed_dripstone", "sculk_vein", "hanging_roots", "rooted_dirt", "sulfur_spike"];
   const ids = Object.fromEntries(names.map(name => [name, MINECRAFT_BLOCK_TO_RUNTIME_ID["minecraft:" + name] ?? 0]));
@@ -428,6 +430,81 @@ test("v10 uses the 26.3 world bounds and limits special caves to their parameter
     assert.notEqual(genV9_128.caveBiomeAt(20261205, 0, y, 0, 10), "deep_dark",
       `deep dark must not bleed outside depth=1.1 (y=${y})`);
   }
+});
+
+
+test("v11 selects all four 26.3 underground biomes using the correct climate axes", () => {
+  const seeds = [20261205, 20261222, 20261306, 20270101, 20261209, 20261213];
+  const findAndAssert = (predicate, y, expected) => {
+    for (const seed of seeds) {
+      const noises = createMinecraft263CaveNoises(seed);
+      for (let z = -8192; z <= 8192; z += 256) {
+        for (let x = -8192; x <= 8192; x += 256) {
+          const climate = noises.sampleClimate(x,z);
+          if (!predicate(climate)) continue;
+          assert.equal(
+            genV11_128.caveBiomeAt(seed,x,y,z,11),
+            expected,
+            `${expected} should be selected at x=${x}, y=${y}, z=${z}, climate=${JSON.stringify(climate)}`,
+          );
+          return true;
+        }
+      }
+    }
+    return false;
+  };
+
+  assert.ok(findAndAssert(c => c.humidity >= 0.8, 32, "dripstone_caves"),
+    "dripstone caves must use the vanilla humidity axis, not continentalness");
+  assert.ok(findAndAssert(c => c.humidity >= 0.7 && c.humidity < 0.8, 32, "lush_caves"),
+    "lush caves must remain selectable independently of dripstone caves");
+  assert.ok(findAndAssert(c => c.humidity < 0.7
+    && c.continentalness >= -0.19 && c.continentalness <= 0.55
+    && c.erosion >= 0.45 && c.erosion <= 1
+    && c.foldedWeirdness >= -1.1 && c.foldedWeirdness <= -0.85,
+  32, "sulfur_caves"), "sulfur caves must remain selectable in their climate range");
+  assert.ok(findAndAssert(c => c.erosion >= -1 && c.erosion <= -0.375, 17, "deep_dark"),
+    "deep dark must remain selectable only at its quantized depth point");
+});
+
+test("v11 cave wall attachments use valid block-state faces and never wrap at chunk edges", () => {
+  const seed = 20261209;
+  const supportNames = {
+    glow_lichen: ["stone","andesite","diorite","granite","dripstone_block","calcite","tuff","deepslate","sulfur","cinnabar"],
+    sculk_vein: ["stone","andesite","diorite","granite","dripstone_block","calcite","tuff","deepslate"],
+  };
+  const supports = Object.fromEntries(Object.entries(supportNames).map(([token,names]) => [
+    token,
+    new Set(names.map(name => name).filter(Boolean)),
+  ]));
+  const vectors = {
+    north: [0,0,-1], south: [0,0,1], east: [1,0,0],
+    west: [-1,0,0], up: [0,1,0], down: [0,-1,0],
+  };
+  let lichenCount = 0, veinCount = 0;
+  for (let cz=-1; cz<=1; cz++) for (let cx=-1; cx<=1; cx++) {
+    const chunk = genV11_128.generateChunk(seed,cx,cz,11);
+    for (let y=2; y<H128-2; y++) for (let z=0; z<S; z++) for (let x=0; x<S; x++) {
+      const state = MINECRAFT_BLOCK_STATE_BY_RUNTIME_ID[chunk[idx128(x,y,z)]];
+      if (!state || !Object.hasOwn(supports,state.token)) continue;
+      if (state.token === "glow_lichen") lichenCount++;
+      else veinCount++;
+      const activeFaces = Object.entries(state.state).filter(([face,value]) =>
+        Object.hasOwn(vectors,face) && String(value) === "true");
+      assert.ok(activeFaces.length > 0, `${state.token} must have at least one attached face`);
+      for (const [face] of activeFaces) {
+        const [dx,dy,dz] = vectors[face];
+        const nx=x+dx, ny=y+dy, nz=z+dz;
+        assert.ok(nx>=0 && nx<S && nz>=0 && nz<S && ny>=0 && ny<H128,
+          `${state.token} must not claim a face outside its generated chunk at ${x},${y},${z}`);
+        const neighbour = MINECRAFT_BLOCK_STATE_BY_RUNTIME_ID[chunk[idx128(nx,ny,nz)]];
+        assert.ok(neighbour && supports[state.token].has(neighbour.token),
+          `${state.token} face ${face} must point to an allowed support block, got ${neighbour?.token}`);
+      }
+    }
+  }
+  assert.ok(lichenCount > 0, "v11 should generate supported glow lichen");
+  assert.ok(veinCount > 0, "v11 should generate supported sculk veins in deep-dark caves");
 });
 
 test("26.3 aquifer samples mapped to Koruva Y produce underground fluid statuses", () => {

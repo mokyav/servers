@@ -745,7 +745,13 @@ export class Room extends DurableObject<Env> {
       }
       case "pos": {
         const now = Date.now(); const next = sanitizeVec3(msg.p, me.p);
-        const dt = Math.max(0.05, Math.min(1, (now - me.lastPosAt) / 1000));
+        // Position updates may arrive every render frame. Ignore sub-15ms duplicates
+        // and validate speed using real elapsed time, not the 50ms simulation minimum.
+        // Otherwise a client could spend the 50ms allowance on every fast packet.
+        const elapsedMs = Math.max(0, now - me.lastPosAt);
+        if (elapsedMs < 15) return;
+        const validationDt = Math.min(1, elapsedMs / 1000);
+        const dt = Math.max(0.05, validationDt);
         const distance = Math.hypot(next[0]-me.p[0], next[1]-me.p[1], next[2]-me.p[2]);
         const previousPosition: Vec3 = [...me.p];
         const wasGrounded = isPlayerGroundedAt(previousPosition, (bx, by, bz) => this.blockAt(bx, by, bz, me.dimensionId));
@@ -763,10 +769,10 @@ export class Room extends DurableObject<Env> {
         me.sprint = !!msg.sprint && !me.sneak;
         me.swimming = !!msg.swimming;
         // Exhaustion is computed from server-observed position deltas; client never sends hunger values.
-        const requestedElytra = !!msg.fallFlying && me.armorSlots[1] === (MINECRAFT_ITEM_TO_RUNTIME_ID["minecraft:elytra"] ?? -1) && me.elytraDamage < 432;
-        const maxSpeed = requestedElytra ? 44 : 24;
         const elytraId = MINECRAFT_ITEM_TO_RUNTIME_ID["minecraft:elytra"] ?? 0;
         const hasElytra = me.armorSlots[1] === elytraId && me.elytraDamage < 432;
+        const requestedElytra = !!msg.fallFlying && hasElytra && !me.swimming && me.vitals.gameMode !== "spectator";
+        const maxSpeed = requestedElytra ? 44 : 24;
         const wasFallFlying = me.fallFlying;
         const submittedDeltaY = next[1] - me.p[1];
         me.verticalVelocity = submittedDeltaY / dt;
@@ -779,18 +785,37 @@ export class Room extends DurableObject<Env> {
           // dt: jittery WebSocket intervals otherwise produce a different
           // trajectory and periodic teleport corrections (visible as stuttering).
           // Keep server authority with an elapsed-time speed bound and collision check.
-          if (distance > dt * maxSpeed + 1) {
+          if (distance > validationDt * maxSpeed + 0.2) {
             Object.assign(me, movementStateBeforeValidation);
             this.send(ws, { t: "teleport", p: me.p, r: me.r });
             return;
           }
-          const blocked = (x:number,y:number,z:number) => {
-            const id=this.blockAt(Math.floor(x),Math.floor(y),Math.floor(z),me.dimensionId);
+          const blockedCell = (x:number,y:number,z:number) => {
+            const id=this.blockAt(x,y,z,me.dimensionId);
             return id>0 && !!BLOCKS[id]?.solid;
           };
-          const collision = blocked(next[0]-0.28,next[1]+0.15,next[2]-0.28)
-            || blocked(next[0]+0.28,next[1]+0.15,next[2]+0.28)
-            || blocked(next[0],next[1]+1.55,next[2]);
+          // Sweep the full player AABB along the accepted segment. Checking only
+          // the destination lets a fast Elytra packet skip a one-block wall.
+          const bodyBlockedAt = (position: Vec3) => {
+            const minX=Math.floor(position[0]-0.3), maxX=Math.floor(position[0]+0.3);
+            const minY=Math.floor(position[1]+0.001), maxY=Math.floor(position[1]+1.799);
+            const minZ=Math.floor(position[2]-0.3), maxZ=Math.floor(position[2]+0.3);
+            for(let x=minX;x<=maxX;x++) for(let y=minY;y<=maxY;y++) for(let z=minZ;z<=maxZ;z++) {
+              if(blockedCell(x,y,z)) return true;
+            }
+            return false;
+          };
+          const collisionSteps=Math.max(1,Math.ceil(distance/0.2));
+          let collision=false;
+          for(let step=1;step<=collisionSteps;step++) {
+            const t=step/collisionSteps;
+            const sample:Vec3=[
+              previousPosition[0]+(next[0]-previousPosition[0])*t,
+              previousPosition[1]+(next[1]-previousPosition[1])*t,
+              previousPosition[2]+(next[2]-previousPosition[2])*t,
+            ];
+            if(bodyBlockedAt(sample)) { collision=true; break; }
+          }
           if (collision) {
             Object.assign(me, movementStateBeforeValidation);
             this.send(ws, { t: "teleport", p: me.p, r: me.r });
@@ -804,7 +829,7 @@ export class Room extends DurableObject<Env> {
           me.p = next;
         } else {
           me.elytraVelocity = [0,0,0];
-          if (distance > dt * maxSpeed + 1 && me.vitals.gameMode !== "creative" && me.vitals.gameMode !== "spectator") {
+          if (distance > validationDt * maxSpeed + 0.2 && me.vitals.gameMode !== "creative" && me.vitals.gameMode !== "spectator") {
             Object.assign(me, movementStateBeforeValidation);
             this.send(ws,{t:"teleport",p:me.p,r:me.r}); return;
           }

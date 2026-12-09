@@ -492,6 +492,10 @@ test("v11 cave wall attachments use valid block-state faces and never wrap at ch
       const activeFaces = Object.entries(state.state).filter(([face,value]) =>
         Object.hasOwn(vectors,face) && String(value) === "true");
       assert.ok(activeFaces.length > 0, `${state.token} must have at least one attached face`);
+      if (state.token === "glow_lichen") {
+        assert.ok(!activeFaces.some(([face]) => face === "down"),
+          "glow lichen must not generate on floor faces (26.3 permits walls and ceilings)");
+      }
       for (const [face] of activeFaces) {
         const [dx,dy,dz] = vectors[face];
         const nx=x+dx, ny=y+dy, nz=z+dz;

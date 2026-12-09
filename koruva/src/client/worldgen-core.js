@@ -1354,7 +1354,10 @@ export function createWorldgen({ blocks: B, blockIds = {}, chunkSize: S, chunkVo
         // so its face is left unset rather than guessed.
         if (!inside(nx,ny,nz)) continue;
         const support = data[idx(nx,ny,nz)];
-        if (glowLichenSupports.has(support)
+        // The 26.3 glow_lichen feature can attach to walls and ceilings,
+        // but not floors. A support block below the target would create a
+        // floor-facing (down) face, so deliberately exclude it here.
+        if (face !== "down" && glowLichenSupports.has(support)
           && rand3(seed+18047+face.length*17,wx+dx*3,y+dy*5,wz+dz*7) < 0.38) {
           lichenFaces[face] = true;
         }

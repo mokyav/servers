@@ -1,4 +1,4 @@
-import { ROOM_CODE_ALPHABET, ROOM_CODE_LENGTH } from "../../shared/constants";
+import { MAX_PLAYERS, ROOM_CODE_ALPHABET, ROOM_CODE_LENGTH } from "../../shared/constants";
 import { sanitizeMode, sanitizeToken } from "../../shared/validate";
 import { createAsyncTtlCache } from "../../shared/async-ttl-cache.js";
 import { parseServerVisibility, validateServerName, type PublicServerSummary } from "../../shared/server-directory";
@@ -77,7 +77,7 @@ export default {
                 name: entry.name,
                 mode: entry.mode,
                 players: 0,
-                maxPlayers: 8,
+                maxPlayers: MAX_PLAYERS,
                 running: false,
                 createdAt: entry.createdAt,
               };

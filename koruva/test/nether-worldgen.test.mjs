@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { MINECRAFT_BLOCK_TO_RUNTIME_ID, MINECRAFT_BLOCK_STATE_RUNTIME_ID_END } from "../shared/minecraft-block-runtime.js";
 import { MINECRAFT_263_NETHER_DATA, minecraft263NetherJson } from "../src/client/mc263/nether-data.js";
+import { MINECRAFT_263_NOISE_DATA } from "../src/client/mc263/noise-data.js";
 import { createMinecraft263NetherWorldgen } from "../src/client/nether-worldgen-26.3.js";
 
 const BIOMES = [
@@ -20,7 +21,8 @@ const id = name => {
 };
 
 test("the bundled Nether data contains the 26.3 noise, carver, materials and all five biome registries", () => {
-  assert.equal(Object.keys(MINECRAFT_263_NETHER_DATA).length, 120);
+  assert.ok(Object.keys(MINECRAFT_263_NETHER_DATA).length >= 160);
+  assert.equal(Object.keys(MINECRAFT_263_NOISE_DATA).length, 62, "all vanilla noise configurations are bundled");
   const settings = minecraft263NetherJson("minecraft/worldgen/noise_settings/nether.json");
   assert.equal(settings.sea_level, 32);
   assert.equal(settings.noise.min_y, 0);

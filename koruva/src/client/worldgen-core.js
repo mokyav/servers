@@ -2,9 +2,10 @@ import { MINECRAFT_BIOME_IDS } from "../../shared/minecraft-worldgen-catalog.js"
 import { minecraftBlockVariantId, MINECRAFT_BLOCK_STATE_BY_RUNTIME_ID } from "../../shared/minecraft-block-runtime.js";
 import { createMinecraft263CaveNoises } from "../../shared/minecraft-26.3-cave-density.js";
 import { createMinecraft263Aquifer } from "../../shared/minecraft-26.3-aquifer.js";
+import { createMinecraft263NetherWorldgen } from "./nether-worldgen-26.3.js";
 import { END_CENTER_SURFACE_Y, END_CONTINENT_RADIUS, END_OUTER_ISLAND_MIN_DISTANCE } from "../../shared/dimensions.js";
 
-const LEGACY_WORLDGEN_VERSION = 1, WORLDGEN_VERSION = 11;
+const LEGACY_WORLDGEN_VERSION = 1, WORLDGEN_VERSION = 12;
 
 // Source bounds from the supplied Minecraft Java 26.3 overworld noise settings.
 export const MINECRAFT_263_WORLD_BOUNDS = Object.freeze({ minY: -64, maxY: 319, height: 384, localMinY: 0, localMaxY: 127, localHeight: 128, verticalScale: 3 });
@@ -139,7 +140,7 @@ function noise3(s, x, y, z) {
   return lerp(lerp(lerp(a, b, fx), lerp(c, d, fx), fy), lerp(lerp(e, f, fx), lerp(g, h, fx), fy), fz);
 }
 export { LEGACY_WORLDGEN_VERSION, WORLDGEN_VERSION };
-export function normalizeWorldgenVersion(v) { return v === 1 ? 1 : v === 2 ? 2 : v === 3 ? 3 : v === 4 ? 4 : v === 5 ? 5 : v === 6 ? 6 : v === 7 ? 7 : v === 8 ? 8 : v === 9 ? 9 : v === 10 ? 10 : 11; }
+export function normalizeWorldgenVersion(v) { return v === 1 ? 1 : v === 2 ? 2 : v === 3 ? 3 : v === 4 ? 4 : v === 5 ? 5 : v === 6 ? 6 : v === 7 ? 7 : v === 8 ? 8 : v === 9 ? 9 : v === 10 ? 10 : v === 11 ? 11 : 12; }
 
 
 // Minecraft 26.3 WorldgenRandom#setLargeFeatureSeed + LegacyRandomSource.
@@ -1931,7 +1932,7 @@ export function createWorldgen({ blocks: B, blockIds = {}, chunkSize: S, chunkVo
     const v = normalizeWorldgenVersion(version);
     if (v === 1 || v === 2) return generateChunkLegacy(seed, cx, cz, v);
     if (v === 3) return generateChunkV3(seed, cx, cz, 3);
-    return generateChunkV4(seed, cx, cz, v);
+    return generateChunkV4(seed, cx, cz, Math.min(v, 11));
   }
   function caveBiomeAt(seed, x, y, z, version = WORLDGEN_VERSION) {
     const normalized = normalizeWorldgenVersion(version);
@@ -1946,6 +1947,7 @@ export function createWorldgen({ blocks: B, blockIds = {}, chunkSize: S, chunkVo
 
 // Simplified, deterministic dimension generators; biome registry IDs are vanilla 26.3 names.
 export function createDimensionWorldgen({ blocks: B, blockIds = {}, chunkSize: S, chunkVolume: V, worldHeight: H }) {
+  const netherV12 = createMinecraft263NetherWorldgen({ blocks: B, blockIds, chunkSize: S, chunkVolume: V, worldHeight: H });
   const idx = (x, y, z) => (y * S + z) * S + x, clamp = (v, a, b) => Math.max(a, Math.min(b, v));
   const block = (name, fallback) => Number.isInteger(blockIds[`minecraft:${name}`]) ? blockIds[`minecraft:${name}`] : fallback;
   function netherBiome(seed, x, z) {
@@ -2064,8 +2066,8 @@ export function createDimensionWorldgen({ blocks: B, blockIds = {}, chunkSize: S
     addEndStructures(data, seed, ox, oz);
     return data;
   }
-  function biomeAt(seed, x, z, dimension) {
-    if (dimension === "minecraft:the_nether") return netherBiome(seed, x, z);
+  function biomeAt(seed, x, z, dimension, worldgenVersion = WORLDGEN_VERSION) {
+    if (dimension === "minecraft:the_nether") return normalizeWorldgenVersion(worldgenVersion) >= 12 ? netherV12.biomeAt(seed, x, z) : netherBiome(seed, x, z);
     if (dimension === "minecraft:the_end") {
       const col = islandColumn(seed, x, z); if (!col) return "the_void";
       if (col.outer) return "small_end_islands";
@@ -2073,8 +2075,8 @@ export function createDimensionWorldgen({ blocks: B, blockIds = {}, chunkSize: S
     }
     return "plains";
   }
-  function generateChunk(seed, cx, cz, dimension) {
-    if (dimension === "minecraft:the_nether") return generateNether(seed, cx, cz);
+  function generateChunk(seed, cx, cz, dimension, worldgenVersion = WORLDGEN_VERSION) {
+    if (dimension === "minecraft:the_nether") return normalizeWorldgenVersion(worldgenVersion) >= 12 ? netherV12.generateChunk(seed, cx, cz) : generateNether(seed, cx, cz);
     if (dimension === "minecraft:the_end") return generateEnd(seed, cx, cz);
     throw new RangeError("dimension generator only accepts Nether or End");
   }

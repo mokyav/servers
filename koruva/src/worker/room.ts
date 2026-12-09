@@ -27,7 +27,7 @@ import { craftFromGrid, craftGridForRecipe, craftRecipeFitsGrid, createCraftReci
 import { addEffect, addExhaustion, applyDamage, applyFood, canAdventureEdit, clearEffect, createVitals, EFFECT_DEFS, normalizeVitals, tickVitals, type DamageCause, type Difficulty, type PlayerVitals } from "../../shared/vitals";
 import { FOOD_DEFS, FOOD_ITEM_KEYS, foodIdForItemKey } from "../../shared/food";
 import { MOB_TYPES, type MobInfo, type MobType, type ProjectileInfo } from "../../shared/entities";
-import { createMob, hasClearLine, MOB_PROFILES, stepMobAI, MOB_TICK_INTERVAL_MS, MOB_TICK_SECONDS, mobIsPushable, mobCollisionOverlaps, entityPushImpulse } from "../../shared/mob-ai.js";
+import { createMob, hasClearLine, MOB_PROFILES, stepMobAI, prepareMobActors, MOB_TICK_INTERVAL_MS, MOB_TICK_SECONDS, mobIsPushable, mobCollisionOverlaps, entityPushImpulse } from "../../shared/mob-ai.js";
 import { rollMobFoodLoot, rollMobMaterialLoot } from "../../shared/mob-loot.js";
 import { addExperience, rollMobExperience, getExperienceProgress, experienceThreshold, experienceDropOnDeath, takeExperienceFromDrop } from "../../shared/experience.js";
 import { NATURAL_MOB_DIMENSIONS, NATURAL_MOB_MAX_PER_DIMENSION, chooseNaturalMobType, daylightAtTime, findNaturalSpawnSpot, findNaturalSpawnGroup, naturalMobSpawnGroupSize, isNaturalMobSpawnDue, shouldDespawnNaturalMob } from "../../shared/natural-spawning.js";
@@ -2098,15 +2098,73 @@ export class Room extends DurableObject<Env> {
     let spawned = false;
     const attacks: { targetId: string; damage: number; dimensionId: string; kind: "melee" | "ranged" | "explosion"; sourceMobId: string }[] = [];
     let removed = false;
+
+    // Build one player snapshot per dimension. Previously every Mob re-filtered
+    // the socket list and rebuilt actor arrays on every 50ms simulation tick.
+    const playerContexts = new Map<string, {
+      despawnPlayers: { p: [number, number, number]; dimensionId: string; dead: boolean }[];
+      actors: ReturnType<typeof prepareMobActors>;
+    }>();
+    for (const { st } of online) {
+      const dimensionId = normalizeDimensionId(st.dimensionId);
+      let context = playerContexts.get(dimensionId);
+      if (!context) {
+        context = { despawnPlayers: [], actors: [] };
+        playerContexts.set(dimensionId, context);
+      }
+      const p = st.p as [number, number, number];
+      context.despawnPlayers.push({ p, dimensionId, dead: st.vitals.dead });
+      context.actors.push({ id: st.id, p, dead: st.vitals.dead, gameMode: st.vitals.gameMode });
+    }
+    for (const context of playerContexts.values()) {
+      context.actors = prepareMobActors(context.actors);
+    }
+
+    // Cache crystal candidates and generated-chunk references for this tick,
+    // avoiding repeated full-Mob scans and LRU mutations inside collision rays.
+    const crystalsByDimension = new Map<string, MobInfo[]>();
+    for (const candidate of this.mobs.values()) {
+      if (candidate.type !== "end_crystal") continue;
+      const dimensionId = mobDimensionId(candidate);
+      const crystals = crystalsByDimension.get(dimensionId) ?? [];
+      crystals.push(candidate);
+      crystalsByDimension.set(dimensionId, crystals);
+    }
+    const solidAtByDimension = new Map<string, (x: number, y: number, z: number) => boolean>();
+    const solidAtForDimension = (dimensionId: string) => {
+      let solidAt = solidAtByDimension.get(dimensionId);
+      if (solidAt) return solidAt;
+      const editedChunks = this.chunksForDimension(dimensionId);
+      const generatedChunks = new Map<string, Uint16Array>();
+      solidAt = (x: number, y: number, z: number) => {
+        if (y < 0) return true;
+        if (y >= WORLD_HEIGHT) return false;
+        const cx = chunkCoord(x), cz = chunkCoord(z), key = `${cx},${cz}`, index = localIndex(x,y,z);
+        const edited = editedChunks.get(key);
+        let block: number;
+        if (edited && edited[index] !== NO_EDIT) block = edited[index];
+        else {
+          let generated = generatedChunks.get(key);
+          if (!generated) {
+            generated = this.generatedChunkAt(cx, cz, dimensionId);
+            generatedChunks.set(key, generated);
+          }
+          block = generated[index] ?? B.AIR;
+        }
+        return !!BLOCKS[block]?.solid;
+      };
+      solidAtByDimension.set(dimensionId, solidAt);
+      return solidAt;
+    };
+
     for (const [id, storedMob] of this.mobs) {
       const dimensionId = mobDimensionId(storedMob);
-      const dimensionOnline = online.filter(({ st }) => st.dimensionId === dimensionId);
-      if (!dimensionOnline.length) continue;
+      const context = playerContexts.get(dimensionId);
+      if (!context) continue;
       let mobForTick = storedMob;
       if (storedMob.type === "ender_dragon") {
-        const hasNearbyCrystal = [...this.mobs.values()].some((candidate) => candidate.type === "end_crystal"
-          && mobDimensionId(candidate) === dimensionId
-          && Math.hypot(candidate.x - storedMob.x, candidate.z - storedMob.z) <= 64);
+        const hasNearbyCrystal = (crystalsByDimension.get(dimensionId) ?? []).some((candidate) =>
+          Math.hypot(candidate.x - storedMob.x, candidate.z - storedMob.z) <= 64);
         const healing = tickDragonCrystalHealing({ health: storedMob.health ?? 200, maxHealth: storedMob.maxHealth ?? 200,
           nextHealAt: storedMob.nextHealAt ?? 0, now, hasCrystal: hasNearbyCrystal });
         if (healing.nextHealAt !== (storedMob.nextHealAt ?? 0) || healing.health !== (storedMob.health ?? 200)) {
@@ -2114,27 +2172,15 @@ export class Room extends DurableObject<Env> {
           this.mobs.set(id, mobForTick);
         }
       }
-      if (shouldDespawnNaturalMob(mobForTick, dimensionOnline.map(({ st }) => ({ p: st.p as [number, number, number], dimensionId: st.dimensionId, dead: st.vitals.dead })))) {
+      if (shouldDespawnNaturalMob(mobForTick, context.despawnPlayers)) {
         this.mobs.delete(id);
         this.broadcastDimension({ t: "mobgone", id }, dimensionId);
         removed = true;
         continue;
       }
-      const actors = dimensionOnline.map(({ st }) => ({ id: st.id, p: st.p as [number, number, number], dead: st.vitals.dead, gameMode: st.vitals.gameMode }));
-      const active = actors.filter((p) => !p.dead && p.gameMode !== "creative" && p.gameMode !== "spectator");
-      if (!active.some((p) => (p.p[0] - mobForTick.x) ** 2 + (p.p[2] - mobForTick.z) ** 2 <= 96 ** 2)) continue;
-      const solidAt = (x: number, y: number, z: number) => {
-        if (y < 0) return true;
-        if (y >= WORLD_HEIGHT) return false;
-        const cx = chunkCoord(x), cz = chunkCoord(z), chunkKey = `${cx},${cz}`, index = localIndex(x,y,z);
-        const edited = this.chunksForDimension(dimensionId).get(chunkKey);
-        let block: number;
-        if (edited && edited[index] !== NO_EDIT) block = edited[index];
-        else {
-          block = this.generatedChunkAt(cx, cz, dimensionId)[index] ?? B.AIR;
-        }
-        return !!BLOCKS[block]?.solid;
-      };
+      const actors = context.actors;
+      if (!actors.some((p) => (p.p[0] - mobForTick.x) ** 2 + (p.p[2] - mobForTick.z) ** 2 <= 96 ** 2)) continue;
+      const solidAt = solidAtForDimension(dimensionId);
       const mob = withMobDimension(mobForTick, dimensionId);
       const result = stepMobAI(mob, actors, dt, now, solidAt);
       if (result.remove) {

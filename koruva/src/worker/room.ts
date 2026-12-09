@@ -255,15 +255,16 @@ export class Room extends DurableObject<Env> {
     ctx.blockConcurrencyWhile(async () => {
       this.meta = (await ctx.storage.get<Meta>("meta")) ?? null;
       // Migrate old rooms without changing their player edits:
-      // - v8/v9 terrain moves to the v11 cave-biome selector with the corrected
-      //   dripstone humidity axis and support-checked cave decoration.
+      // - v8/v9 terrain moves to v11's corrected cave-biome selector. Keep that
+      //   migration target pinned so later dimension-only generator releases
+      //   never silently upgrade an existing room's Nether.
       // - v10 rooms remain on their saved generator to preserve their terrain.
       // - the old host token becomes the owner credential for the new settings UI.
       // - older room metadata receives safe defaults and idle lifecycle state.
       if (this.meta) {
         let migrated = this.meta;
         if (migrated.worldgenVersion === 8 || migrated.worldgenVersion === 9) {
-          migrated = { ...migrated, worldgenVersion: WORLDGEN_VERSION };
+          migrated = { ...migrated, worldgenVersion: 11 };
         }
         if (migrated.serverRunning === undefined) {
           const hasJoinedPlayer = ctx.getWebSockets().some((socket) => {
@@ -3224,7 +3225,7 @@ export class Room extends DurableObject<Env> {
       if (!chunk) {
         const seed = this.meta?.seed ?? 1;
         const version = normalizeWorldgenVersion(this.meta?.worldgenVersion ?? LEGACY_WORLDGEN_VERSION);
-        chunk = id === DIMENSION_IDS.OVERWORLD ? generateChunk(seed, cx, cz, version) : generateDimensionChunk(seed, cx, cz, id);
+        chunk = id === DIMENSION_IDS.OVERWORLD ? generateChunk(seed, cx, cz, version) : generateDimensionChunk(seed, cx, cz, id, version);
         generated.set(key, chunk);
       }
       return chunk[index] ?? B.AIR;

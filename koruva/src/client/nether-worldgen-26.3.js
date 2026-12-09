@@ -35,7 +35,8 @@ function stateNameToRuntimeId(name) {
     }
   }
   const id = minecraftBlockVariantId(match[1], state);
-  if (id === undefined || !Number.isInteger(id) || id <= 0) {
+  if (id === undefined && ["minecraft:air", "minecraft:cave_air", "minecraft:void_air"].includes(match[1])) return 0;
+  if (id === undefined || !Number.isInteger(id) || id < 0) {
     throw new Error("Minecraft 26.3 Nether state is missing from Koruva's runtime block catalog: " + name);
   }
   return id;
@@ -81,7 +82,7 @@ function createSeedContext(seed) {
       for (let i = 0; i < 256; i++) {
         const stateId = chunk.blocks[sourceOffset + i];
         const runtimeId = stateIds[stateId];
-        if (!runtimeId) {
+        if (runtimeId === undefined) {
           throw new Error("Minecraft Nether generated a state without a Koruva runtime ID: "
             + String(chunk.states[stateId] ?? stateId));
         }

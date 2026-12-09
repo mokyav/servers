@@ -45,25 +45,43 @@ export default {
       const body = await publicServerListCache.get(async () => {
         const directory = directoryStub(env);
         const entries = await directory.list();
-        const resolved = await Promise.all(entries.map(async (entry): Promise<PublicServerSummary | null> => {
-          try {
-            const info = await roomStub(env, entry.code).info();
-            if (!info.exists || info.visibility !== "public") {
-              await directory.forget(entry.code);
-              return null;
+        const resolved: (PublicServerSummary | null)[] = new Array(entries.length).fill(null);
+        let nextIndex = 0;
+        // Bound the cold-cache fan-out. A single directory refresh must not start
+        // hundreds of Room Durable Object RPCs at the same time.
+        const workerCount = Math.min(16, entries.length);
+        await Promise.all(Array.from({ length: workerCount }, async () => {
+          while (true) {
+            const index = nextIndex++;
+            if (index >= entries.length) return;
+            const entry = entries[index];
+            try {
+              const info = await roomStub(env, entry.code).info();
+              if (!info.exists || info.visibility !== "public") {
+                await directory.forget(entry.code);
+                continue;
+              }
+              resolved[index] = {
+                code: entry.code,
+                name: info.name,
+                mode: info.mode,
+                players: info.players,
+                maxPlayers: info.max,
+                running: info.running,
+                createdAt: info.createdAt,
+              };
+            } catch {
+              // Keep a transiently unreachable room visible with its published metadata.
+              resolved[index] = {
+                code: entry.code,
+                name: entry.name,
+                mode: entry.mode,
+                players: 0,
+                maxPlayers: 8,
+                running: false,
+                createdAt: entry.createdAt,
+              };
             }
-            return {
-              code: entry.code,
-              name: info.name,
-              mode: info.mode,
-              players: info.players,
-              maxPlayers: info.max,
-              running: info.running,
-              createdAt: info.createdAt,
-            };
-          } catch {
-            // A temporarily unavailable room must not erase its published directory record.
-            return null;
           }
         }));
         return { servers: resolved.filter((entry): entry is PublicServerSummary => entry !== null) };

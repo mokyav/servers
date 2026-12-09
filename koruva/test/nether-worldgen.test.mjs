@@ -5,6 +5,7 @@ import { MINECRAFT_BLOCK_TO_RUNTIME_ID, MINECRAFT_BLOCK_STATE_RUNTIME_ID_END } f
 import { MINECRAFT_263_NETHER_DATA, minecraft263NetherJson } from "../src/client/mc263/nether-data.js";
 import { MINECRAFT_263_NOISE_DATA } from "../src/client/mc263/noise-data.js";
 import { createMinecraft263NetherWorldgen } from "../src/client/nether-worldgen-26.3.js";
+import { MINECRAFT_263_STRUCTURE_RESOURCES, minecraft263StructureJson } from "../src/client/mc263/nether-structure-resources.js";
 
 const BIOMES = [
   "nether_wastes",
@@ -106,4 +107,29 @@ test("Nether biome lookup returns only one of the five vanilla biome registry en
         "biome lookup must return a registered Nether biome");
     }
   }
+});
+
+
+test("the Minecraft 26.3 Nether structure registry contains all placed structure sets and bastion pools", () => {
+  assert.equal(Object.keys(MINECRAFT_263_STRUCTURE_RESOURCES).length, 482);
+  for (const id of ["nether_complexes", "nether_fossils", "ruined_portals"]) {
+    assert.ok(minecraft263StructureJson("worldgen/structure_set/" + id + ".json"));
+  }
+  for (const id of ["bastion_remnant", "fortress", "nether_fossil", "ruined_portal_nether"]) {
+    assert.ok(minecraft263StructureJson("worldgen/structure/" + id + ".json"));
+  }
+  assert.equal(minecraft263StructureJson("worldgen/template_pool/bastion/starts.json").fallback, "minecraft:empty");
+  const pools = Object.keys(MINECRAFT_263_STRUCTURE_RESOURCES)
+    .filter(key => key.startsWith("minecraft/worldgen/template_pool/bastion/"));
+  assert.equal(pools.length, 61);
+  for (const id of [
+    "bastion_generic_degradation", "bastion_bottom_rampart", "bastion_bridge",
+    "bastion_entrance_replacement", "bastion_high_rampart", "bastion_high_wall",
+    "bastion_housing", "bastion_rampart_degradation", "bastion_roof",
+    "bastion_side_wall_degradation", "bastion_stable_degradation", "bastion_treasure_rooms"
+  ]) {
+    assert.ok(minecraft263StructureJson("worldgen/processor_list/" + id + ".json"), id);
+  }
+  assert.ok(minecraft263StructureJson("tags/worldgen/biome/has_structure/nether_fortress.json"));
+  assert.ok(minecraft263StructureJson("tags/worldgen/biome/has_structure/bastion_remnant.json"));
 });

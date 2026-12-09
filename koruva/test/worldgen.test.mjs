@@ -391,7 +391,8 @@ test("v9 through v11 remain selectable for old saves while v12 is the default", 
   assert.equal(normalizeWorldgenVersion(9), 9);
   assert.equal(normalizeWorldgenVersion(10), 10);
   assert.equal(normalizeWorldgenVersion(11), 11);
-  assert.equal(WORLDGEN_VERSION, 11);
+  assert.equal(normalizeWorldgenVersion(12), 12);
+  assert.equal(WORLDGEN_VERSION, 12);
 });
 
 test("v10 uses the 26.3 world bounds and limits special caves to their parameter ranges", () => {

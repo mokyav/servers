@@ -211,9 +211,6 @@ for (let i=0;i<SIN_TABLE.length;i++) {
 function minecraftSin(value) {
   return SIN_TABLE[Math.trunc(value * 10430.378350470453) & 65535];
 }
-function minecraftCos(value) {
-  return SIN_TABLE[Math.trunc(value * 10430.378350470453 + 16384) & 65535];
-}
 
 function getBlockId(blockIds,name) {
   const id = blockIds["minecraft:"+name];

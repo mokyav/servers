@@ -1,250 +1,468 @@
-// Minecraft Java 26.3 ore feature placement, adapted to Koruva's chunk format.
-// Feature counts, size, placement bands, target host blocks and air-exposure
-// discard chances are copied from the supplied 26.3 worldgen data pack.
-const MUL = 25214903917n;
-const ADD = 11n;
-const MASK = (1n << 48n) - 1n;
-const CHUNK_X_MULTIPLIER = 341873128712n;
-const CHUNK_Z_MULTIPLIER = 132897987541n;
+// Minecraft Java 26.3 placed ore features.
+// Feature settings and placement modifiers are ported from the supplied 26.3 client data.
+// The OreFeature/ScatteredOreFeature placement algorithms and WorldgenRandom seeding
+// follow the 26.3 client classes; only the source-Y -> local-Y adapter is Koruva-specific.
+
+const JAVA_MULTIPLIER = 25214903917n;
+const JAVA_ADDEND = 11n;
+const JAVA_MASK = (1n << 48n) - 1n;
+const INT32_RANGE = 2147483648;
 
 function javaRandom(seed) {
-  let state = (BigInt.asIntN(64, BigInt(seed)) ^ MUL) & MASK;
+  let state = (BigInt.asIntN(64, BigInt(seed)) ^ JAVA_MULTIPLIER) & JAVA_MASK;
   const nextBits = bits => {
-    state = (state * MUL + ADD) & MASK;
+    state = (state * JAVA_MULTIPLIER + JAVA_ADDEND) & JAVA_MASK;
     return Number(state >> BigInt(48 - bits));
   };
   const nextInt = bound => {
-    if (!Number.isInteger(bound) || bound <= 0) throw new RangeError("Java Random bound must be positive");
-    if ((bound & -bound) === bound) return Math.floor((bound * nextBits(31)) / 2147483648);
-    let bits, value;
+    if (!Number.isInteger(bound) || bound <= 0) {
+      throw new RangeError("Java Random.nextInt bound must be positive");
+    }
+    if ((bound & -bound) === bound) {
+      return Math.floor((bound * nextBits(31)) / INT32_RANGE);
+    }
+    let bits;
+    let value;
     do {
       bits = nextBits(31);
       value = bits % bound;
-    } while (bits - value + bound - 1 >= 2147483648);
+    } while (bits - value + bound - 1 >= INT32_RANGE);
     return value;
+  };
+  const nextLong = () => {
+    const high = BigInt.asIntN(32, BigInt(nextBits(32)));
+    const low = BigInt.asIntN(32, BigInt(nextBits(32)));
+    return BigInt.asIntN(64, (high << 32n) + low);
   };
   return {
     nextInt,
+    nextLong,
     nextFloat: () => nextBits(24) / 16777216,
     nextDouble: () => (nextBits(26) * 134217728 + nextBits(27)) / 9007199254740992,
   };
 }
 
-function featureRandom(seed, blockX, blockZ, salt) {
-  // WorldgenRandom#setFeatureSeed uses the minimum block position of the
-  // decorated chunk, not its chunk-coordinate pair.
-  return javaRandom(
-    BigInt(seed)
-      + BigInt(blockX) * CHUNK_X_MULTIPLIER
-      + BigInt(blockZ) * CHUNK_Z_MULTIPLIER
-      + BigInt(salt),
+// WorldgenRandom#setDecorationSeed and #setFeatureSeed.
+function decorationSeed(worldSeed, blockX, blockZ) {
+  const seed = BigInt.asIntN(64, BigInt(worldSeed));
+  const random = javaRandom(seed);
+  const xMultiplier = BigInt.asIntN(64, random.nextLong() | 1n);
+  const zMultiplier = BigInt.asIntN(64, random.nextLong() | 1n);
+  return BigInt.asIntN(
+    64,
+    (BigInt(blockX) * xMultiplier + BigInt(blockZ) * zMultiplier) ^ seed,
   );
 }
 
+function featureRandom(worldSeed, blockX, blockZ, featureIndex, step) {
+  const decorated = decorationSeed(worldSeed, blockX, blockZ);
+  const featureSeed = BigInt.asIntN(
+    64,
+    decorated + BigInt(featureIndex) + 10000n * BigInt(step),
+  );
+  return javaRandom(featureSeed);
+}
+
+function randomBetweenInclusive(random, min, max) {
+  if (max < min) throw new RangeError("Invalid inclusive random range");
+  return min + random.nextInt(max - min + 1);
+}
+
+function sampleTrapezoidInt(random, min, max, plateau = 0) {
+  if (plateau === 0 && max === -min) {
+    return random.nextInt(max + 1) - random.nextInt(max + 1);
+  }
+  const difference = max - min;
+  if (plateau === difference) return randomBetweenInclusive(random, min, max);
+  const lowerSpan = Math.trunc((difference - plateau) / 2);
+  const upperSpan = difference - lowerSpan;
+  return min + random.nextInt(upperSpan + 1) + random.nextInt(lowerSpan + 1);
+}
+
+function sampleHeight(random, height) {
+  const min = resolveAnchor(height.min);
+  const max = resolveAnchor(height.max);
+  return height.shape === "trapezoid"
+    ? sampleTrapezoidInt(random, min, max, height.plateau ?? 0)
+    : randomBetweenInclusive(random, min, max);
+}
+
+function resolveAnchor(anchor) {
+  if (anchor.kind === "absolute") return anchor.value;
+  if (anchor.kind === "above_bottom") return anchor.minY + anchor.value;
+  if (anchor.kind === "below_top") return anchor.maxY - anchor.value;
+  throw new RangeError("Unknown Minecraft vertical anchor: " + anchor.kind);
+}
+
+const ABS = value => ({kind:"absolute",value});
+const BOTTOM = value => ({kind:"above_bottom",value});
+const TOP = value => ({kind:"below_top",value});
+const UNIFORM = (min,max) => ({shape:"uniform",min,max});
+const TRAPEZOID = (min,max) => ({shape:"trapezoid",min,max,plateau:0});
+
+// FeatureSorter step indices are shared by every biome using that placed feature.
+// The common Overworld chain and the Nether step-7 chain retain the 26.3 ordering.
+// Koruva's source biome classifier is not the vanilla MultiNoiseBiomeSource, so
+// feature presence is checked against the actual local biome at each candidate.
 const OVERWORLD_FEATURES = Object.freeze([
-  { name:"coal_lower", salt:10, count:20, min:0, max:192, shape:"trapezoid", ore:"coal_ore", deep:"deepslate_coal_ore", size:17, discard:0.5 },
-  { name:"coal_upper", salt:9, count:30, min:136, max:319, shape:"uniform", ore:"coal_ore", deep:"deepslate_coal_ore", size:17, discard:0 },
-  { name:"iron_middle", salt:12, count:10, min:-24, max:56, shape:"trapezoid", ore:"iron_ore", deep:"deepslate_iron_ore", size:9, discard:0 },
-  { name:"iron_upper", salt:11, count:90, min:80, max:319, shape:"trapezoid", ore:"iron_ore", deep:"deepslate_iron_ore", size:9, discard:0 },
-  { name:"iron_small", salt:13, count:10, min:-64, max:72, shape:"uniform", ore:"iron_ore", deep:"deepslate_iron_ore", size:4, discard:0 },
-  { name:"copper_small", salt:24, count:16, min:-16, max:112, shape:"trapezoid", ore:"copper_ore", deep:"deepslate_copper_ore", size:10, discard:0, caveBiome:"not_dripstone_caves" },
-  { name:"copper_large", salt:24, count:16, min:-16, max:112, shape:"trapezoid", ore:"copper_ore", deep:"deepslate_copper_ore", size:20, discard:0, caveBiome:"dripstone_caves" },
-  { name:"gold", salt:14, count:4, min:-64, max:32, shape:"trapezoid", ore:"gold_ore", deep:"deepslate_gold_ore", size:9, discard:0.5 },
-  { name:"gold_lower", salt:15, countMin:0, countMax:1, min:-64, max:-48, shape:"uniform", ore:"gold_ore", deep:"deepslate_gold_ore", size:9, discard:0.5 },
-  { name:"gold_extra", salt:26, count:50, min:32, max:256, shape:"uniform", ore:"gold_ore", deep:"deepslate_gold_ore", size:9, discard:0, biome:"badlands" },
-  { name:"redstone", salt:16, count:4, min:-64, max:15, shape:"uniform", ore:"redstone_ore", deep:"deepslate_redstone_ore", size:8, discard:0 },
-  { name:"redstone_lower", salt:17, count:8, min:-96, max:-32, shape:"trapezoid", ore:"redstone_ore", deep:"deepslate_redstone_ore", size:8, discard:0 },
-  { name:"lapis", salt:22, count:2, min:-32, max:32, shape:"trapezoid", ore:"lapis_ore", deep:"deepslate_lapis_ore", size:7, discard:0 },
-  { name:"lapis_buried", salt:23, count:4, min:-64, max:64, shape:"uniform", ore:"lapis_ore", deep:"deepslate_lapis_ore", size:7, discard:1 },
-  { name:"diamond", salt:18, count:7, min:-64, max:16, shape:"trapezoid", ore:"diamond_ore", deep:"deepslate_diamond_ore", size:4, discard:0.5 },
-  { name:"diamond_large", salt:20, rarity:9, min:-64, max:16, shape:"trapezoid", ore:"diamond_ore", deep:"deepslate_diamond_ore", size:12, discard:0.7 },
-  { name:"diamond_medium", salt:19, count:2, min:-64, max:-4, shape:"uniform", ore:"diamond_ore", deep:"deepslate_diamond_ore", size:8, discard:0.5 },
-  { name:"diamond_buried", salt:21, count:4, min:-64, max:16, shape:"trapezoid", ore:"diamond_ore", deep:"deepslate_diamond_ore", size:8, discard:1 },
-  { name:"emerald", salt:29, count:100, min:-16, max:319, shape:"trapezoid", ore:"emerald_ore", deep:"deepslate_emerald_ore", size:3, discard:0, biome:"mountains" },
+  {placed:"ore_dirt", index:0, step:6, config:"dirt", count:7, height:UNIFORM(ABS(0),ABS(160))},
+  {placed:"ore_gravel", index:1, step:6, config:"gravel", count:14, height:UNIFORM(BOTTOM(0),TOP(0))},
+  {placed:"ore_granite_upper", index:2, step:6, config:"granite", rarity:6, height:UNIFORM(ABS(64),ABS(128))},
+  {placed:"ore_granite_lower", index:3, step:6, config:"granite", count:2, height:UNIFORM(ABS(0),ABS(60))},
+  {placed:"ore_diorite_upper", index:4, step:6, config:"diorite", rarity:6, height:UNIFORM(ABS(64),ABS(128))},
+  {placed:"ore_diorite_lower", index:5, step:6, config:"diorite", count:2, height:UNIFORM(ABS(0),ABS(60))},
+  {placed:"ore_andesite_upper", index:6, step:6, config:"andesite", rarity:6, height:UNIFORM(ABS(64),ABS(128))},
+  {placed:"ore_andesite_lower", index:7, step:6, config:"andesite", count:2, height:UNIFORM(ABS(0),ABS(60))},
+  {placed:"ore_tuff", index:8, step:6, config:"tuff", count:2, height:UNIFORM(BOTTOM(0),ABS(0))},
+  {placed:"ore_coal_upper", index:9, step:6, config:"coal", count:30, height:UNIFORM(ABS(136),TOP(0))},
+  {placed:"ore_coal_lower", index:10, step:6, config:"coal_buried", count:20, height:TRAPEZOID(ABS(0),ABS(192))},
+  {placed:"ore_iron_upper", index:11, step:6, config:"iron", count:90, height:TRAPEZOID(ABS(80),ABS(384))},
+  {placed:"ore_iron_middle", index:12, step:6, config:"iron", count:10, height:TRAPEZOID(ABS(-24),ABS(56))},
+  {placed:"ore_iron_small", index:13, step:6, config:"iron_small", count:10, height:UNIFORM(BOTTOM(0),ABS(72))},
+  {placed:"ore_gold", index:14, step:6, config:"gold_buried", count:4, height:TRAPEZOID(ABS(-64),ABS(32))},
+  {placed:"ore_gold_lower", index:15, step:6, config:"gold_buried", count:{min:0,max:1}, height:UNIFORM(ABS(-64),ABS(-48))},
+  {placed:"ore_redstone", index:16, step:6, config:"redstone", count:4, height:UNIFORM(BOTTOM(0),ABS(15))},
+  {placed:"ore_redstone_lower", index:17, step:6, config:"redstone", count:8, height:TRAPEZOID(BOTTOM(-32),BOTTOM(32))},
+  {placed:"ore_diamond", index:18, step:6, config:"diamond_small", count:7, height:TRAPEZOID(BOTTOM(-80),BOTTOM(80))},
+  {placed:"ore_diamond_medium", index:19, step:6, config:"diamond_medium", count:2, height:UNIFORM(ABS(-64),ABS(-4))},
+  {placed:"ore_diamond_large", index:20, step:6, config:"diamond_large", rarity:9, height:TRAPEZOID(BOTTOM(-80),BOTTOM(80))},
+  {placed:"ore_diamond_buried", index:21, step:6, config:"diamond_buried", count:4, height:TRAPEZOID(BOTTOM(-80),BOTTOM(80))},
+  {placed:"ore_lapis", index:22, step:6, config:"lapis", count:2, height:TRAPEZOID(ABS(-32),ABS(32))},
+  {placed:"ore_lapis_buried", index:23, step:6, config:"lapis_buried", count:4, height:UNIFORM(BOTTOM(0),ABS(64))},
+  {placed:"ore_copper", index:24, step:6, config:"copper_small", count:16, height:TRAPEZOID(ABS(-16),ABS(112)), condition:"not_dripstone"},
+  {placed:"ore_copper_large", index:25, step:6, config:"copper_large", count:16, height:TRAPEZOID(ABS(-16),ABS(112)), condition:"dripstone"},
+  {placed:"ore_clay", index:28, step:6, config:"clay", count:46, height:UNIFORM(BOTTOM(0),ABS(256)), condition:"lush"},
+  {placed:"ore_gold_extra", index:29, step:6, config:"gold", count:50, height:UNIFORM(ABS(32),ABS(256)), condition:"badlands"},
+  {placed:"ore_emerald", index:33, step:6, config:"emerald", count:100, height:TRAPEZOID(ABS(-16),ABS(480)), condition:"mountains"},
+  {placed:"ore_infested", index:0, step:7, config:"infested", count:14, height:UNIFORM(BOTTOM(0),ABS(63)), condition:"mountains"},
 ]);
 
 const NETHER_FEATURES = Object.freeze([
-  { name:"quartz", salt:12, saltByBiome:{nether_wastes:12,soul_sand_valley:12,crimson_forest:9,warped_forest:10}, count:16, min:10, max:117, shape:"uniform", ore:"nether_quartz_ore", size:14, discard:0, biome:"any" },
-  { name:"quartz_deltas", salt:12, count:32, min:10, max:117, shape:"uniform", ore:"nether_quartz_ore", size:14, discard:0, biome:"basalt_deltas" },
-  { name:"nether_gold", salt:11, saltByBiome:{nether_wastes:11,soul_sand_valley:11,crimson_forest:8,warped_forest:9}, count:10, min:10, max:117, shape:"uniform", ore:"nether_gold_ore", size:10, discard:0, biome:"any" },
-  { name:"nether_gold_deltas", salt:11, count:20, min:10, max:117, shape:"uniform", ore:"nether_gold_ore", size:10, discard:0, biome:"basalt_deltas" },
-  { name:"ancient_debris_large", salt:13, saltByBiome:{nether_wastes:13,soul_sand_valley:13,basalt_deltas:13,crimson_forest:10,warped_forest:11}, count:1, min:8, max:24, shape:"trapezoid", ore:"ancient_debris", size:3, discard:1, scattered:true },
-  { name:"ancient_debris_small", salt:14, saltByBiome:{nether_wastes:14,soul_sand_valley:14,basalt_deltas:14,crimson_forest:11,warped_forest:12}, count:1, min:8, max:119, shape:"uniform", ore:"ancient_debris", size:2, discard:1, scattered:true },
+  {placed:"ore_magma", index:11, step:7, config:"magma", count:4, height:UNIFORM(ABS(27),ABS(36))},
+  {placed:"ore_gold_deltas", index:13, step:7, config:"nether_gold", count:20, height:UNIFORM(BOTTOM(10),TOP(10)), condition:"basalt_deltas"},
+  {placed:"ore_quartz_deltas", index:14, step:7, config:"quartz", count:32, height:UNIFORM(BOTTOM(10),TOP(10)), condition:"basalt_deltas"},
+  {placed:"ore_soul_sand", index:16, step:7, config:"soul_sand", count:12, height:UNIFORM(BOTTOM(0),ABS(31)), condition:"soul_sand_valley"},
+  {placed:"ore_gravel_nether", index:17, step:7, config:"gravel_nether", count:2, height:UNIFORM(ABS(5),ABS(41))},
+  {placed:"ore_blackstone", index:18, step:7, config:"blackstone", count:2, height:UNIFORM(ABS(5),ABS(31))},
+  {placed:"ore_gold_nether", index:19, step:7, config:"nether_gold", count:10, height:UNIFORM(BOTTOM(10),TOP(10))},
+  {placed:"ore_quartz_nether", index:20, step:7, config:"quartz", count:16, height:UNIFORM(BOTTOM(10),TOP(10))},
+  {placed:"ore_ancient_debris_large", index:21, step:7, config:"ancient_debris_large", count:1, height:TRAPEZOID(ABS(8),ABS(24)), noCount:true},
+  {placed:"ore_debris_small", index:22, step:7, config:"ancient_debris_small", count:1, height:UNIFORM(BOTTOM(8),TOP(8)), noCount:true},
 ]);
 
-const OVERWORLD_STONE_HOSTS = new Set(["stone","granite","diorite","andesite"]);
-const OVERWORLD_MOUNTAIN_BIOMES = new Set([
-  "meadow","grove","snowy_slopes","frozen_peaks","jagged_peaks","stony_peaks",
-  "windswept_hills","windswept_gravelly_hills","windswept_savanna",
+const ORE_CONFIGS = Object.freeze({
+  dirt: {size:33,discard:0,targets:[{state:"dirt",rule:"base_overworld"}]},
+  gravel: {size:33,discard:0,targets:[{state:"gravel",rule:"base_overworld"}]},
+  granite: {size:64,discard:0,targets:[{state:"granite",rule:"base_overworld"}]},
+  diorite: {size:64,discard:0,targets:[{state:"diorite",rule:"base_overworld"}]},
+  andesite: {size:64,discard:0,targets:[{state:"andesite",rule:"base_overworld"}]},
+  tuff: {size:64,discard:0,targets:[{state:"tuff",rule:"base_overworld"}]},
+  coal: {size:17,discard:0,targets:[{state:"coal_ore",rule:"normal_ore"},{state:"deepslate_coal_ore",rule:"deepslate_ore"}]},
+  coal_buried: {size:17,discard:0.5,targets:[{state:"coal_ore",rule:"normal_ore"},{state:"deepslate_coal_ore",rule:"deepslate_ore"}]},
+  iron: {size:9,discard:0,targets:[{state:"iron_ore",rule:"normal_ore"},{state:"deepslate_iron_ore",rule:"deepslate_ore"}]},
+  iron_small: {size:4,discard:0,targets:[{state:"iron_ore",rule:"normal_ore"},{state:"deepslate_iron_ore",rule:"deepslate_ore"}]},
+  copper_small: {size:10,discard:0,targets:[{state:"copper_ore",rule:"normal_ore"},{state:"deepslate_copper_ore",rule:"deepslate_ore"}]},
+  copper_large: {size:20,discard:0,targets:[{state:"copper_ore",rule:"normal_ore"},{state:"deepslate_copper_ore",rule:"deepslate_ore"}]},
+  gold: {size:9,discard:0,targets:[{state:"gold_ore",rule:"normal_ore"},{state:"deepslate_gold_ore",rule:"deepslate_ore"}]},
+  gold_buried: {size:9,discard:0.5,targets:[{state:"gold_ore",rule:"normal_ore"},{state:"deepslate_gold_ore",rule:"deepslate_ore"}]},
+  redstone: {size:8,discard:0,targets:[{state:"redstone_ore",rule:"normal_ore"},{state:"deepslate_redstone_ore",rule:"deepslate_ore"}]},
+  lapis: {size:7,discard:0,targets:[{state:"lapis_ore",rule:"normal_ore"},{state:"deepslate_lapis_ore",rule:"deepslate_ore"}]},
+  lapis_buried: {size:7,discard:1,targets:[{state:"lapis_ore",rule:"normal_ore"},{state:"deepslate_lapis_ore",rule:"deepslate_ore"}]},
+  diamond_small: {size:4,discard:0.5,targets:[{state:"diamond_ore",rule:"normal_ore"},{state:"deepslate_diamond_ore",rule:"deepslate_ore"}]},
+  diamond_medium: {size:8,discard:0.5,targets:[{state:"diamond_ore",rule:"normal_ore"},{state:"deepslate_diamond_ore",rule:"deepslate_ore"}]},
+  diamond_large: {size:12,discard:0.7,targets:[{state:"diamond_ore",rule:"normal_ore"},{state:"deepslate_diamond_ore",rule:"deepslate_ore"}]},
+  diamond_buried: {size:8,discard:1,targets:[{state:"diamond_ore",rule:"normal_ore"},{state:"deepslate_diamond_ore",rule:"deepslate_ore"}]},
+  emerald: {size:3,discard:0,targets:[{state:"emerald_ore",rule:"normal_ore"},{state:"deepslate_emerald_ore",rule:"deepslate_ore"}]},
+  infested: {size:9,discard:0,targets:[{state:"infested_stone",rule:"normal_ore"},{state:"infested_deepslate",rule:"deepslate_ore"}]},
+  clay: {size:33,discard:0,targets:[{state:"clay",rule:"base_overworld"}]},
+  nether_gold: {size:10,discard:0,targets:[{state:"nether_gold_ore",rule:"netherrack"}]},
+  quartz: {size:14,discard:0,targets:[{state:"nether_quartz_ore",rule:"netherrack"}]},
+  magma: {size:33,discard:0,targets:[{state:"magma_block",rule:"netherrack"}]},
+  soul_sand: {size:12,discard:0,targets:[{state:"soul_sand",rule:"netherrack"}]},
+  gravel_nether: {size:33,discard:0,targets:[{state:"gravel",rule:"netherrack"}]},
+  blackstone: {size:33,discard:0,targets:[{state:"blackstone",rule:"netherrack"}]},
+  ancient_debris_large: {size:3,discard:1,scattered:true,targets:[{state:"ancient_debris",rule:"base_nether"}]},
+  ancient_debris_small: {size:2,discard:1,scattered:true,targets:[{state:"ancient_debris",rule:"base_nether"}]},
+});
+
+const NORMAL_STONE = new Set(["stone","granite","diorite","andesite"]);
+const BASE_OVERWORLD = new Set(["stone","granite","diorite","andesite","tuff","deepslate"]);
+const BASE_NETHER = new Set(["netherrack","basalt","blackstone"]);
+const MOUNTAIN_BIOMES = new Set([
+  "cherry_grove","frozen_peaks","grove","jagged_peaks","meadow",
+  "snowy_slopes","stony_peaks","windswept_forest",
+  "windswept_gravelly_hills","windswept_hills",
 ]);
-const clamp = (v,lo,hi) => Math.max(lo,Math.min(hi,v));
-const lerp = (t,a,b) => a+(b-a)*t;
+const BADLANDS_BIOMES = new Set(["badlands","eroded_badlands","wooded_badlands"]);
+const clamp = (value,min,max) => Math.max(min,Math.min(max,value));
+const lerp = (t,a,b) => a + t * (b-a);
+const f32 = Math.fround;
 
-function sampleHeight(random, min, max, shape) {
-  if (max < min) return min;
-  if (shape === "trapezoid") {
-    const half = Math.max(1, Math.floor((max-min)/2)+1);
-    return clamp(min + random.nextInt(half) + random.nextInt(half), min, max);
-  }
-  return min + random.nextInt(max-min+1);
+// Minecraft Mth.sin(double) uses the 65,536-entry sine lookup table.
+const SIN_TABLE = new Float32Array(65536);
+for (let i=0;i<SIN_TABLE.length;i++) {
+  SIN_TABLE[i] = Math.fround(Math.sin(i / 10430.378350470453));
+}
+function minecraftSin(value) {
+  return SIN_TABLE[Math.trunc(value * 10430.378350470453) & 65535];
 }
 
-function getBlockId(blockIds, name) {
-  const value = blockIds["minecraft:"+name];
-  return Number.isInteger(value) && value > 0 ? value : 0;
+function getBlockId(blockIds,name) {
+  const id = blockIds["minecraft:"+name];
+  return Number.isInteger(id) && id > 0 ? id : 0;
 }
 
-function makeWorldView({data,ox,oz,chunkSize,worldHeight,blockIds,hostKind}) {
-  const index = (x,y,z) => (y*chunkSize+z)*chunkSize+x;
-  const hostNames = new Map();
-  for (const name of ["stone","granite","diorite","andesite","deepslate","tuff","netherrack","basalt","blackstone"]) {
+function makeWorldView({data,chunkX,chunkZ,chunkSize,worldHeight,blockIds,hostKind,localToSourceY}) {
+  const ox=chunkX*chunkSize, oz=chunkZ*chunkSize;
+  const index=(x,y,z)=>(y*chunkSize+z)*chunkSize+x;
+  const hostNames=new Map();
+  for(const name of [
+    "stone","granite","diorite","andesite","deepslate","tuff",
+    "netherrack","basalt","blackstone",
+  ]) {
     const id=getBlockId(blockIds,name);
     if(id) hostNames.set(id,name);
   }
-  const inChunk=(x,y,z)=>x>=ox&&x<ox+chunkSize&&z>=oz&&z<oz+chunkSize&&y>=0&&y<worldHeight;
-  const canReplace=(id,name,sourceY)=>{
-    if(hostKind==="nether") {
-      if(name==="nether_quartz_ore"||name==="nether_gold_ore") return hostNames.get(id)==="netherrack";
-      return ["netherrack","basalt","blackstone"].includes(hostNames.get(id));
-    }
-    if(["emerald_ore","coal_ore","iron_ore","copper_ore","gold_ore","redstone_ore","diamond_ore","lapis_ore"].includes(name)) {
-      if(hostNames.get(id)==="tuff") {
-        if(sourceY>=0&&sourceY<=2031) return "normal";
-        if(sourceY>=-2032&&sourceY<=8) return "deepslate";
-        return false;
-      }
-      if(OVERWORLD_STONE_HOSTS.has(hostNames.get(id))) return "normal";
-      if(hostNames.get(id)==="deepslate") return "deepslate";
-      return false;
-    }
-    return false;
-  };
+  const inChunk=(x,y,z)=>
+    x>=ox && x<ox+chunkSize && z>=oz && z<oz+chunkSize && y>=0 && y<worldHeight;
   const isAir=(x,y,z)=>{
     if(!inChunk(x,y,z)) return false;
     const id=data[index(x-ox,y,z-oz)];
-    return id===0 || id===getBlockId(blockIds,"air") || id===getBlockId(blockIds,"cave_air") || id===getBlockId(blockIds,"void_air");
+    return id===0 || id===getBlockId(blockIds,"air")
+      || id===getBlockId(blockIds,"cave_air") || id===getBlockId(blockIds,"void_air");
   };
-  return {index,inChunk,canReplace,isAir,hostNames};
+  const matches=(id,rule,sourceY)=>{
+    const host=hostNames.get(id);
+    switch(rule) {
+      case "normal_ore":
+        if(host==="tuff") return sourceY>=0 && sourceY<=2031;
+        return NORMAL_STONE.has(host);
+      case "deepslate_ore":
+        if(host==="tuff") return sourceY>=-2032 && sourceY<=8;
+        return host==="deepslate";
+      case "base_overworld":
+        return BASE_OVERWORLD.has(host);
+      case "base_nether":
+        return BASE_NETHER.has(host);
+      case "netherrack":
+        return host==="netherrack";
+      default:
+        return false;
+    }
+  };
+  return {ox,oz,index,inChunk,isAir,matches,hostNames};
 }
 
-function placeOreBlob({data,view,ox,oz,chunkSize,worldHeight,blockIds,feature,random,centerX,centerY,centerZ}) {
-  const oreId=getBlockId(blockIds,feature.ore);
-  const deepId=feature.deep ? getBlockId(blockIds,feature.deep) : oreId;
-  if(!oreId) return 0;
-  if(feature.scattered) {
-    let placed=0;
-    for(let i=0;i<feature.size;i++) {
-      const x=centerX+random.nextInt(3)-1;
-      const y=centerY+random.nextInt(3)-1;
-      const z=centerZ+random.nextInt(3)-1;
-      if(!view.inChunk(x,y,z)) continue;
-      const index=view.index(x-ox,y,z-oz);
-      const existing=data[index];
-      if(!view.canReplace(existing,feature.ore,0)) continue;
-      if(feature.discard>0 && random.nextFloat()<feature.discard) {
-        let exposed=false;
-        for(const [dx,dy,dz] of [[1,0,0],[-1,0,0],[0,1,0],[0,-1,0],[0,0,1],[0,0,-1]]) {
-          if(view.isAir(x+dx,y+dy,z+dz)) { exposed=true; break; }
-        }
-        if(exposed) continue;
-      }
-      data[index]=oreId;
-      placed++;
-    }
-    return placed;
-  }
+function exposedToAir(view,x,y,z) {
+  return view.isAir(x,y-1,z) || view.isAir(x,y+1,z)
+    || view.isAir(x,y,z-1) || view.isAir(x,y,z+1)
+    || view.isAir(x-1,y,z) || view.isAir(x+1,y,z);
+}
 
-  const angle=random.nextFloat()*Math.PI;
-  const half=feature.size/8;
-  const startX=centerX+Math.sin(angle)*half;
-  const endX=centerX-Math.sin(angle)*half;
-  const startZ=centerZ+Math.cos(angle)*half;
-  const endZ=centerZ-Math.cos(angle)*half;
-  const startY=centerY+random.nextInt(3)-2;
-  const endY=centerY+random.nextInt(3)-2;
-  const size=feature.size;
-  const bitset=new Set();
+function canPlaceTarget({data,view,blockIds,target,random,x,y,z}) {
+  const stateId=getBlockId(blockIds,target.state);
+  if(!stateId) return false;
+  const at=view.index(x-view.ox,y,z-view.oz);
+  const existing=data[at];
+  const sourceY=target.sourceY;
+  if(!view.matches(existing,target.rule,sourceY)) return false;
+
+  const discard=target.discard;
+  let skipAirCheck;
+  if(discard<=0) skipAirCheck=true;
+  else if(discard>=1) skipAirCheck=false;
+  else skipAirCheck=random.nextFloat()>=discard;
+
+  if(!skipAirCheck && exposedToAir(view,x,y,z)) return false;
+  data[at]=stateId;
+  return true;
+}
+
+function placeScatteredFeature({data,view,blockIds,config,random,centerX,centerY,centerZ,localToSourceY}) {
+  const count=random.nextInt(config.size+1);
   let placed=0;
-  for(let step=0;step<size;step++) {
-    const t=size===1?0:step/size;
+  for(let i=0;i<count;i++) {
+    const spread=Math.min(i,7);
+    const offset=()=>Math.round((random.nextFloat()-random.nextFloat())*spread);
+    const x=centerX+offset();
+    const y=centerY+offset();
+    const z=centerZ+offset();
+    if(!view.inChunk(x,y,z)) continue;
+    const sourceY=localToSourceY(y);
+    for(const rawTarget of config.targets) {
+      const target={...rawTarget,discard:config.discard,sourceY};
+      if(canPlaceTarget({data,view,blockIds,target,random,x,y,z})) {
+        placed++;
+        break;
+      }
+    }
+  }
+  return placed;
+}
+
+function placeOreFeature({data,view,blockIds,config,random,originX,originY,originZ,localToSourceY}) {
+  const size=config.size;
+  const angle=f32(random.nextFloat()*f32(3.1415927));
+  const scale=f32(size/8);
+  const sin=Math.sin(angle);
+  const cos=Math.cos(angle);
+  const startX=originX+sin*scale;
+  const endX=originX-sin*scale;
+  const startZ=originZ+cos*scale;
+  const endZ=originZ-cos*scale;
+  const startY=originY+random.nextInt(3)-2;
+  const endY=originY+random.nextInt(3)-2;
+  const j=Math.ceil(((f32(f32(size/16)*2)+1)/2));
+  const half=Math.ceil(size/8);
+  const minX=originX-half-j;
+  const minY=originY-2-j;
+  const minZ=originZ-half-j;
+  const lenY=4+2*j;
+  const lenZ=2*half+2*j;
+  const visited=new Set();
+  const spheres=new Array(size);
+
+  for(let i=0;i<size;i++) {
+    const t=f32(i/size);
     const cx=lerp(t,startX,endX);
     const cy=lerp(t,startY,endY);
     const cz=lerp(t,startZ,endZ);
     const randomRadius=random.nextDouble()*size/16;
-    const radius=(Math.sin(Math.PI*t)+1)*randomRadius+1;
-    const halfRadius=radius/2;
-    const minX=Math.floor(cx-halfRadius),maxX=Math.floor(cx+halfRadius);
-    const minY=Math.floor(cy-halfRadius),maxY=Math.floor(cy+halfRadius);
-    const minZ=Math.floor(cz-halfRadius),maxZ=Math.floor(cz+halfRadius);
-    for(let x=minX;x<=maxX;x++) for(let y=minY;y<=maxY;y++) for(let z=minZ;z<=maxZ;z++) {
-      if(!view.inChunk(x,y,z)) continue;
-      const nx=(x+0.5-cx)/halfRadius;
-      const ny=(y+0.5-cy)/halfRadius;
-      const nz=(z+0.5-cz)/halfRadius;
-      if(nx*nx+ny*ny+nz*nz>=1) continue;
-      const index=view.index(x-ox,y,z-oz);
-      if(bitset.has(index)) continue;
-      const existing=data[index];
-      const sourceY=feature.localToSourceY(y);
-      const match=view.canReplace(existing,feature.ore,sourceY);
-      if(!match) continue;
-      if(feature.discard>0 && random.nextFloat()<feature.discard) {
-        let exposed=false;
-        for(const [dx,dy,dz] of [[1,0,0],[-1,0,0],[0,1,0],[0,-1,0],[0,0,1],[0,0,-1]]) {
-          if(view.isAir(x+dx,y+dy,z+dz)) { exposed=true; break; }
-        }
-        if(exposed) continue;
+    const radius=(minecraftSin(f32(f32(3.1415927)*t))+1)*randomRadius+1;
+    spheres[i]={x:cx,y:cy,z:cz,r:radius/2};
+  }
+
+  // OreFeature removes spheres completely contained in another sphere.
+  for(let i=0;i<size-1;i++) {
+    if(spheres[i].r<=0) continue;
+    for(let j2=i+1;j2<size;j2++) {
+      if(spheres[j2].r<=0) continue;
+      const a=spheres[i], b=spheres[j2];
+      const dx=a.x-b.x,dy=a.y-b.y,dz=a.z-b.z,dr=a.r-b.r;
+      if(dr*dr>dx*dx+dy*dy+dz*dz) {
+        if(dr>0) b.r=-1;
+        else a.r=-1;
       }
-      data[index]=feature.deep && match==="deepslate" ? (deepId||oreId) : oreId;
-      bitset.add(index);
-      placed++;
+    }
+  }
+
+  let placed=0;
+  const chunkMaxX=view.ox + (Math.sqrt(data.length/view.index(1,0,0) || 1) || 0);
+  for(const sphere of spheres) {
+    const radius=sphere.r;
+    if(radius<0) continue;
+    const x0=Math.max(Math.floor(sphere.x-radius),minX,view.ox);
+    const x1=Math.min(Math.floor(sphere.x+radius),minX+2*half+2*j,view.ox+Math.sqrt(data.length)-1);
+    const y0=Math.max(Math.floor(sphere.y-radius),minY,0);
+    const y1=Math.min(Math.floor(sphere.y+radius),minY+lenY-1,view.index(0,view.worldHeight-1,0)>=0?view.worldHeight-1:0);
+    const z0=Math.max(Math.floor(sphere.z-radius),minZ,view.oz);
+    const z1=Math.min(Math.floor(sphere.z+radius),minZ+lenZ-1,view.oz+Math.sqrt(data.length)-1);
+    if(x1<x0 || y1<y0 || z1<z0) continue;
+    for(let x=x0;x<=x1;x++) {
+      const nx=(x+0.5-sphere.x)/radius;
+      if(nx*nx>=1) continue;
+      for(let y=y0;y<=y1;y++) {
+        const ny=(y+0.5-sphere.y)/radius;
+        if(nx*nx+ny*ny>=1) continue;
+        for(let z=z0;z<=z1;z++) {
+          const nz=(z+0.5-sphere.z)/radius;
+          if(nx*nx+ny*ny+nz*nz>=1) continue;
+          const bit=((x-minX)*lenY+(y-minY))*lenZ+(z-minZ);
+          if(visited.has(bit)) continue;
+          visited.add(bit);
+          if(!view.inChunk(x,y,z)) continue;
+          const sourceY=localToSourceY(y);
+          for(const rawTarget of config.targets) {
+            const target={...rawTarget,discard:config.discard,sourceY};
+            if(canPlaceTarget({data,view,blockIds,target,random,x,y,z})) {
+              placed++;
+              break;
+            }
+          }
+        }
+      }
     }
   }
   return placed;
+}
+
+function conditionMatches(feature,biome,caveBiome) {
+  switch(feature.condition) {
+    case undefined: return true;
+    case "badlands": return BADLANDS_BIOMES.has(biome);
+    case "mountains": return MOUNTAIN_BIOMES.has(biome);
+    case "dripstone": return caveBiome==="dripstone_caves";
+    case "not_dripstone": return caveBiome!=="dripstone_caves";
+    case "lush": return caveBiome==="lush_caves";
+    case "basalt_deltas": return biome==="basalt_deltas";
+    case "soul_sand_valley": return biome==="soul_sand_valley";
+    default: return false;
+  }
 }
 
 function generateFeatures({
   data,chunkX,chunkZ,seed,chunkSize,worldHeight,blockIds,features,
   sourceToLocalY,localToSourceY,biomeAt,caveBiomeAt,hostKind,
 }) {
-  const ox=chunkX*chunkSize,oz=chunkZ*chunkSize;
-  const view=makeWorldView({data,ox,oz,chunkSize,worldHeight,blockIds,hostKind});
+  const view=makeWorldView({
+    data,chunkX,chunkZ,chunkSize,worldHeight,blockIds,hostKind,localToSourceY,
+  });
   let placed=0;
+  // Ore veins can touch an adjacent chunk. Re-run the deterministic feature
+  // stream for the eight surrounding origin chunks and write only this chunk.
   for(let sourceZ=chunkZ-1;sourceZ<=chunkZ+1;sourceZ++) {
     for(let sourceX=chunkX-1;sourceX<=chunkX+1;sourceX++) {
+      const originBlockX=sourceX*chunkSize;
+      const originBlockZ=sourceZ*chunkSize;
       for(const feature of features) {
-        const originBiome=biomeAt(seed,sourceX*chunkSize+Math.floor(chunkSize/2),sourceZ*chunkSize+Math.floor(chunkSize/2));
-        const random=featureRandom(seed,sourceX*chunkSize,sourceZ*chunkSize,feature.saltByBiome?.[originBiome] ?? feature.salt);
-        if(feature.biome==="badlands"&&!String(originBiome).includes("badlands")) continue;
-        if(feature.biome==="mountains"&&!OVERWORLD_MOUNTAIN_BIOMES.has(originBiome)) continue;
-        if(feature.biome==="basalt_deltas"&&originBiome!=="basalt_deltas") continue;
-        let count=feature.count??1;
-        if(feature.countMin!==undefined) count=feature.countMin+random.nextInt(feature.countMax-feature.countMin+1);
-        if(feature.rarity && random.nextInt(feature.rarity)!==0) continue;
-        const minSource=Math.max(hostKind==="nether"?0:-64,feature.min);
-        const maxSource=Math.min(hostKind==="nether"?255:319,feature.max);
-        if(maxSource<minSource) continue;
-        for(let attempt=0;attempt<count;attempt++) {
-          const x=sourceX*chunkSize+random.nextInt(chunkSize);
-          const z=sourceZ*chunkSize+random.nextInt(chunkSize);
-          const sourceY=sampleHeight(random,minSource,maxSource,feature.shape);
-          const y=Math.round(sourceToLocalY(sourceY));
-          if(y<1||y>=worldHeight-1) continue;
-          if(feature.caveBiome && typeof caveBiomeAt==="function") {
-            const caveBiome=caveBiomeAt(seed,x,y,z);
-            if(feature.caveBiome==="dripstone_caves" && caveBiome!=="dripstone_caves") continue;
-            if(feature.caveBiome==="not_dripstone_caves" && caveBiome==="dripstone_caves") continue;
-          }
-          placed+=placeOreBlob({
-            data,view,ox,oz,chunkSize,worldHeight,blockIds,
-            feature:{...feature,localToSourceY},
-            random,centerX:x,centerY:y,centerZ:z,
+        const random=featureRandom(seed,originBlockX,originBlockZ,feature.index,feature.step);
+        if(feature.rarity && random.nextFloat()>=1/feature.rarity) continue;
+        let count=feature.noCount?1:feature.count;
+        if(count && typeof count==="object") {
+          count=randomBetweenInclusive(random,count.min,count.max);
+        }
+        const attempts=count??1;
+        for(let attempt=0;attempt<attempts;attempt++) {
+          // InSquarePlacement consumes X first, then Z.
+          const x=originBlockX+random.nextInt(16);
+          const z=originBlockZ+random.nextInt(16);
+          const sourceY=sampleHeight(random,{
+            ...feature.height,
+            min:resolveAnchorWithDimension(feature.height.min,hostKind),
+            max:resolveAnchorWithDimension(feature.height.max,hostKind),
           });
+          const y=Math.round(sourceToLocalY(sourceY));
+          if(y<0 || y>=worldHeight) continue;
+          const biome=biomeAt(seed,x,z);
+          let caveBiome="surface";
+          if(feature.condition==="dripstone" || feature.condition==="not_dripstone" || feature.condition==="lush") {
+            caveBiome=typeof caveBiomeAt==="function" ? caveBiomeAt(seed,x,y,z) : "cave";
+          }
+          if(!conditionMatches(feature,biome,caveBiome)) continue;
+          const config=ORE_CONFIGS[feature.config];
+          if(!config) continue;
+          const options={
+            data,view,blockIds,config,random,
+            centerX:x,centerY:y,centerZ:z,
+            originX:x,originY:y,originZ:z,localToSourceY,
+          };
+          placed+=config.scattered
+            ? placeScatteredFeature(options)
+            : placeOreFeature(options);
         }
       }
     }
   }
   return placed;
+}
+
+function resolveAnchorWithDimension(anchor,hostKind) {
+  const minY=hostKind==="nether"?0:-64;
+  const maxY=hostKind==="nether"?127:319;
+  if(anchor.kind==="absolute") return anchor;
+  if(anchor.kind==="above_bottom") return {...anchor,minY};
+  if(anchor.kind==="below_top") return {...anchor,maxY};
+  return anchor;
 }
 
 export function generateMinecraft263OverworldOres(options) {
@@ -255,7 +473,13 @@ export function generateMinecraft263NetherOres(options) {
   return generateFeatures({...options,features:NETHER_FEATURES,hostKind:"nether"});
 }
 
-export const MINECRAFT_263_ORE_FEATURE_COUNTS = Object.freeze({
-  overworld: OVERWORLD_FEATURES.length,
-  nether: NETHER_FEATURES.length,
+export const MINECRAFT_263_ORE_FEATURE_COUNTS=Object.freeze({
+  configured:32,
+  overworld:30,
+  nether:10,
+  placedFeatures:40,
+});
+export const MINECRAFT_263_ORE_FEATURE_INDEXES=Object.freeze({
+  overworld:Object.freeze(OVERWORLD_FEATURES.map(feature=>({placed:feature.placed,index:feature.index,step:feature.step}))),
+  nether:Object.freeze(NETHER_FEATURES.map(feature=>({placed:feature.placed,index:feature.index,step:feature.step}))),
 });

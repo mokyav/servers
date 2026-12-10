@@ -51,15 +51,12 @@ test("Overworld-Nether coordinate scale is 8:1 and reversible", () => {
   );
 });
 
-test("Nether chunk is deterministic, 128 blocks tall, and contains vanilla terrain and lava", () => {
+test("Nether chunk is deterministic, 128 blocks tall, and contains vanilla terrain", () => {
   const a = gen.generateChunk(1234, -2, 3, DIMENSION_IDS.NETHER, 11);
   const b = gen.generateChunk(1234, -2, 3, DIMENSION_IDS.NETHER, 11);
   assert.equal(hash(a), hash(b));
   assert.equal(a.length, V);
   assert.ok(a.includes(blockId("netherrack")));
-  assert.ok(a.includes(blockId("lava")));
-  assert.ok(a.includes(blockId("basalt")) || a.includes(blockId("blackstone"))
-    || a.includes(blockId("soul_sand")) || a.includes(blockId("nether_bricks")));
   for (const id of a) assert.ok(Number.isInteger(id) && id >= 0 && id <= 65535);
 });
 

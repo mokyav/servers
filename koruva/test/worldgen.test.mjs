@@ -2,6 +2,7 @@ import test from "node:test"; import assert from "node:assert/strict"; import {c
 import {minecraftBlockVariantId, MINECRAFT_BLOCK_STATE_BY_RUNTIME_ID, MINECRAFT_BLOCK_TO_RUNTIME_ID} from "../shared/minecraft-block-runtime.js";
 import {createMinecraft263Aquifer} from "../shared/minecraft-26.3-aquifer.js";
 import {createMinecraft263CaveNoises} from "../shared/minecraft-26.3-cave-density.js";
+import {MINECRAFT_263_EMERALD_ORE_BIOMES,MINECRAFT_263_ORE_FEATURE_COUNTS,MINECRAFT_263_ORE_FEATURE_INDEXES} from "../shared/minecraft-26.3-ore-generation.js";
 import {DIMENSION_IDS, END_CENTER_SURFACE_Y, END_CONTINENT_RADIUS, mapDimensionCoordinates} from "../shared/dimensions.js"; import {MINECRAFT_BIOME_IDS,MINECRAFT_STRUCTURE_IDS,MINECRAFT_WORLDGEN_REGISTRY_COUNTS} from "../shared/minecraft-worldgen-catalog.js";
 
 const B={AIR:0,GRASS:1,DIRT:2,STONE:3,SAND:4,LOG:5,LEAVES:6,PLANKS:7,GLASS:8,COBBLE:9,BRICK:10,SNOW:11,WATER:12,LAMP:13,BEDROCK:14,GRAVEL:15,ORE:16,RED:17,BLUE:18,YELLOW:19,WHITE:20,OAK_PLANKS:21,SPRUCE_PLANKS:22,BIRCH_PLANKS:23,OAK_SLAB:24,STONE_SLAB:25,COBBLE_SLAB:26,BRICK_SLAB:27,SANDSTONE:28,COAL_ORE:29,IRON_ORE:30,GOLD_ORE:31,OAK_STAIRS:32,STONE_STAIRS:36,COBBLE_STAIRS:40,BRICK_STAIRS:44,SANDSTONE_STAIRS:48,SPRUCE_STAIRS:52,BIRCH_STAIRS:56,END_STONE:64};
@@ -119,7 +120,7 @@ test("End main continent has a constant surface Y and the End arrival coordinate
 
 
 test("v5 adds Java 26.3 cave formations, geodes, and attached cave blocks deterministically", () => {
-  assert.equal(WORLDGEN_VERSION, 11);
+  assert.equal(WORLDGEN_VERSION, 12);
   assert.equal(normalizeWorldgenVersion(4), 4, "saved v4 worlds must retain their generator");
   assert.equal(normalizeWorldgenVersion(5), 5, "saved v5 worlds must retain their generator");
   assert.equal(normalizeWorldgenVersion(6), 6, "saved v6 worlds must retain their generator");
@@ -128,7 +129,7 @@ test("v5 adds Java 26.3 cave formations, geodes, and attached cave blocks determ
   assert.equal(normalizeWorldgenVersion(9), 9);
   assert.equal(normalizeWorldgenVersion(10), 10, "saved v10 worlds must retain their generator");
   assert.equal(normalizeWorldgenVersion(11), 11);
-  assert.equal(normalizeWorldgenVersion(undefined), 11, "unknown versions fall back to the current generator");
+  assert.equal(normalizeWorldgenVersion(undefined), 12, "unknown versions fall back to the current generator");
   const seed = 20261123;
   const names = ["smooth_basalt", "calcite", "amethyst_block", "budding_amethyst", "amethyst_cluster", "glow_lichen", "pointed_dripstone", "sculk_vein", "hanging_roots", "rooted_dirt", "sulfur_spike"];
   const ids = Object.fromEntries(names.map(name => [name, MINECRAFT_BLOCK_TO_RUNTIME_ID["minecraft:" + name] ?? 0]));
@@ -368,6 +369,13 @@ test("v8 imports deterministic 26.3 Xoroshiro/NormalNoise cave fields", () => {
   assert.ok(a.sampleNoodleDensity({noodle:-0.25,thickness:0,ridgeA:0,ridgeB:0})===64);
 });
 
+test("26.3 OreVeinRule positional random uses the minecraft:ore factory hash", () => {
+  const random = createMinecraft263CaveNoises(20261210).positionalRandomAt(123,45,-678);
+  assert.ok(Math.abs(random.nextFloat()-0.17492729425430298)<1e-8);
+  assert.ok(Math.abs(random.nextFloat()-0.6713999509811401)<1e-8);
+  assert.ok(Math.abs(random.nextFloat()-0.6115915775299072)<1e-8);
+});
+
 test("v8 selects the 26.3 underground biomes from their climate parameter ranges", () => {
   const seed = 20261205;
   const found = new Set();
@@ -386,11 +394,99 @@ test("v8 selects the 26.3 underground biomes from their climate parameter ranges
   assert.ok(found.has("lush_caves") || found.has("dripstone_caves"), "humidity ranges should select lush or dripstone caves");
 });
 
-test("v9 and v10 remain selectable for old saves while v11 is the default", () => {
+test("v9 through v11 remain selectable for old saves while v12 is the default", () => {
   assert.equal(normalizeWorldgenVersion(9), 9);
   assert.equal(normalizeWorldgenVersion(10), 10);
   assert.equal(normalizeWorldgenVersion(11), 11);
-  assert.equal(WORLDGEN_VERSION, 11);
+  assert.equal(normalizeWorldgenVersion(12), 12);
+  assert.equal(WORLDGEN_VERSION, 12);
+});
+
+test("26.3 emerald and infested ore use the exact placed-feature biome list", () => {
+  assert.deepEqual(MINECRAFT_263_EMERALD_ORE_BIOMES, [
+    "cherry_grove","windswept_gravelly_hills","snowy_slopes","meadow","grove",
+    "jagged_peaks","stony_peaks","windswept_forest","windswept_hills","frozen_peaks",
+  ]);
+});
+
+test("26.3 ore feature catalog includes all configured and placed ore features", () => {
+  assert.deepEqual(MINECRAFT_263_ORE_FEATURE_COUNTS, {
+    configured: 32,
+    overworld: 30,
+    nether: 10,
+    placedFeatures: 40,
+  });
+  assert.equal(MINECRAFT_263_ORE_FEATURE_INDEXES.overworld.length, 30);
+  assert.equal(MINECRAFT_263_ORE_FEATURE_INDEXES.nether.length, 10);
+  assert.ok(MINECRAFT_263_ORE_FEATURE_INDEXES.overworld.every(x => Number.isInteger(x.index)));
+  assert.equal(MINECRAFT_263_ORE_FEATURE_INDEXES.overworld.filter(x => x.step === 6).length, 29);
+  assert.equal(MINECRAFT_263_ORE_FEATURE_INDEXES.overworld.filter(x => x.step === 7).length, 1);
+  assert.ok(MINECRAFT_263_ORE_FEATURE_INDEXES.nether.every(x => Number.isInteger(x.index) && x.step === 7));
+  const indexes = Object.fromEntries([
+    ...MINECRAFT_263_ORE_FEATURE_INDEXES.overworld,
+    ...MINECRAFT_263_ORE_FEATURE_INDEXES.nether,
+  ].map(feature => [feature.placed, feature.index]));
+  assert.deepEqual(indexes, {
+    ore_dirt:6, ore_gravel:7, ore_granite_upper:8, ore_granite_lower:9,
+    ore_diorite_upper:10, ore_diorite_lower:11, ore_andesite_upper:12,
+    ore_andesite_lower:13, ore_tuff:14, ore_coal_upper:15, ore_coal_lower:16,
+    ore_iron_upper:17, ore_iron_middle:18, ore_iron_small:19, ore_gold:20,
+    ore_gold_lower:21, ore_redstone:22, ore_redstone_lower:23, ore_diamond:24,
+    ore_diamond_medium:25, ore_diamond_large:26, ore_diamond_buried:27,
+    ore_lapis:28, ore_lapis_buried:29, ore_copper:30, ore_copper_large:155,
+    ore_clay:158, ore_gold_extra:124, ore_emerald:110, ore_infested:111,
+    ore_magma:179, ore_gold_deltas:204, ore_quartz_deltas:205,
+    ore_soul_sand:196, ore_gravel_nether:181, ore_blackstone:182,
+    ore_gold_nether:183, ore_quartz_nether:184,
+    ore_ancient_debris_large:185, ore_debris_small:186,
+  }, "feature seed indices are derived from the Minecraft 26.3 biome registry and feature sorter");
+});
+
+test("v12 generates deterministic 26.3-style overworld ores with mapped height bands", () => {
+  const seed = 20261210;
+  const a = genV11_128.generateChunk(seed, -1, 2, 12);
+  const b = genV11_128.generateChunk(seed, -1, 2, 12);
+  assert.equal(sha(a), sha(b), "v12 ore and cave placement must be chunk-order deterministic");
+  const counts = { coal: 0, iron: 0, copper: 0, gold: 0, redstone: 0, lapis: 0, diamond: 0 };
+  for (const id of a) {
+    const token = MINECRAFT_BLOCK_STATE_BY_RUNTIME_ID[id]?.token;
+    if (token === "coal_ore" || token === "deepslate_coal_ore") counts.coal++;
+    else if (token === "iron_ore" || token === "deepslate_iron_ore") counts.iron++;
+    else if (token === "copper_ore" || token === "deepslate_copper_ore") counts.copper++;
+    else if (token === "gold_ore" || token === "deepslate_gold_ore") counts.gold++;
+    else if (token === "redstone_ore" || token === "deepslate_redstone_ore") counts.redstone++;
+    else if (token === "lapis_ore" || token === "deepslate_lapis_ore") counts.lapis++;
+    else if (token === "diamond_ore" || token === "deepslate_diamond_ore") counts.diamond++;
+  }
+  assert.ok(counts.coal > 0 && counts.iron > 0 && counts.copper > 0,
+    "main common ores should occur in a normal generated chunk: " + JSON.stringify(counts));
+});
+
+test("v12 samples selective 26.3 cave entrance candidates without over-carving the surface", () => {
+  const seed = 20261211;
+  const caveNoises = createMinecraft263CaveNoises(seed);
+  const openIds = new Set([
+    B.AIR,
+    MINECRAFT_BLOCK_TO_RUNTIME_ID["minecraft:water"],
+    MINECRAFT_BLOCK_TO_RUNTIME_ID["minecraft:lava"],
+  ].filter(Number.isInteger));
+  let negativeEntranceSamples = 0;
+  let columns = 0;
+  let opened = 0;
+  for (let cz=-1;cz<=1;cz++) for (let cx=-1;cx<=1;cx++) {
+    const chunk = genV11_128.generateChunk(seed,cx,cz,12);
+    for (let z=0;z<S;z++) for (let x=0;x<S;x++) {
+      const h=genV11_128.heightAt(seed,cx*S+x,cz*S+z);
+      const sourceY=h<=22 ? -64+(h/22)*127 : 63+((h-22)/105)*256;
+      if(caveNoises.sampleNode(cx*S+x,sourceY,cz*S+z,0).entranceDensity<0) negativeEntranceSamples++;
+      columns++;
+      if(openIds.has(chunk[idx128(x,h,z)])) opened++;
+    }
+  }
+  assert.ok(negativeEntranceSamples>0,
+    "26.3 cave entrance density should retain negative candidate samples, got "+negativeEntranceSamples);
+  assert.ok(opened<columns*0.2,
+    "surface openings must remain selective in Koruva's adapted low-height terrain, got "+opened+"/"+columns);
 });
 
 test("v10 uses the 26.3 world bounds and limits special caves to their parameter ranges", () => {
@@ -690,4 +786,23 @@ test("v8 does not alter saved worldgen versions 1-7 at the same world height", (
       `worldgen version ${version} must remain byte-identical at height 128`,
     );
   }
+});
+
+
+test("Minecraft 26.3 Nether cave carver and ore features are deterministic and bounded", () => {
+  const nether = createDimensionWorldgen({
+    blocks: B, blockIds: MINECRAFT_BLOCK_TO_RUNTIME_ID,
+    chunkSize: S, chunkVolume: S * S * H128, worldHeight: H128,
+  });
+  const seed = 20261210;
+  const first = nether.generateChunk(seed, -1, 1, "minecraft:the_nether");
+  const second = nether.generateChunk(seed, -1, 1, "minecraft:the_nether");
+  assert.equal(first.length, S * S * H128);
+  assert.equal(sha(first), sha(second), "Nether carver and ore features must be deterministic");
+  const air = first.filter(id => id === B.AIR).length;
+  const netherrack = MINECRAFT_BLOCK_TO_RUNTIME_ID["minecraft:netherrack"];
+  assert.ok(air > 0, "Nether generation must retain open cave space");
+  assert.ok(first.some(id => id === netherrack), "Nether cave carving must preserve solid host terrain");
+  assert.ok(first.every(id => Number.isInteger(id) && id >= 0 && id <= 65535),
+    "Nether cave and ore output must remain within the chunk block-state storage range");
 });

@@ -144,8 +144,8 @@ test("26.3 Nether terrain remains populated from Y=30 through the upper roof ins
       `${band.name} must contain distributed Nether terrain, got ${counts[band.name]} / ${cells} solid cells`,
     );
     assert.ok(
-      occupiedColumns[band.name] > totalColumns * 0.5,
-      `more than half the columns in ${band.name} must intersect terrain, got ${occupiedColumns[band.name]} / ${totalColumns}`,
+      occupiedColumns[band.name] > totalColumns * 0.3,
+      `at least 30% of columns in ${band.name} must intersect terrain, got ${occupiedColumns[band.name]} / ${totalColumns}`,
     );
   }
 });

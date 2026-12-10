@@ -3,6 +3,7 @@ import { minecraftBlockVariantId, MINECRAFT_BLOCK_STATE_BY_RUNTIME_ID } from "..
 import { createMinecraft263CaveNoises } from "../../shared/minecraft-26.3-cave-density.js";
 import { createMinecraft263Aquifer } from "../../shared/minecraft-26.3-aquifer.js";
 import { generateMinecraft263OverworldOres, generateMinecraft263NetherOres } from "../../shared/minecraft-26.3-ore-generation.js";
+import { createMinecraft263NetherDensity } from "../../shared/minecraft-26.3-nether-density.js";
 import { END_CENTER_SURFACE_Y, END_CONTINENT_RADIUS, END_OUTER_ISLAND_MIN_DISTANCE } from "../../shared/dimensions.js";
 
 const LEGACY_WORLDGEN_VERSION = 1, WORLDGEN_VERSION = 12;
@@ -2056,6 +2057,15 @@ export function createWorldgen({ blocks: B, blockIds = {}, chunkSize: S, chunkVo
 export function createDimensionWorldgen({ blocks: B, blockIds = {}, chunkSize: S, chunkVolume: V, worldHeight: H }) {
   const idx = (x, y, z) => (y * S + z) * S + x, clamp = (v, a, b) => Math.max(a, Math.min(b, v));
   const block = (name, fallback) => Number.isInteger(blockIds[`minecraft:${name}`]) ? blockIds[`minecraft:${name}`] : fallback;
+  let netherDensitySeed = null;
+  let netherDensityRuntime = null;
+  function netherDensityFor(seed) {
+    if (netherDensitySeed !== seed || !netherDensityRuntime) {
+      netherDensityRuntime = createMinecraft263NetherDensity(seed);
+      netherDensitySeed = seed;
+    }
+    return netherDensityRuntime;
+  }
   function netherBiome(seed, x, z) {
     const heat = fbm(seed + 5101, x / 180, z / 180, 3), moisture = fbm(seed + 7103, x / 140, z / 140, 3), ridge = Math.abs(fbm(seed + 9109, x / 42, z / 42, 3) - .5);
     if (ridge > .24) return "basalt_deltas"; if (moisture < .35) return "soul_sand_valley"; if (heat > .58) return "crimson_forest"; if (heat < .43) return "warped_forest"; return "nether_wastes";
@@ -2226,26 +2236,91 @@ export function createDimensionWorldgen({ blocks: B, blockIds = {}, chunkSize: S
 
   function generateNether(seed, cx, cz) {
     const data = new Uint16Array(V), ox = cx * S, oz = cz * S;
+    const density = netherDensityFor(seed);
+    const gridX = Math.ceil(S / 4) + 1;
+    const gridZ = Math.ceil(S / 4) + 1;
+    const gridY = 17;
+    const grid = new Float32Array(gridX * gridZ * gridY);
+    const gridIndex = (gx, gy, gz) => (gy * gridZ + gz) * gridX + gx;
+
+    // NoiseChunk's Nether final_density interpolates the pre-squeeze density
+    // over the official 4x4x8 cells, then applies squeeze per block.
+    for (let gy = 0; gy < gridY; gy++) {
+      const sourceY = gy * 8;
+      for (let gz = 0; gz < gridZ; gz++) {
+        const worldZ = oz + gz * 4;
+        for (let gx = 0; gx < gridX; gx++) {
+          const worldX = ox + gx * 4;
+          grid[gridIndex(gx, gy, gz)] = density.sampleDensityInput(worldX, sourceY, worldZ);
+        }
+      }
+    }
+    const lerp = (t, a, b) => Math.fround(a + Math.fround(t * Math.fround(b - a)));
+    const interpolateDensity = (gx, gy, gz, tx, ty, tz) => {
+      const i000 = grid[gridIndex(gx, gy, gz)];
+      const i100 = grid[gridIndex(gx + 1, gy, gz)];
+      const i010 = grid[gridIndex(gx, gy + 1, gz)];
+      const i110 = grid[gridIndex(gx + 1, gy + 1, gz)];
+      const i001 = grid[gridIndex(gx, gy, gz + 1)];
+      const i101 = grid[gridIndex(gx + 1, gy, gz + 1)];
+      const i011 = grid[gridIndex(gx, gy + 1, gz + 1)];
+      const i111 = grid[gridIndex(gx + 1, gy + 1, gz + 1)];
+      const z0 = lerp(tz, lerp(ty, lerp(tx, i000, i100), lerp(tx, i010, i110)),
+        lerp(ty, lerp(tx, i001, i101), lerp(tx, i011, i111)));
+      return z0;
+    };
+    const squeeze = value => {
+      const v = Math.max(-1, Math.min(1, value));
+      return v / 2 - (v * v * v) / 24;
+    };
+    const netherrack = block("netherrack", B.NETHERRACK);
+    const lava = block("lava", B.LAVA);
+    const bedrock = block("bedrock", B.BEDROCK);
+
     for (let z = 0; z < S; z++) for (let x = 0; x < S; x++) {
-      const wx = ox + x, wz = oz + z, biome = netherBiome(seed, wx, wz), floor = 22 + Math.floor(fbm(seed + 3101, wx / 72, wz / 72, 3) * 13), roof = H - 7 - Math.floor(fbm(seed + 3107, wx / 95, wz / 95, 3) * 7);
+      const gxFloat = x / 4;
+      const gzFloat = z / 4;
+      const gx = Math.min(gridX - 2, Math.floor(gxFloat));
+      const gz = Math.min(gridZ - 2, Math.floor(gzFloat));
+      const tx = gxFloat - gx;
+      const tz = gzFloat - gz;
       for (let y = 0; y < H; y++) {
-        let id = B.AIR;
-        if (y === 0 || y === H - 1) id = block("bedrock", B.BEDROCK);
-        else if (y < floor) {
-          const surface = y === floor - 1, cavity = Math.abs(noise3(seed + 3203, wx / 18, y / 12, wz / 18) - .5) < .11 && y > 4;
-          if (cavity) id = y <= 11 ? block("lava", B.LAVA) : B.AIR;
-          else if (surface && biome === "soul_sand_valley") id = block("soul_sand", B.SOUL_SAND);
-          else if (surface && biome === "basalt_deltas") id = block("basalt", B.BASALT);
-          else if (surface && biome === "crimson_forest") id = block("crimson_nylium", B.CRIMSON_NYLIUM);
-          else if (surface && biome === "warped_forest") id = block("warped_nylium", B.WARPED_NYLIUM);
-          else if (y < floor - 1 && biome === "basalt_deltas" && rand3(seed + 3301, wx, y, wz) < .08) id = block("blackstone", B.BLACKSTONE);
-          else if (y < floor - 2 && rand3(seed + 3307, wx, y, wz) < .013) id = block("glowstone", B.GLOWSTONE);
-          else id = block("netherrack", B.NETHERRACK);
-        } else if (y >= roof) {
-          const cavity = Math.abs(noise3(seed + 3203, wx / 18, y / 12, wz / 18) - .5) < .12;
-          id = cavity ? B.AIR : (biome === "basalt_deltas" ? block("basalt", B.BASALT) : block("netherrack", B.NETHERRACK));
-        } else if (y <= 10 && Math.abs(noise3(seed + 3407, wx / 22, y / 9, wz / 22) - .5) < .16) id = block("lava", B.LAVA);
-        data[idx(x, y, z)] = id;
+        if (y === 0 || y === H - 1) {
+          data[idx(x, y, z)] = bedrock;
+          continue;
+        }
+        const sourceY = y * 128 / H;
+        const gyFloat = sourceY / 8;
+        const gy = Math.min(gridY - 2, Math.floor(gyFloat));
+        const ty = gyFloat - gy;
+        const finalDensity = squeeze(interpolateDensity(gx, gy, gz, tx, ty, tz));
+        data[idx(x, y, z)] = finalDensity > 0
+          ? netherrack
+          : sourceY < 32 ? lava : B.AIR;
+      }
+    }
+
+    // Apply the biome's Nether floor material to exposed upward-facing
+    // netherrack surfaces. Cave floors are included, ceilings are untouched.
+    for (let z = 0; z < S; z++) for (let x = 0; x < S; x++) {
+      const wx = ox + x, wz = oz + z;
+      const biome = netherBiome(seed, wx, wz);
+      for (let y = 1; y < H - 1; y++) {
+        const at = idx(x, y, z);
+        if (data[at] !== netherrack) continue;
+        const above = data[idx(x, y + 1, z)];
+        if (above !== B.AIR && above !== lava) continue;
+        if (biome === "soul_sand_valley") {
+          data[at] = rand3(seed + 4409, wx, y, wz) < 0.58
+            ? block("soul_sand", netherrack)
+            : block("soul_soil", netherrack);
+        } else if (biome === "basalt_deltas") {
+          data[at] = block("basalt", netherrack);
+        } else if (biome === "crimson_forest") {
+          data[at] = block("crimson_nylium", netherrack);
+        } else if (biome === "warped_forest") {
+          data[at] = block("warped_nylium", netherrack);
+        }
       }
     }
     carveMinecraft263NetherCaves(data, seed, cx, cz, ox, oz);

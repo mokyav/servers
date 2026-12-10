@@ -2295,9 +2295,10 @@ export function createDimensionWorldgen({ blocks: B, blockIds = {}, chunkSize: S
   }
   function biomeAt(seed, x, z, dimension, worldgenVersion = WORLDGEN_VERSION) {
     if (dimension === "minecraft:the_nether") {
-      return normalizeWorldgenVersion(worldgenVersion) >= 12
-        ? netherWorldgenV12().biomeAt(seed, x, z)
-        : netherBiome(seed, x, z);
+      // The Nether has its own vanilla 26.3 generator. Do not gate it on the
+      // Overworld's saved worldgenVersion: v1-v11 rooms otherwise kept using
+      // the old floor/roof approximation, leaving almost all of Y=36..113 empty.
+      return netherWorldgenV12().biomeAt(seed, x, z);
     }
     if (dimension === "minecraft:the_end") {
       const col = islandColumn(seed, x, z); if (!col) return "the_void";
@@ -2308,9 +2309,9 @@ export function createDimensionWorldgen({ blocks: B, blockIds = {}, chunkSize: S
   }
   function generateChunk(seed, cx, cz, dimension, worldgenVersion = WORLDGEN_VERSION) {
     if (dimension === "minecraft:the_nether") {
-      return normalizeWorldgenVersion(worldgenVersion) >= 12
-        ? netherWorldgenV12().generateChunk(seed, cx, cz)
-        : generateNether(seed, cx, cz);
+      // Keep Nether parity independent from the Overworld save version. This
+      // fixes already-created v1-v11 rooms without bumping their Overworld terrain.
+      return netherWorldgenV12().generateChunk(seed, cx, cz);
     }
     if (dimension === "minecraft:the_end") return generateEnd(seed, cx, cz);
     throw new RangeError("dimension generator only accepts Nether or End");

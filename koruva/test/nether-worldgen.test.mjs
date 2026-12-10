@@ -6,6 +6,7 @@ import { MINECRAFT_263_NETHER_DATA, minecraft263NetherJson } from "../src/client
 import { MINECRAFT_263_NOISE_DATA } from "../src/client/mc263/noise-data.js";
 import { createMinecraft263NetherWorldgen } from "../src/client/nether-worldgen-26.3.js";
 import { MINECRAFT_263_STRUCTURE_RESOURCES, minecraft263StructureJson } from "../src/client/mc263/nether-structure-resources.js";
+import { MINECRAFT_263_NETHER_STRUCTURE_TEMPLATES, minecraft263NetherStructureTemplate } from "../src/client/mc263/nether-structure-templates.js";
 
 const BIOMES = [
   "nether_wastes",
@@ -132,4 +133,41 @@ test("the Minecraft 26.3 Nether structure registry contains all placed structure
   }
   assert.ok(minecraft263StructureJson("tags/worldgen/biome/has_structure/nether_fortress.json"));
   assert.ok(minecraft263StructureJson("tags/worldgen/biome/has_structure/bastion_remnant.json"));
+});
+
+
+test("all 194 Java 26.3 Nether structure NBT templates are decoded and addressable", () => {
+  assert.equal(Object.keys(MINECRAFT_263_NETHER_STRUCTURE_TEMPLATES).length, 194);
+  for (let i = 1; i <= 14; i++) {
+    const template = minecraft263NetherStructureTemplate("minecraft:nether_fossils/fossil_" + i);
+    assert.ok(Array.isArray(template.size), "fossil_" + i + " has its NBT size");
+    assert.ok(Array.isArray(template.blocks), "fossil_" + i + " has NBT block data");
+  }
+  for (let i = 1; i <= 13; i++) {
+    const template = minecraft263NetherStructureTemplate("minecraft:ruined_portal/portal_" + i);
+    assert.ok(Array.isArray(template.size), "portal_" + i + " has its NBT size");
+    assert.ok(Array.isArray(template.blocks), "portal_" + i + " has NBT block data");
+  }
+  assert.ok(minecraft263NetherStructureTemplate("minecraft:bastion/bridge/bridge_pieces/bridge"));
+  assert.ok(minecraft263NetherStructureTemplate("minecraft:bastion/treasure/big_air_full"));
+});
+
+test("the integrated Nether generator exposes vanilla fortress, bastion, fossil and ruined-portal starts", () => {
+  const worldgen = createMinecraft263NetherWorldgen();
+  const found = new Set();
+  // The 26.3 structure-set spacing is sparse; sample a deterministic square large
+  // enough to encounter all four Nether structure types without relying on a lucky
+  // single chunk. Starts are computed by the same placement registry used by decoration.
+  for (let cz = -64; cz <= 64 && found.size < 4; cz += 2) {
+    for (let cx = -64; cx <= 64 && found.size < 4; cx += 2) {
+      for (const id of worldgen.structureStarts(cx, cz)) {
+        if (id === "minecraft:fortress" || id === "minecraft:bastion_remnant"
+            || id === "minecraft:nether_fossil" || id === "minecraft:ruined_portal_nether") found.add(id);
+      }
+    }
+  }
+  assert.deepEqual([...found].sort(), [
+    "minecraft:bastion_remnant", "minecraft:fortress",
+    "minecraft:nether_fossil", "minecraft:ruined_portal_nether",
+  ]);
 });

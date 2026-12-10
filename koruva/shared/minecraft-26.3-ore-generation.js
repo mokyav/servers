@@ -188,11 +188,13 @@ const ORE_CONFIGS = Object.freeze({
 const NORMAL_STONE = new Set(["stone","granite","diorite","andesite"]);
 const BASE_OVERWORLD = new Set(["stone","granite","diorite","andesite","tuff","deepslate"]);
 const BASE_NETHER = new Set(["netherrack","basalt","blackstone"]);
-// Exact minecraft:is_mountain biome tag from the supplied 26.3 data pack.
-export const MINECRAFT_263_MOUNTAIN_BIOMES = Object.freeze([
-  "meadow","frozen_peaks","jagged_peaks","stony_peaks","snowy_slopes","cherry_grove",
+// Biomes that actually reference ore_emerald and ore_infested in their
+// 26.3 placed-feature lists. This is intentionally broader than the is_mountain tag.
+export const MINECRAFT_263_EMERALD_ORE_BIOMES = Object.freeze([
+  "cherry_grove","windswept_gravelly_hills","snowy_slopes","meadow","grove",
+  "jagged_peaks","stony_peaks","windswept_forest","windswept_hills","frozen_peaks",
 ]);
-const MOUNTAIN_BIOMES = new Set(MINECRAFT_263_MOUNTAIN_BIOMES);
+const MOUNTAIN_BIOMES = new Set(MINECRAFT_263_EMERALD_ORE_BIOMES);
 const NETHER_NON_BASALT_BIOMES = new Set([
   "nether_wastes","crimson_forest","soul_sand_valley","warped_forest",
 ]);

@@ -2151,6 +2151,15 @@ export function createDimensionWorldgen({ blocks: B, blockIds = {}, chunkSize: S
         pitchDelta = f32(pitchDelta * 0.75);
         yawDelta = f32(yawDelta + f32(f32(f32(random.nextFloat() - random.nextFloat()) * random.nextFloat()) * 2));
         pitchDelta = f32(pitchDelta + f32(f32(f32(random.nextFloat() - random.nextFloat()) * random.nextFloat()) * 4));
+        if (step === maxStep && thickness > 1) {
+          const firstSeed = random.nextLong();
+          const firstThickness = f32(f32(random.nextFloat() * 0.5) + 0.5);
+          createTunnel(createLegacyRandom(firstSeed), x, y, z, firstThickness, f32(yaw - HALF_PI_F), f32(pitch / 3), step, steps, 1.0, floorLevel);
+          const secondSeed = random.nextLong();
+          const secondThickness = f32(f32(random.nextFloat() * 0.5) + 0.5);
+          createTunnel(createLegacyRandom(secondSeed), x, y, z, secondThickness, f32(yaw + HALF_PI_F), f32(pitch / 3), step, steps, 1.0, floorLevel);
+          return;
+        }
         if (random.nextInt(4) === 0) continue;
         const dx = targetMiddleX - x, dz = targetMiddleZ - z;
         const remaining = steps - step;

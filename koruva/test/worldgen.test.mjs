@@ -369,6 +369,13 @@ test("v8 imports deterministic 26.3 Xoroshiro/NormalNoise cave fields", () => {
   assert.ok(a.sampleNoodleDensity({noodle:-0.25,thickness:0,ridgeA:0,ridgeB:0})===64);
 });
 
+test("26.3 OreVeinRule positional random uses the minecraft:ore factory hash", () => {
+  const random = createMinecraft263CaveNoises(20261210).positionalRandomAt(123,45,-678);
+  assert.ok(Math.abs(random.nextFloat()-0.17492729425430298)<1e-8);
+  assert.ok(Math.abs(random.nextFloat()-0.6713999509811401)<1e-8);
+  assert.ok(Math.abs(random.nextFloat()-0.6115915775299072)<1e-8);
+});
+
 test("v8 selects the 26.3 underground biomes from their climate parameter ranges", () => {
   const seed = 20261205;
   const found = new Set();

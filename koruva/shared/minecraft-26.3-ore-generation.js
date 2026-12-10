@@ -250,7 +250,7 @@ function makeWorldView({data,chunkX,chunkZ,chunkSize,worldHeight,blockIds,hostKi
         return false;
     }
   };
-  return {ox,oz,index,inChunk,isAir,matches,hostNames};
+  return {ox,oz,index,inChunk,isAir,matches,hostNames,chunkSize,worldHeight};
 }
 
 function exposedToAir(view,x,y,z) {
@@ -328,8 +328,9 @@ function placeOreFeature({data,view,blockIds,config,random,originX,originY,origi
     const cy=lerp(t,startY,endY);
     const cz=lerp(t,startZ,endZ);
     const randomRadius=random.nextDouble()*size/16;
-    const radius=(minecraftSin(f32(f32(3.1415927)*t))+1)*randomRadius+1;
-    spheres[i]={x:cx,y:cy,z:cz,r:radius/2};
+    const sinePlusOne=f32(minecraftSin(f32(f32(3.1415927)*t))+1);
+    const radius=(sinePlusOne*randomRadius+1)/2;
+    spheres[i]={x:cx,y:cy,z:cz,r:radius};
   }
 
   // OreFeature removes spheres completely contained in another sphere.
@@ -347,16 +348,15 @@ function placeOreFeature({data,view,blockIds,config,random,originX,originY,origi
   }
 
   let placed=0;
-  const chunkMaxX=view.ox + (Math.sqrt(data.length/view.index(1,0,0) || 1) || 0);
   for(const sphere of spheres) {
     const radius=sphere.r;
     if(radius<0) continue;
     const x0=Math.max(Math.floor(sphere.x-radius),minX,view.ox);
-    const x1=Math.min(Math.floor(sphere.x+radius),minX+2*half+2*j,view.ox+Math.sqrt(data.length)-1);
+    const x1=Math.min(Math.floor(sphere.x+radius),minX+2*half+2*j,view.ox+view.chunkSize-1);
     const y0=Math.max(Math.floor(sphere.y-radius),minY,0);
-    const y1=Math.min(Math.floor(sphere.y+radius),minY+lenY-1,view.index(0,view.worldHeight-1,0)>=0?view.worldHeight-1:0);
+    const y1=Math.min(Math.floor(sphere.y+radius),minY+lenY,view.worldHeight-1);
     const z0=Math.max(Math.floor(sphere.z-radius),minZ,view.oz);
-    const z1=Math.min(Math.floor(sphere.z+radius),minZ+lenZ-1,view.oz+Math.sqrt(data.length)-1);
+    const z1=Math.min(Math.floor(sphere.z+radius),minZ+lenZ,view.oz+view.chunkSize-1);
     if(x1<x0 || y1<y0 || z1<z0) continue;
     for(let x=x0;x<=x1;x++) {
       const nx=(x+0.5-sphere.x)/radius;

@@ -1570,6 +1570,38 @@ export function createWorldgen({ blocks: B, blockIds = {}, chunkSize: S, chunkVo
     }
   }
 
+  function generateOreVeinsV12(data, ox, oz, seed, rockIds) {
+    const noises = caveNoisesFor(seed);
+    const copperOre = block("copper_ore", 0);
+    const rawCopper = block("raw_copper_block", 0);
+    const granite = block("granite", B.STONE);
+    const ironOre = block("deepslate_iron_ore", block("iron_ore", 0));
+    const rawIron = block("raw_iron_block", 0);
+    const tuff = block("tuff", B.STONE);
+    if (!copperOre && !ironOre) return;
+    for (let z = 0; z < S; z++) for (let x = 0; x < S; x++) {
+      const wx = ox + x, wz = oz + z;
+      for (let y = 1; y < H - 1; y++) {
+        const index = idx(x, y, z);
+        if (!rockIds.has(data[index])) continue;
+        const sourceY = sourceYFromLocalV12(y);
+        if (!((sourceY >= -60 && sourceY < -8) || (sourceY >= 0 && sourceY < 50))) continue;
+        const vein = noises.sampleOreVeinInputs(wx, sourceY, wz);
+        const copper = vein.copperDensity > 0;
+        const density = copper ? vein.copperDensity : vein.ironDensity;
+        if (density <= 0) continue;
+        const random = noises.positionalRandomAt(wx, sourceY, wz);
+        if (random.nextFloat() > density) continue;
+        if (vein.richness > random.nextFloat() && vein.gap < 0) {
+          if (random.nextFloat() < 0.02) data[index] = copper ? (rawCopper || copperOre) : (rawIron || ironOre);
+          else data[index] = copper ? copperOre : ironOre;
+        } else {
+          data[index] = copper ? granite : tuff;
+        }
+      }
+    }
+  }
+
   function generateChunkV4(seed, cx, cz, version = 4) {
     const data = new Uint16Array(V);
     const caveKinds = new Uint8Array(V);
@@ -1622,11 +1654,13 @@ export function createWorldgen({ blocks: B, blockIds = {}, chunkSize: S, chunkVo
     // 26.3 final_density cave functions are layered over it, then the actual
     // CaveWorldCarver/CanyonWorldCarver stage runs below. This keeps the existing
     // cavern volume while adding vanilla cheese caverns, spaghetti, noodle and pillars.
-    const caveAt = version >= 6 ? caveV6 : caveV4;
-    const caveBiomeSelector = version >= 11 ? caveBiomeAtV11 : version >= 10 ? caveBiomeAtV10 : version >= 9 ? caveBiomeAtV9 : version >= 8 ? caveBiomeAtV8 : caveBiomeAtV4;
-    const aquifer = version >= 8 ? aquiferFor(seed) : null;
+    const caveAt = version >= 12 ? (() => false) : version >= 6 ? caveV6 : caveV4;
+    const caveBiomeSelector = version >= 12 ? caveBiomeAtV12 : version >= 11 ? caveBiomeAtV11 : version >= 10 ? caveBiomeAtV10 : version >= 9 ? caveBiomeAtV9 : version >= 8 ? caveBiomeAtV8 : caveBiomeAtV4;
+    const aquifer = version >= 8 ? aquiferFor(seed, version) : null;
+    const carverMapping = version >= 12 ? { sourceToLocalY: localYFromSourceV12, localScaleAt: localBlocksPerSourceYV12 } : null;
     const fluidFor = aquifer ? (x, y, z) => aquifer.computeSubstance(x, y, z, 0) : null;
-    for (let z = 0; z < S; z++) for (let x = 0; x < S; x++) {
+    if (version >= 12) generateOreVeinsV12(data, ox, oz, seed, rockIds);
+    if (version < 12) for (let z = 0; z < S; z++) for (let x = 0; x < S; x++) {
       const wx = ox + x, wz = oz + z, h = surfaceHeights[z * S + x];
       for (let y = 3; y <= h - 4; y++) {
         const index = idx(x, y, z);
@@ -1642,7 +1676,7 @@ export function createWorldgen({ blocks: B, blockIds = {}, chunkSize: S, chunkVo
       }
     }
     if (version >= 8) {
-      carveMinecraft263DensityCavesV8(data, caveKinds, rockIds, seed, cx, cz, ox, oz, surfaceHeights, aquifer, caveBiomeSelector);
+      carveMinecraft263DensityCavesV8(data, caveKinds, rockIds, seed, cx, cz, ox, oz, surfaceHeights, aquifer, caveBiomeSelector, version >= 12 ? { sourceYFromLocal: sourceYFromLocalV12 } : null);
     }
     if (version >= 7) {
       // Keep actual 26.3 CaveWorldCarver/CanyonWorldCarver after density caves.
@@ -1650,15 +1684,22 @@ export function createWorldgen({ blocks: B, blockIds = {}, chunkSize: S, chunkVo
         data, caveKinds, rockIds, seed, cx, cz, ox, oz,
         caveBiomeSelector,
         fluidFor,
+        carverMapping,
       );
     }
 
     // Geodes are a dedicated underground feature step and run only for new v5 chunks.
     if (version >= 5) decorateAmethystGeodesV5(data, ox, oz, seed, rockIds);
 
-    // Generate ores after carving, so cave walls expose ore clusters. v6 uses the
-    // sparse vanilla-scaled profile table instead of the dense v4 distribution.
-    if (version >= 6) {
+    // 26.3 placed ore features are applied after carvers so cave walls can expose ores.
+    if (version >= 12) {
+      generateMinecraft263OverworldOres({
+        data, chunkX: cx, chunkZ: cz, seed, chunkSize: S, worldHeight: H,
+        blockIds, sourceToLocalY: localYFromSourceV12,
+        localToSourceY: sourceYFromLocalV12,
+        biomeAt: (worldSeed, x, z) => biomeAt(worldSeed, x, z, version),
+      });
+    } else if (version >= 6) {
       generateOreVeinsV4(data, ox, oz, seed, cx, cz, surfaceHeights, caveAt, {
         profiles: ORE_PROFILES_V6,
         badlandsBonus: false,

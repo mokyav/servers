@@ -271,9 +271,23 @@ function minecraftBlockPositionSeed(x,y,z) {
 export function createMinecraft263CaveNoises(worldSeed) {
   const baseRandom=new Xoroshiro128PlusPlus(...upgradedSeed(worldSeed));
   const positionalSeed=baseRandom.forkPositional();
+
+  // RandomState#getOrCreateRandomFactory(Identifier.withDefaultNamespace("ore")):
+  // PositionalRandomFactory.fromHashOf("minecraft:ore").forkPositional().
+  // RandomSupport.seedFromHashOf uses MD5 + big-endian Longs.fromBytes.
+  const oreHashLo=BigInt.asIntN(64,0x9b88124de600116dn);
+  const oreHashHi=BigInt.asIntN(64,0x2ae68055aa4a7761n);
+  const oreFactorySource=new Xoroshiro128PlusPlus(
+    oreHashLo^positionalSeed[0],
+    oreHashHi^positionalSeed[1],
+  );
+  const orePositionalSeed=oreFactorySource.forkPositional();
   const positionalRandomAt=(x,y,z)=>{
     const positionSeed=minecraftBlockPositionSeed(x,y,z);
-    return new Xoroshiro128PlusPlus(positionSeed^positionalSeed[0],positionalSeed[1]);
+    return new Xoroshiro128PlusPlus(
+      positionSeed^orePositionalSeed[0],
+      orePositionalSeed[1],
+    );
   };
   const noiseValues={};
   for(const [name,params] of Object.entries(NOISE_PARAMETERS)) {

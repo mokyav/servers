@@ -45,7 +45,7 @@ export class World {
     if (c) return c;
     const data = this.dimensionId === DIMENSION_IDS.OVERWORLD
       ? generateChunk(this.seed, cx, cz, this.worldgenVersion)
-      : generateDimensionChunk(this.seed, cx, cz, this.dimensionId);
+      : generateDimensionChunk(this.seed, cx, cz, this.dimensionId, this.worldgenVersion);
     const ed = this.edits.get(key);
     if (ed) for (const [i, b] of ed) data[i] = b;
     c = { cx, cz, data, dirty: true, maxY: 0 };

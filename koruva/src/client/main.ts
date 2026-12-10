@@ -2310,9 +2310,10 @@ class Game {
     this.soloFallDistance = this.soloDrowningTicks = this.soloSuffocationTicks = this.soloLavaTicks = this.soloFireTicks = 0;
     const seed = save?.seed ?? (Math.random() * 2 ** 31) >>> 0;
     const savedVersion = save ? normalizeWorldgenVersion(save.worldgenVersion ?? LEGACY_WORLDGEN_VERSION) : WORLDGEN_VERSION;
-    // v8/v9 cave-biome selectors could let a special climate point dominate too broadly.
-    // Upgrade those saves to v10 while preserving block edits and player data.
-    const version = save && (savedVersion === 8 || savedVersion === 9) ? WORLDGEN_VERSION : savedVersion;
+    // v8/v9 cave-biome selectors are migrated to the corrected v11 generator.
+    // Keep the migration target pinned so a later Nether-only release does not
+    // silently change the terrain of an existing solo save.
+    const version = save && (savedVersion === 8 || savedVersion === 9) ? 11 : savedVersion;
     if (save && save.worldgenVersion !== version) { save.worldgenVersion = version; saveSolo(save); }
     this.world.reset(seed, version, save?.dimensionId ?? DIMENSION_IDS.OVERWORLD);
     this.view.clear();

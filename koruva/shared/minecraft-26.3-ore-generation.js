@@ -308,12 +308,14 @@ function placeScatteredFeature({data,view,blockIds,config,random,centerX,centerY
   return placed;
 }
 
-function placeOreFeature({data,view,blockIds,config,random,originX,originY,originZ,localToSourceY}) {
+function placeOreFeature({data,view,blockIds,config,random,originX,originY,originZ,localToSourceY,surfaceHeightAt,seed}) {
   const size=config.size;
   const angle=f32(random.nextFloat()*f32(3.1415927));
   const scale=f32(size/8);
-  const sin=minecraftSin(angle);
-  const cos=minecraftCos(angle);
+  // OreFeature#place uses java.lang.Math.sin/cos for the initial segment;
+  // only the sphere radius uses Minecraft's Mth sine lookup table.
+  const sin=Math.sin(angle);
+  const cos=Math.cos(angle);
   const startX=originX+sin*scale;
   const endX=originX-sin*scale;
   const startZ=originZ+cos*scale;
@@ -326,7 +328,26 @@ function placeOreFeature({data,view,blockIds,config,random,originX,originY,origi
   const minY=originY-2-j;
   const minZ=originZ-half-j;
   const lenY=4+2*j;
-  const lenZ=2*half+2*j;
+  const lenXZ=2*half+2*j;
+  const lenZ=lenXZ;
+
+  // OreFeature#place checks OCEAN_FLOOR_WG in the whole X/Z placement box
+  // after consuming angle and endpoint offsets, but before drawing sphere radii.
+  // Keep this early exit: it preserves the feature RNG stream for later attempts.
+  if(typeof surfaceHeightAt==="function") {
+    let intersectsTerrain=false;
+    for(let x=minX;x<=minX+lenXZ;x++) {
+      for(let z=minZ;z<=minZ+lenXZ;z++) {
+        if(minY<=surfaceHeightAt(seed,x,z)) {
+          intersectsTerrain=true;
+          break;
+        }
+      }
+      if(intersectsTerrain) break;
+    }
+    if(!intersectsTerrain) return 0;
+  }
+
   const visited=new Set();
   const spheres=new Array(size);
 
@@ -411,7 +432,7 @@ function conditionMatches(feature,biome,caveBiome) {
 
 function generateFeatures({
   data,chunkX,chunkZ,seed,chunkSize,worldHeight,blockIds,features,
-  sourceToLocalY,localToSourceY,biomeAt,caveBiomeAt,hostKind,
+  sourceToLocalY,localToSourceY,biomeAt,caveBiomeAt,surfaceHeightAt,hostKind,
 }) {
   const view=makeWorldView({
     data,chunkX,chunkZ,chunkSize,worldHeight,blockIds,hostKind,localToSourceY,
@@ -455,6 +476,7 @@ function generateFeatures({
             data,view,blockIds,config,random,
             centerX:x,centerY:y,centerZ:z,
             originX:x,originY:y,originZ:z,localToSourceY,
+            surfaceHeightAt,seed,
           };
           placed+=config.scattered
             ? placeScatteredFeature(options)

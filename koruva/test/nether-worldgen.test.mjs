@@ -5,6 +5,7 @@ import { MINECRAFT_BLOCK_TO_RUNTIME_ID, MINECRAFT_BLOCK_STATE_RUNTIME_ID_END } f
 import { MINECRAFT_263_NETHER_DATA, minecraft263NetherJson } from "../src/client/mc263/nether-data.js";
 import { MINECRAFT_263_NOISE_DATA } from "../src/client/mc263/noise-data.js";
 import { createMinecraft263NetherWorldgen } from "../src/client/nether-worldgen-26.3.js";
+import { createDimensionWorldgen } from "../src/client/worldgen-core.js";
 import { MINECRAFT_263_STRUCTURE_RESOURCES, minecraft263StructureJson } from "../src/client/mc263/nether-structure-resources.js";
 
 const BIOMES = [
@@ -132,4 +133,26 @@ test("the Minecraft 26.3 Nether structure registry contains all placed structure
   }
   assert.ok(minecraft263StructureJson("tags/worldgen/biome/has_structure/nether_fortress.json"));
   assert.ok(minecraft263StructureJson("tags/worldgen/biome/has_structure/bastion_remnant.json"));
+});
+
+
+test("dimension worldgen version 12 routes through the exact Java 26.3 Nether generator", () => {
+  const dimensions = createDimensionWorldgen({
+    blocks: {},
+    blockIds: {},
+    chunkSize: 16,
+    chunkVolume: 16 * 16 * 128,
+    worldHeight: 128,
+  });
+  const direct = createMinecraft263NetherWorldgen();
+  const seed = 20261210;
+  const viaDimension = dimensions.generateChunk(seed, 1, -2, "minecraft:the_nether", 12);
+  const directChunk = direct.generateChunk(seed, 1, -2);
+  assert.equal(hash(viaDimension), hash(directChunk),
+    "the saved dimension version must route to the exact 26.3 Nether adapter");
+  assert.equal(
+    dimensions.biomeAt(seed, 24, -36, "minecraft:the_nether", 12),
+    direct.biomeAt(seed, 24, -36),
+    "dimension biome lookup must use the same 26.3 Nether biome source",
+  );
 });

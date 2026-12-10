@@ -79,12 +79,12 @@ export class PublicServerDirectory extends DurableObject<Env> {
   }
 
   async list(): Promise<PublishedServerRecord[]> {
-    return this.exclusive(async () => {
-      const all = await this.records();
-      return Array.from(all.values())
-        .sort((a, b) => b.updatedAt - a.updatedAt || a.code.localeCompare(b.code))
-        .slice(0, 200)
-        .map(({ ownerHash: _ownerHash, ...entry }) => entry);
-    });
+    // Listing is read-only. Do not queue it behind publish/unpublish writes:
+    // the Worker coalesces frequent reads, and storage.list provides the snapshot.
+    const all = await this.records();
+    return Array.from(all.values())
+      .sort((a, b) => b.updatedAt - a.updatedAt || a.code.localeCompare(b.code))
+      .slice(0, 200)
+      .map(({ ownerHash: _ownerHash, ...entry }) => entry);
   }
 }

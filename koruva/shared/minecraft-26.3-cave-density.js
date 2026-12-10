@@ -48,6 +48,10 @@ const HASHED_NOISE_SEEDS = {
   "minecraft:aquifer_fluid_level_spread": ["644356645385251490","3919847117419490415"],
   "minecraft:aquifer_lava": ["1031642243090684786","2820617609049802170"],
   "minecraft:offset": ["577895406318539652","4557074653038767061"],
+  "minecraft:ore_veininess": ["7748099570268139889","-2846361830251817436"],
+  "minecraft:ore_gap": ["-7184148833544444741","-4802697093981160610"],
+  "minecraft:ore_vein_a": ["5537411705652647497","-3614632279681731091"],
+  "minecraft:ore_vein_b": ["7720896042651600585","-5906612891113836863"],
 };
 const HASHED_OCTAVE_SEEDS = {
   "-16":["-4173781914402293358","-7690085512374011798"],
@@ -99,6 +103,11 @@ const NOISE_PARAMETERS = {
   erosion: [1.063180125160734,-9,5,[1,1,0,1,1]],
   ridge: [0.9147152149950137,-7,6,[1,2,1,0,0,0]],
   offset: [0.9381732587751005,-3,4,[1,1,1,0]],
+  // Official 26.3 ore-vein density inputs.
+  ore_veininess: [0.955388882960065,-8,1,null],
+  ore_gap: [0.955388882960065,-5,1,null],
+  ore_vein_a: [0.955388882960065,-7,1,null],
+  ore_vein_b: [0.955388882960065,-7,1,null],
   // 26.3 NoiseSettings.overworld.aquifers -> NoiseRouterData.overworldAquifers.
   aquifer_barrier: [0.955388882960065,-3,1,null],
   aquifer_fluid_level_floodedness: [0.955388882960065,-7,1,null],
@@ -262,9 +271,23 @@ function minecraftBlockPositionSeed(x,y,z) {
 export function createMinecraft263CaveNoises(worldSeed) {
   const baseRandom=new Xoroshiro128PlusPlus(...upgradedSeed(worldSeed));
   const positionalSeed=baseRandom.forkPositional();
+
+  // RandomState#getOrCreateRandomFactory(Identifier.withDefaultNamespace("ore")):
+  // PositionalRandomFactory.fromHashOf("minecraft:ore").forkPositional().
+  // RandomSupport.seedFromHashOf uses MD5 + big-endian Longs.fromBytes.
+  const oreHashLo=BigInt.asIntN(64,0x9b88124de600116dn);
+  const oreHashHi=BigInt.asIntN(64,0x2ae68055aa4a7761n);
+  const oreFactorySource=new Xoroshiro128PlusPlus(
+    oreHashLo^positionalSeed[0],
+    oreHashHi^positionalSeed[1],
+  );
+  const orePositionalSeed=oreFactorySource.forkPositional();
   const positionalRandomAt=(x,y,z)=>{
     const positionSeed=minecraftBlockPositionSeed(x,y,z);
-    return new Xoroshiro128PlusPlus(positionSeed^positionalSeed[0],positionalSeed[1]);
+    return new Xoroshiro128PlusPlus(
+      positionSeed^orePositionalSeed[0],
+      orePositionalSeed[1],
+    );
   };
   const noiseValues={};
   for(const [name,params] of Object.entries(NOISE_PARAMETERS)) {
@@ -355,6 +378,7 @@ export function createMinecraft263CaveNoises(worldSeed) {
     try {
       return {
         mainDensity:mainDensity(x,y,z,terrainDensity),
+        entranceDensity:entrances(x,y,z),
         noodle:noodleInputs(x,y,z),
       };
     } finally {
@@ -379,6 +403,37 @@ export function createMinecraft263CaveNoises(worldSeed) {
           lava:n("aquifer_lava",x,y,z,1,1),
         };
       } finally { activeNoiseCache=null; }
+    },
+    // The exact 26.3 copper/iron ore-vein density subgraphs. The vein A/B
+    // fields are sampled with the same 4x4x8 interpolation cells as vanilla.
+    sampleOreVeinInputs:(x,y,z)=>{
+      activeNoiseCache=new Map();
+      try {
+        const toggle=n("ore_veininess",x,y,z,1.5,1.5);
+        const gap=-0.3-n("ore_gap",x,y,z,1,1);
+        const interpolate=(name)=>{
+          const x0=Math.floor(x/4)*4,y0=Math.floor(y/8)*8,z0=Math.floor(z/4)*4;
+          const tx=(x-x0)/4,ty=(y-y0)/8,tz=(z-z0)/4;
+          const v000=n(name,x0,y0,z0,4,4),v100=n(name,x0+4,y0,z0,4,4);
+          const v010=n(name,x0,y0+8,z0,4,4),v110=n(name,x0+4,y0+8,z0,4,4);
+          const v001=n(name,x0,y0,z0+4,4,4),v101=n(name,x0+4,y0,z0+4,4,4);
+          const v011=n(name,x0,y0+8,z0+4,4,4),v111=n(name,x0+4,y0+8,z0+4,4,4);
+          const l=(t,a,b)=>F(a+F(t*F(b-a)));
+          const z0v=l(ty,l(tx,v000,v100),l(tx,v010,v110));
+          const z1v=l(ty,l(tx,v001,v101),l(tx,v011,v111));
+          return l(tz,z0v,z1v);
+        };
+        const veinA=interpolate("ore_vein_a"),veinB=interpolate("ore_vein_b");
+        const mask=(toggle>=-0.4&&toggle<0.4)?-1:0.08-Math.max(Math.abs(veinA),Math.abs(veinB));
+        const richness=Math.max(0.4,Math.min(0.6,Math.abs(toggle)))-0.3;
+        const edgeCopper=Math.max(0,Math.min(20,Math.min(50-y,y)));
+        const edgeIron=Math.max(0,Math.min(20,Math.min(-8-y,y+60)));
+        const copperDensity=y>=0&&y<50&&mask>=0&&((toggle-0.4)+edgeCopper*0.01-0.2)>=0?0.7:-1;
+        const ironDensity=y>=-60&&y<-8&&mask>=0&&((-toggle-0.4)+edgeIron*0.01-0.2)>=0?0.7:-1;
+        return {toggle,gap,mask,richness,copperDensity,ironDensity,veinA,veinB};
+      } finally {
+        activeNoiseCache=null;
+      }
     },
     // The exact 26.3 OverworldBiomeBuilder climate axes used for underground biome
     // parameter selection. Shifted-noise coordinate warping remains separate.

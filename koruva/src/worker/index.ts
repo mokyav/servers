@@ -1,6 +1,7 @@
-import { ROOM_CODE_ALPHABET, ROOM_CODE_LENGTH } from "../../shared/constants";
+import { MAX_PLAYERS, ROOM_CODE_ALPHABET, ROOM_CODE_LENGTH } from "../../shared/constants";
 import { sanitizeMode, sanitizeToken } from "../../shared/validate";
-import { parseServerVisibility, validateServerName } from "../../shared/server-directory";
+import { createAsyncTtlCache } from "../../shared/async-ttl-cache.js";
+import { parseServerVisibility, validateServerName, type PublicServerSummary } from "../../shared/server-directory";
 import type { Env } from "./env";
 
 export { Room } from "./room";
@@ -26,6 +27,10 @@ function directoryStub(env: Env) {
   return env.PUBLIC_SERVERS.get(env.PUBLIC_SERVERS.idFromName("public-server-directory"));
 }
 
+// Public browser refreshes are expensive: each published room needs a Durable Object RPC.
+// Keep one short-lived snapshot per Worker isolate and coalesce concurrent refreshes.
+const publicServerListCache = createAsyncTtlCache<{ servers: PublicServerSummary[] }>(5_000);
+
 function restrictedVisibility(visibility: string): boolean {
   return visibility === "friends" || visibility === "account";
 }
@@ -37,25 +42,51 @@ export default {
 
     // Public browser. The directory contains only explicitly published servers.
     if (path === "/api/servers" && request.method === "GET") {
-      const directory = directoryStub(env);
-      const entries = await directory.list();
-      const resolved = await Promise.all(entries.map(async (entry) => {
-        const info = await roomStub(env, entry.code).info();
-        if (!info.exists || info.visibility !== "public") {
-          await directory.forget(entry.code);
-          return null;
-        }
-        return {
-          code: entry.code,
-          name: info.name,
-          mode: info.mode,
-          players: info.players,
-          maxPlayers: info.max,
-          running: info.running,
-          createdAt: info.createdAt,
-        };
-      }));
-      return json({ servers: resolved.filter((entry): entry is NonNullable<typeof entry> => entry !== null) });
+      const body = await publicServerListCache.get(async () => {
+        const directory = directoryStub(env);
+        const entries = await directory.list();
+        const resolved: (PublicServerSummary | null)[] = new Array(entries.length).fill(null);
+        let nextIndex = 0;
+        // Bound the cold-cache fan-out. A single directory refresh must not start
+        // hundreds of Room Durable Object RPCs at the same time.
+        const workerCount = Math.min(16, entries.length);
+        await Promise.all(Array.from({ length: workerCount }, async () => {
+          while (true) {
+            const index = nextIndex++;
+            if (index >= entries.length) return;
+            const entry = entries[index];
+            try {
+              const info = await roomStub(env, entry.code).info();
+              if (!info.exists || info.visibility !== "public") {
+                await directory.forget(entry.code);
+                continue;
+              }
+              resolved[index] = {
+                code: entry.code,
+                name: info.name,
+                mode: info.mode,
+                players: info.players,
+                maxPlayers: info.max,
+                running: info.running,
+                createdAt: info.createdAt,
+              };
+            } catch {
+              // Keep a transiently unreachable room visible with its published metadata.
+              resolved[index] = {
+                code: entry.code,
+                name: entry.name,
+                mode: entry.mode,
+                players: 0,
+                maxPlayers: MAX_PLAYERS,
+                running: false,
+                createdAt: entry.createdAt,
+              };
+            }
+          }
+        }));
+        return { servers: resolved.filter((entry): entry is PublicServerSummary => entry !== null) };
+      });
+      return json(body);
     }
 
     // Create a room. A public room is reserved in the directory before the
@@ -80,7 +111,10 @@ export default {
           }
         }
         const ok = await roomStub(env, code).create(code, seed, mode, hostToken, name, visibility, ownerToken);
-        if (ok) return json({ code, mode, hostToken, name, visibility });
+        if (ok) {
+          if (directory) publicServerListCache.invalidate();
+          return json({ code, mode, hostToken, name, visibility });
+        }
         if (directory) await directory.unpublish(ownerToken, code);
       }
       return json({ error: "サーバーを作成できませんでした" }, 503);
@@ -130,6 +164,7 @@ export default {
       } else if (previous.visibility === "public") {
         await directory.unpublish(ownerToken, code);
       }
+      publicServerListCache.invalidate();
       return json({ ok: true, name, visibility });
     }
 

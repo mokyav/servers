@@ -99,6 +99,9 @@ test("nearby group members require distinct supported cells and clear headroom",
 
 test("only far-away natural mobs despawn, respecting same-dimension living players", () => {
   const mob = { x: 0, y: 64, z: 0, dimensionId: "minecraft:overworld", spawnReason: "natural" };
+  const noFilterPlayers = [{ p: [129, 64, 0], dimensionId: "minecraft:overworld" }];
+  Object.defineProperty(noFilterPlayers, "filter", { value() { throw new Error("despawn checks must not allocate a filtered array"); } });
+  assert.equal(shouldDespawnNaturalMob(mob, noFilterPlayers), true);
   assert.equal(NATURAL_MOB_DESPAWN_DISTANCE, 128);
   assert.equal(shouldDespawnNaturalMob(mob, [{ p: [128, 64, 0], dimensionId: "minecraft:overworld" }]), false);
   assert.equal(shouldDespawnNaturalMob(mob, [{ p: [129, 64, 0], dimensionId: "minecraft:overworld" }]), true);

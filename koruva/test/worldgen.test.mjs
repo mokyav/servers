@@ -404,7 +404,9 @@ test("26.3 ore feature catalog includes all configured and placed ore features",
   });
   assert.equal(MINECRAFT_263_ORE_FEATURE_INDEXES.overworld.length, 30);
   assert.equal(MINECRAFT_263_ORE_FEATURE_INDEXES.nether.length, 10);
-  assert.ok(MINECRAFT_263_ORE_FEATURE_INDEXES.overworld.every(x => Number.isInteger(x.index) && x.step === 6));
+  assert.ok(MINECRAFT_263_ORE_FEATURE_INDEXES.overworld.every(x => Number.isInteger(x.index)));
+  assert.equal(MINECRAFT_263_ORE_FEATURE_INDEXES.overworld.filter(x => x.step === 6).length, 29);
+  assert.equal(MINECRAFT_263_ORE_FEATURE_INDEXES.overworld.filter(x => x.step === 7).length, 1);
   assert.ok(MINECRAFT_263_ORE_FEATURE_INDEXES.nether.every(x => Number.isInteger(x.index) && x.step === 7));
 });
 
@@ -413,15 +415,6 @@ test("v12 generates deterministic 26.3-style overworld ores with mapped height b
   const a = genV11_128.generateChunk(seed, -1, 2, 12);
   const b = genV11_128.generateChunk(seed, -1, 2, 12);
   assert.equal(sha(a), sha(b), "v12 ore and cave placement must be chunk-order deterministic");
-  const idDebug = Object.fromEntries([
-    "stone","deepslate","tuff","granite","diorite","andesite",
-    "coal_ore","deepslate_coal_ore","iron_ore","deepslate_iron_ore",
-    "copper_ore","deepslate_copper_ore",
-  ].map(name => [name, MINECRAFT_BLOCK_TO_RUNTIME_ID["minecraft:"+name]]));
-  const hostDebug = Object.fromEntries(["stone","deepslate","tuff","granite","diorite","andesite"].map(name => [
-    name, a.filter(id => id === MINECRAFT_BLOCK_TO_RUNTIME_ID["minecraft:"+name]).length,
-  ]));
-  console.log("V12 ORE DEBUG", JSON.stringify({idDebug,hostDebug,biome:genV11_128.biomeAt(seed,-8,40,12),height:genV11_128.heightAt(seed,-8,40)}));
   const counts = { coal: 0, iron: 0, copper: 0, gold: 0, redstone: 0, lapis: 0, diamond: 0 };
   for (const id of a) {
     const token = MINECRAFT_BLOCK_STATE_BY_RUNTIME_ID[id]?.token;

@@ -386,11 +386,32 @@ test("v8 selects the 26.3 underground biomes from their climate parameter ranges
   assert.ok(found.has("lush_caves") || found.has("dripstone_caves"), "humidity ranges should select lush or dripstone caves");
 });
 
-test("v9 and v10 remain selectable for old saves while v11 is the default", () => {
+test("v9 through v11 remain selectable for old saves while v12 is the default", () => {
   assert.equal(normalizeWorldgenVersion(9), 9);
   assert.equal(normalizeWorldgenVersion(10), 10);
   assert.equal(normalizeWorldgenVersion(11), 11);
-  assert.equal(WORLDGEN_VERSION, 11);
+  assert.equal(normalizeWorldgenVersion(12), 12);
+  assert.equal(WORLDGEN_VERSION, 12);
+});
+
+test("v12 generates deterministic 26.3-style overworld ores with mapped height bands", () => {
+  const seed = 20261210;
+  const a = genV11_128.generateChunk(seed, -1, 2, 12);
+  const b = genV11_128.generateChunk(seed, -1, 2, 12);
+  assert.equal(sha(a), sha(b), "v12 ore and cave placement must be chunk-order deterministic");
+  const counts = { coal: 0, iron: 0, copper: 0, gold: 0, redstone: 0, lapis: 0, diamond: 0 };
+  for (const id of a) {
+    const token = MINECRAFT_BLOCK_STATE_BY_RUNTIME_ID[id]?.token;
+    if (token === "coal_ore" || token === "deepslate_coal_ore") counts.coal++;
+    else if (token === "iron_ore" || token === "deepslate_iron_ore") counts.iron++;
+    else if (token === "copper_ore" || token === "deepslate_copper_ore") counts.copper++;
+    else if (token === "gold_ore" || token === "deepslate_gold_ore") counts.gold++;
+    else if (token === "redstone_ore" || token === "deepslate_redstone_ore") counts.redstone++;
+    else if (token === "lapis_ore" || token === "deepslate_lapis_ore") counts.lapis++;
+    else if (token === "diamond_ore" || token === "deepslate_diamond_ore") counts.diamond++;
+  }
+  assert.ok(counts.coal > 0 && counts.iron > 0 && counts.copper > 0,
+    "main common ores should occur in a normal generated chunk: " + JSON.stringify(counts));
 });
 
 test("v10 uses the 26.3 world bounds and limits special caves to their parameter ranges", () => {

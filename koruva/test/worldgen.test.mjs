@@ -826,8 +826,37 @@ test("Minecraft 26.3 Nether cave carver and ore features are deterministic and b
   assert.equal(sha(first), sha(second), "Nether carver and ore features must be deterministic");
   const air = first.filter(id => id === B.AIR).length;
   const netherrack = MINECRAFT_BLOCK_TO_RUNTIME_ID["minecraft:netherrack"];
+  const lava = MINECRAFT_BLOCK_TO_RUNTIME_ID["minecraft:lava"];
   assert.ok(air > 0, "Nether generation must retain open cave space");
   assert.ok(first.some(id => id === netherrack), "Nether cave carving must preserve solid host terrain");
+
+  // Regression: the old floor/roof approximation left nearly all of Y=30..113
+  // empty. The 26.3 base-density generator must produce distributed terrain
+  // through the middle and upper Nether, not a single giant horizontal void.
+  let middleSolid = 0;
+  let upperSolid = 0;
+  let populatedMiddleColumns = 0;
+  for (let z = 0; z < S; z++) for (let x = 0; x < S; x++) {
+    let columnMiddle = 0;
+    for (let y = 30; y <= 113; y++) {
+      const id = first[idx128(x, y, z)];
+      if (id !== B.AIR && id !== lava) {
+        middleSolid++;
+        columnMiddle++;
+      }
+    }
+    for (let y = 114; y <= 125; y++) {
+      const id = first[idx128(x, y, z)];
+      if (id !== B.AIR && id !== lava) upperSolid++;
+    }
+    if (columnMiddle > 0) populatedMiddleColumns++;
+  }
+  assert.ok(middleSolid > S * S * 12,
+    "Nether terrain must occupy the middle height band instead of leaving a giant void; solid=" + middleSolid);
+  assert.ok(populatedMiddleColumns > S * S * 0.7,
+    "most Nether columns must intersect terrain somewhere in Y=30..113; populated=" + populatedMiddleColumns);
+  assert.ok(upperSolid > S * S * 2,
+    "upper Nether terrain/roof must exist above the main cave band; solid=" + upperSolid);
   assert.ok(first.every(id => Number.isInteger(id) && id >= 0 && id <= 65535),
     "Nether cave and ore output must remain within the chunk block-state storage range");
 });

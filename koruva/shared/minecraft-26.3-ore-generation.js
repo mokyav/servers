@@ -30,44 +30,46 @@ function javaRandom(seed) {
   };
 }
 
-function featureRandom(seed, chunkX, chunkZ, salt) {
+function featureRandom(seed, blockX, blockZ, salt) {
+  // WorldgenRandom#setFeatureSeed uses the minimum block position of the
+  // decorated chunk, not its chunk-coordinate pair.
   return javaRandom(
     BigInt(seed)
-      + BigInt(chunkX) * CHUNK_X_MULTIPLIER
-      + BigInt(chunkZ) * CHUNK_Z_MULTIPLIER
+      + BigInt(blockX) * CHUNK_X_MULTIPLIER
+      + BigInt(blockZ) * CHUNK_Z_MULTIPLIER
       + BigInt(salt),
   );
 }
 
 const OVERWORLD_FEATURES = Object.freeze([
-  { name:"coal_lower", salt:101, count:20, min:0, max:192, shape:"trapezoid", ore:"coal_ore", deep:"deepslate_coal_ore", size:17, discard:0.5 },
-  { name:"coal_upper", salt:103, count:30, min:136, max:319, shape:"uniform", ore:"coal_ore", deep:"deepslate_coal_ore", size:17, discard:0 },
-  { name:"iron_middle", salt:107, count:10, min:-24, max:56, shape:"trapezoid", ore:"iron_ore", deep:"deepslate_iron_ore", size:9, discard:0 },
-  { name:"iron_upper", salt:109, count:90, min:80, max:319, shape:"trapezoid", ore:"iron_ore", deep:"deepslate_iron_ore", size:9, discard:0 },
-  { name:"iron_small", salt:113, count:10, min:-64, max:72, shape:"uniform", ore:"iron_ore", deep:"deepslate_iron_ore", size:4, discard:0 },
-  { name:"copper_small", salt:127, count:16, min:-16, max:112, shape:"trapezoid", ore:"copper_ore", deep:"deepslate_copper_ore", size:10, discard:0 },
-  { name:"copper_large", salt:131, count:16, min:-16, max:112, shape:"trapezoid", ore:"copper_ore", deep:"deepslate_copper_ore", size:20, discard:0 },
-  { name:"gold", salt:137, count:4, min:-64, max:32, shape:"trapezoid", ore:"gold_ore", deep:"deepslate_gold_ore", size:9, discard:0.5 },
-  { name:"gold_lower", salt:139, countMin:0, countMax:1, min:-64, max:-48, shape:"uniform", ore:"gold_ore", deep:"deepslate_gold_ore", size:9, discard:0.5 },
-  { name:"gold_extra", salt:149, count:50, min:32, max:256, shape:"uniform", ore:"gold_ore", deep:"deepslate_gold_ore", size:9, discard:0, biome:"badlands" },
-  { name:"redstone", salt:151, count:4, min:-64, max:15, shape:"uniform", ore:"redstone_ore", deep:"deepslate_redstone_ore", size:8, discard:0 },
-  { name:"redstone_lower", salt:157, count:8, min:-96, max:-32, shape:"trapezoid", ore:"redstone_ore", deep:"deepslate_redstone_ore", size:8, discard:0 },
-  { name:"lapis", salt:163, count:2, min:-32, max:32, shape:"trapezoid", ore:"lapis_ore", deep:"deepslate_lapis_ore", size:7, discard:0 },
-  { name:"lapis_buried", salt:167, count:4, min:-64, max:64, shape:"uniform", ore:"lapis_ore", deep:"deepslate_lapis_ore", size:7, discard:1 },
-  { name:"diamond", salt:173, count:7, min:-64, max:16, shape:"trapezoid", ore:"diamond_ore", deep:"deepslate_diamond_ore", size:4, discard:0.5 },
-  { name:"diamond_large", salt:179, rarity:9, min:-64, max:16, shape:"trapezoid", ore:"diamond_ore", deep:"deepslate_diamond_ore", size:12, discard:0.7 },
-  { name:"diamond_medium", salt:181, count:2, min:-64, max:-4, shape:"uniform", ore:"diamond_ore", deep:"deepslate_diamond_ore", size:8, discard:0.5 },
-  { name:"diamond_buried", salt:191, count:4, min:-64, max:16, shape:"trapezoid", ore:"diamond_ore", deep:"deepslate_diamond_ore", size:8, discard:1 },
-  { name:"emerald", salt:193, count:100, min:-16, max:319, shape:"trapezoid", ore:"emerald_ore", deep:"deepslate_emerald_ore", size:3, discard:0, biome:"mountains" },
+  { name:"coal_lower", salt:10, count:20, min:0, max:192, shape:"trapezoid", ore:"coal_ore", deep:"deepslate_coal_ore", size:17, discard:0.5 },
+  { name:"coal_upper", salt:9, count:30, min:136, max:319, shape:"uniform", ore:"coal_ore", deep:"deepslate_coal_ore", size:17, discard:0 },
+  { name:"iron_middle", salt:12, count:10, min:-24, max:56, shape:"trapezoid", ore:"iron_ore", deep:"deepslate_iron_ore", size:9, discard:0 },
+  { name:"iron_upper", salt:11, count:90, min:80, max:319, shape:"trapezoid", ore:"iron_ore", deep:"deepslate_iron_ore", size:9, discard:0 },
+  { name:"iron_small", salt:13, count:10, min:-64, max:72, shape:"uniform", ore:"iron_ore", deep:"deepslate_iron_ore", size:4, discard:0 },
+  { name:"copper_small", salt:24, count:16, min:-16, max:112, shape:"trapezoid", ore:"copper_ore", deep:"deepslate_copper_ore", size:10, discard:0 },
+  { name:"copper_large", salt:24, count:16, min:-16, max:112, shape:"trapezoid", ore:"copper_ore", deep:"deepslate_copper_ore", size:20, discard:0 },
+  { name:"gold", salt:14, count:4, min:-64, max:32, shape:"trapezoid", ore:"gold_ore", deep:"deepslate_gold_ore", size:9, discard:0.5 },
+  { name:"gold_lower", salt:15, countMin:0, countMax:1, min:-64, max:-48, shape:"uniform", ore:"gold_ore", deep:"deepslate_gold_ore", size:9, discard:0.5 },
+  { name:"gold_extra", salt:26, count:50, min:32, max:256, shape:"uniform", ore:"gold_ore", deep:"deepslate_gold_ore", size:9, discard:0, biome:"badlands" },
+  { name:"redstone", salt:16, count:4, min:-64, max:15, shape:"uniform", ore:"redstone_ore", deep:"deepslate_redstone_ore", size:8, discard:0 },
+  { name:"redstone_lower", salt:17, count:8, min:-96, max:-32, shape:"trapezoid", ore:"redstone_ore", deep:"deepslate_redstone_ore", size:8, discard:0 },
+  { name:"lapis", salt:22, count:2, min:-32, max:32, shape:"trapezoid", ore:"lapis_ore", deep:"deepslate_lapis_ore", size:7, discard:0 },
+  { name:"lapis_buried", salt:23, count:4, min:-64, max:64, shape:"uniform", ore:"lapis_ore", deep:"deepslate_lapis_ore", size:7, discard:1 },
+  { name:"diamond", salt:18, count:7, min:-64, max:16, shape:"trapezoid", ore:"diamond_ore", deep:"deepslate_diamond_ore", size:4, discard:0.5 },
+  { name:"diamond_large", salt:20, rarity:9, min:-64, max:16, shape:"trapezoid", ore:"diamond_ore", deep:"deepslate_diamond_ore", size:12, discard:0.7 },
+  { name:"diamond_medium", salt:19, count:2, min:-64, max:-4, shape:"uniform", ore:"diamond_ore", deep:"deepslate_diamond_ore", size:8, discard:0.5 },
+  { name:"diamond_buried", salt:21, count:4, min:-64, max:16, shape:"trapezoid", ore:"diamond_ore", deep:"deepslate_diamond_ore", size:8, discard:1 },
+  { name:"emerald", salt:29, count:100, min:-16, max:319, shape:"trapezoid", ore:"emerald_ore", deep:"deepslate_emerald_ore", size:3, discard:0, biome:"mountains" },
 ]);
 
 const NETHER_FEATURES = Object.freeze([
-  { name:"quartz", salt:211, count:16, min:10, max:245, shape:"uniform", ore:"nether_quartz_ore", size:14, discard:0, biome:"any" },
-  { name:"quartz_deltas", salt:223, count:32, min:10, max:245, shape:"uniform", ore:"nether_quartz_ore", size:14, discard:0, biome:"basalt_deltas" },
-  { name:"nether_gold", salt:227, count:10, min:10, max:245, shape:"uniform", ore:"nether_gold_ore", size:10, discard:0, biome:"any" },
-  { name:"nether_gold_deltas", salt:229, count:20, min:10, max:245, shape:"uniform", ore:"nether_gold_ore", size:10, discard:0, biome:"basalt_deltas" },
-  { name:"ancient_debris_large", salt:233, count:1, min:8, max:24, shape:"trapezoid", ore:"ancient_debris", size:3, discard:1, scattered:true },
-  { name:"ancient_debris_small", salt:239, count:1, min:8, max:247, shape:"uniform", ore:"ancient_debris", size:2, discard:1, scattered:true },
+  { name:"quartz", salt:12, saltByBiome:{nether_wastes:12,soul_sand_valley:12,crimson_forest:9,warped_forest:10}, count:16, min:10, max:117, shape:"uniform", ore:"nether_quartz_ore", size:14, discard:0, biome:"any" },
+  { name:"quartz_deltas", salt:12, count:32, min:10, max:117, shape:"uniform", ore:"nether_quartz_ore", size:14, discard:0, biome:"basalt_deltas" },
+  { name:"nether_gold", salt:11, saltByBiome:{nether_wastes:11,soul_sand_valley:11,crimson_forest:8,warped_forest:9}, count:10, min:10, max:117, shape:"uniform", ore:"nether_gold_ore", size:10, discard:0, biome:"any" },
+  { name:"nether_gold_deltas", salt:11, count:20, min:10, max:117, shape:"uniform", ore:"nether_gold_ore", size:10, discard:0, biome:"basalt_deltas" },
+  { name:"ancient_debris_large", salt:13, saltByBiome:{nether_wastes:13,soul_sand_valley:13,basalt_deltas:13,crimson_forest:10,warped_forest:11}, count:1, min:8, max:24, shape:"trapezoid", ore:"ancient_debris", size:3, discard:1, scattered:true },
+  { name:"ancient_debris_small", salt:14, saltByBiome:{nether_wastes:14,soul_sand_valley:14,basalt_deltas:14,crimson_forest:11,warped_forest:12}, count:1, min:8, max:119, shape:"uniform", ore:"ancient_debris", size:2, discard:1, scattered:true },
 ]);
 
 const OVERWORLD_STONE_HOSTS = new Set(["stone","granite","diorite","andesite"]);
@@ -81,7 +83,7 @@ const lerp = (t,a,b) => a+(b-a)*t;
 function sampleHeight(random, min, max, shape) {
   if (max < min) return min;
   if (shape === "trapezoid") {
-    const half = Math.max(1, Math.floor((max-min+1)/2));
+    const half = Math.max(1, Math.floor((max-min)/2)+1);
     return clamp(min + random.nextInt(half) + random.nextInt(half), min, max);
   }
   return min + random.nextInt(max-min+1);
@@ -142,7 +144,7 @@ function placeOreBlob({data,view,ox,oz,chunkSize,worldHeight,blockIds,feature,ra
       if(feature.discard>0) {
         let exposed=0;
         for(const [dx,dy,dz] of [[1,0,0],[-1,0,0],[0,1,0],[0,-1,0],[0,0,1],[0,0,-1]]) if(view.isAir(x+dx,y+dy,z+dz)) exposed++;
-        if(exposed && random.nextFloat()<feature.discard*exposed/6) continue;
+        if(exposed && random.nextFloat()<feature.discard) continue;
       }
       data[index]=oreId;
       placed++;
@@ -187,7 +189,7 @@ function placeOreBlob({data,view,ox,oz,chunkSize,worldHeight,blockIds,feature,ra
       if(feature.discard>0) {
         let exposed=0;
         for(const [dx,dy,dz] of [[1,0,0],[-1,0,0],[0,1,0],[0,-1,0],[0,0,1],[0,0,-1]]) if(view.isAir(x+dx,y+dy,z+dz)) exposed++;
-        if(exposed && random.nextFloat()<feature.discard*exposed/6) continue;
+        if(exposed && random.nextFloat()<feature.discard) continue;
       }
       data[index]=feature.deep && match==="deepslate" ? (deepId||oreId) : oreId;
       bitset.add(index);
@@ -207,7 +209,7 @@ function generateFeatures({
   for(let sourceZ=chunkZ-1;sourceZ<=chunkZ+1;sourceZ++) {
     for(let sourceX=chunkX-1;sourceX<=chunkX+1;sourceX++) {
       for(const feature of features) {
-        const random=featureRandom(seed,sourceX,sourceZ,feature.salt);
+        const random=featureRandom(seed,sourceX*chunkSize,sourceZ*chunkSize,feature.saltByBiome?.[originBiome] ?? feature.salt);
         const originBiome=biomeAt(seed,sourceX*chunkSize+Math.floor(chunkSize/2),sourceZ*chunkSize+Math.floor(chunkSize/2));
         if(feature.biome==="badlands"&&!String(originBiome).includes("badlands")) continue;
         if(feature.biome==="mountains"&&!OVERWORLD_MOUNTAIN_BIOMES.has(originBiome)) continue;

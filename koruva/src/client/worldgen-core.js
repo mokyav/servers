@@ -1625,6 +1625,19 @@ export function createWorldgen({ blocks: B, blockIds = {}, chunkSize: S, chunkVo
     const v6Deepslate = version >= 6;
     const deepLevel = Math.max(4, Math.min(H - 8, Math.round(H * 0.17)));
     const rockIds = new Set([stone, deepslate, tuff, granite, diorite, andesite].filter(id => id > 0));
+    // Koruva applies surface blocks before cave carving, unlike the vanilla
+    // density pipeline. Include its natural top/subsurface materials only for
+    // the v12 density pass so cave entrances can cut through the grass/dirt cap.
+    const densityRockIds = new Set([
+      ...rockIds,
+      block("grass_block", B.GRASS), block("dirt", B.DIRT),
+      block("sand", B.SAND), block("red_sand", B.SAND),
+      block("sandstone", B.SANDSTONE), block("red_sandstone", B.SANDSTONE),
+      block("snow_block", B.SNOW), block("mycelium", B.GRASS),
+      block("mud", B.DIRT), block("podzol", B.GRASS),
+      block("coarse_dirt", B.DIRT), block("rooted_dirt", B.DIRT),
+      block("clay", B.DIRT),
+    ].filter(id => id > 0));
     const surfaceHeights = new Uint16Array(S * S);
 
     // Solid terrain and geological transition from stone to deepslate.
@@ -1683,7 +1696,7 @@ export function createWorldgen({ blocks: B, blockIds = {}, chunkSize: S, chunkVo
       }
     }
     if (version >= 8) {
-      carveMinecraft263DensityCavesV8(data, caveKinds, rockIds, seed, cx, cz, ox, oz, surfaceHeights, aquifer, caveBiomeSelector, version >= 12 ? { sourceYFromLocal: sourceYFromLocalV12 } : null);
+      carveMinecraft263DensityCavesV8(data, caveKinds, version >= 12 ? densityRockIds : rockIds, seed, cx, cz, ox, oz, surfaceHeights, aquifer, caveBiomeSelector, version >= 12 ? { sourceYFromLocal: sourceYFromLocalV12 } : null);
     }
     if (version >= 7) {
       // Keep actual 26.3 CaveWorldCarver/CanyonWorldCarver after density caves.

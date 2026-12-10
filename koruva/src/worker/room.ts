@@ -255,8 +255,8 @@ export class Room extends DurableObject<Env> {
     ctx.blockConcurrencyWhile(async () => {
       this.meta = (await ctx.storage.get<Meta>("meta")) ?? null;
       // Migrate old rooms without changing their player edits:
-      // - v8/v9 terrain moves to the v11 cave-biome selector with the corrected
-      //   dripstone humidity axis and support-checked cave decoration.
+      // - v8/v9 terrain moves to the current cave generator and its corrected
+      //   cave-biome selector and support-checked cave decoration.
       // - v10 rooms remain on their saved generator to preserve their terrain.
       // - the old host token becomes the owner credential for the new settings UI.
       // - older room metadata receives safe defaults and idle lifecycle state.

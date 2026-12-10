@@ -845,6 +845,7 @@ export function createWorldgen({ blocks: B, blockIds = {}, chunkSize: S, chunkVo
     const gridY = 384 / 8 + 1;
     const gridSize = gridX * gridZ * gridY;
     const main = new Float32Array(gridSize);
+    const entrance = new Float32Array(gridSize);
     const noodle = new Float32Array(gridSize);
     const noodleThickness = new Float32Array(gridSize);
     const noodleRidgeA = new Float32Array(gridSize);
@@ -865,6 +866,7 @@ export function createWorldgen({ blocks: B, blockIds = {}, chunkSize: S, chunkVo
           const sampled = noises.sampleNode(worldX, sourceY, worldZ, slopedCheese);
           const i = nodeIndex(gx, gy, gz);
           main[i] = sampled.mainDensity;
+          entrance[i] = sampled.entranceDensity;
           noodle[i] = sampled.noodle.noodle;
           noodleThickness[i] = sampled.noodle.thickness;
           noodleRidgeA[i] = sampled.noodle.ridgeA;
@@ -898,7 +900,11 @@ export function createWorldgen({ blocks: B, blockIds = {}, chunkSize: S, chunkVo
       const gx = Math.min(gridX - 2, Math.floor(gxFloat));
       const gz = Math.min(gridZ - 2, Math.floor(gzFloat));
       const tx = gxFloat - gx, tz = gzFloat - gz;
-      for (let y = 3; y <= h - 4; y++) {
+      // Density caves may reach the surface through the 26.3 entrance field.
+      // The top block is preserved unless the interpolated cave entrance density
+      // is negative; this avoids punching open holes from a zero-valued surface
+      // density while still allowing the configured cave entrances to connect.
+      for (let y = 3; y <= h; y++) {
         const index = idx(x, y, z);
         if (!rockIds.has(data[index])) continue;
         // Source Y=-64+3*y; the vanilla 8-block Y cells map to 8/3 Koruva blocks.
@@ -907,6 +913,7 @@ export function createWorldgen({ blocks: B, blockIds = {}, chunkSize: S, chunkVo
         const gy = Math.min(gridY - 2, Math.floor(gyFloat));
         const ty = gyFloat - gy;
         const density = squeeze(interpolate(main, gx, gy, gz, tx, ty, tz));
+        if (y === h && interpolate(entrance, gx, gy, gz, tx, ty, tz) >= 0) continue;
         const noodleValues = {
           noodle: interpolate(noodle, gx, gy, gz, tx, ty, tz),
           thickness: interpolate(noodleThickness, gx, gy, gz, tx, ty, tz),

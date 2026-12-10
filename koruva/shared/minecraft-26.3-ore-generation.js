@@ -141,10 +141,12 @@ function placeOreBlob({data,view,ox,oz,chunkSize,worldHeight,blockIds,feature,ra
       const index=view.index(x-ox,y,z-oz);
       const existing=data[index];
       if(!view.canReplace(existing,feature.ore,0)) continue;
-      if(feature.discard>0) {
-        let exposed=0;
-        for(const [dx,dy,dz] of [[1,0,0],[-1,0,0],[0,1,0],[0,-1,0],[0,0,1],[0,0,-1]]) if(view.isAir(x+dx,y+dy,z+dz)) exposed++;
-        if(exposed && random.nextFloat()<feature.discard) continue;
+      if(feature.discard>0 && random.nextFloat()<feature.discard) {
+        let exposed=false;
+        for(const [dx,dy,dz] of [[1,0,0],[-1,0,0],[0,1,0],[0,-1,0],[0,0,1],[0,0,-1]]) {
+          if(view.isAir(x+dx,y+dy,z+dz)) { exposed=true; break; }
+        }
+        if(exposed) continue;
       }
       data[index]=oreId;
       placed++;
@@ -186,10 +188,12 @@ function placeOreBlob({data,view,ox,oz,chunkSize,worldHeight,blockIds,feature,ra
       const sourceY=feature.localToSourceY(y);
       const match=view.canReplace(existing,feature.ore,sourceY);
       if(!match) continue;
-      if(feature.discard>0) {
-        let exposed=0;
-        for(const [dx,dy,dz] of [[1,0,0],[-1,0,0],[0,1,0],[0,-1,0],[0,0,1],[0,0,-1]]) if(view.isAir(x+dx,y+dy,z+dz)) exposed++;
-        if(exposed && random.nextFloat()<feature.discard) continue;
+      if(feature.discard>0 && random.nextFloat()<feature.discard) {
+        let exposed=false;
+        for(const [dx,dy,dz] of [[1,0,0],[-1,0,0],[0,1,0],[0,-1,0],[0,0,1],[0,0,-1]]) {
+          if(view.isAir(x+dx,y+dy,z+dz)) { exposed=true; break; }
+        }
+        if(exposed) continue;
       }
       data[index]=feature.deep && match==="deepslate" ? (deepId||oreId) : oreId;
       bitset.add(index);
@@ -209,8 +213,8 @@ function generateFeatures({
   for(let sourceZ=chunkZ-1;sourceZ<=chunkZ+1;sourceZ++) {
     for(let sourceX=chunkX-1;sourceX<=chunkX+1;sourceX++) {
       for(const feature of features) {
-        const random=featureRandom(seed,sourceX*chunkSize,sourceZ*chunkSize,feature.saltByBiome?.[originBiome] ?? feature.salt);
         const originBiome=biomeAt(seed,sourceX*chunkSize+Math.floor(chunkSize/2),sourceZ*chunkSize+Math.floor(chunkSize/2));
+        const random=featureRandom(seed,sourceX*chunkSize,sourceZ*chunkSize,feature.saltByBiome?.[originBiome] ?? feature.salt);
         if(feature.biome==="badlands"&&!String(originBiome).includes("badlands")) continue;
         if(feature.biome==="mountains"&&!OVERWORLD_MOUNTAIN_BIOMES.has(originBiome)) continue;
         if(feature.biome==="basalt_deltas"&&originBiome!=="basalt_deltas") continue;

@@ -408,6 +408,24 @@ test("26.3 ore feature catalog includes all configured and placed ore features",
   assert.equal(MINECRAFT_263_ORE_FEATURE_INDEXES.overworld.filter(x => x.step === 6).length, 29);
   assert.equal(MINECRAFT_263_ORE_FEATURE_INDEXES.overworld.filter(x => x.step === 7).length, 1);
   assert.ok(MINECRAFT_263_ORE_FEATURE_INDEXES.nether.every(x => Number.isInteger(x.index) && x.step === 7));
+  const indexes = Object.fromEntries([
+    ...MINECRAFT_263_ORE_FEATURE_INDEXES.overworld,
+    ...MINECRAFT_263_ORE_FEATURE_INDEXES.nether,
+  ].map(feature => [feature.placed, feature.index]));
+  assert.deepEqual(indexes, {
+    ore_dirt:6, ore_gravel:7, ore_granite_upper:8, ore_granite_lower:9,
+    ore_diorite_upper:10, ore_diorite_lower:11, ore_andesite_upper:12,
+    ore_andesite_lower:13, ore_tuff:14, ore_coal_upper:15, ore_coal_lower:16,
+    ore_iron_upper:17, ore_iron_middle:18, ore_iron_small:19, ore_gold:20,
+    ore_gold_lower:21, ore_redstone:22, ore_redstone_lower:23, ore_diamond:24,
+    ore_diamond_medium:25, ore_diamond_large:26, ore_diamond_buried:27,
+    ore_lapis:28, ore_lapis_buried:29, ore_copper:30, ore_copper_large:155,
+    ore_clay:158, ore_gold_extra:124, ore_emerald:110, ore_infested:111,
+    ore_magma:179, ore_gold_deltas:204, ore_quartz_deltas:205,
+    ore_soul_sand:196, ore_gravel_nether:181, ore_blackstone:182,
+    ore_gold_nether:183, ore_quartz_nether:184,
+    ore_ancient_debris_large:185, ore_debris_small:186,
+  }, "feature seed indices are derived from the Minecraft 26.3 biome registry and feature sorter");
 });
 
 test("v12 generates deterministic 26.3-style overworld ores with mapped height bands", () => {

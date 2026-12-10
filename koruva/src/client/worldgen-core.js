@@ -1584,7 +1584,7 @@ export function createWorldgen({ blocks: B, blockIds = {}, chunkSize: S, chunkVo
       for (let y = 1; y < H - 1; y++) {
         const index = idx(x, y, z);
         if (!rockIds.has(data[index])) continue;
-        const sourceY = sourceYFromLocalV12(y);
+        const sourceY = Math.round(sourceYFromLocalV12(y));
         if (!((sourceY >= -60 && sourceY < -8) || (sourceY >= 0 && sourceY < 50))) continue;
         const vein = noises.sampleOreVeinInputs(wx, sourceY, wz);
         const copper = vein.copperDensity > 0;

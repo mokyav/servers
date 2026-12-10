@@ -2,7 +2,7 @@ import test from "node:test"; import assert from "node:assert/strict"; import {c
 import {minecraftBlockVariantId, MINECRAFT_BLOCK_STATE_BY_RUNTIME_ID, MINECRAFT_BLOCK_TO_RUNTIME_ID} from "../shared/minecraft-block-runtime.js";
 import {createMinecraft263Aquifer} from "../shared/minecraft-26.3-aquifer.js";
 import {createMinecraft263CaveNoises} from "../shared/minecraft-26.3-cave-density.js";
-import {MINECRAFT_263_MOUNTAIN_BIOMES,MINECRAFT_263_ORE_FEATURE_COUNTS,MINECRAFT_263_ORE_FEATURE_INDEXES} from "../shared/minecraft-26.3-ore-generation.js";
+import {MINECRAFT_263_EMERALD_ORE_BIOMES,MINECRAFT_263_ORE_FEATURE_COUNTS,MINECRAFT_263_ORE_FEATURE_INDEXES} from "../shared/minecraft-26.3-ore-generation.js";
 import {DIMENSION_IDS, END_CENTER_SURFACE_Y, END_CONTINENT_RADIUS, mapDimensionCoordinates} from "../shared/dimensions.js"; import {MINECRAFT_BIOME_IDS,MINECRAFT_STRUCTURE_IDS,MINECRAFT_WORLDGEN_REGISTRY_COUNTS} from "../shared/minecraft-worldgen-catalog.js";
 
 const B={AIR:0,GRASS:1,DIRT:2,STONE:3,SAND:4,LOG:5,LEAVES:6,PLANKS:7,GLASS:8,COBBLE:9,BRICK:10,SNOW:11,WATER:12,LAMP:13,BEDROCK:14,GRAVEL:15,ORE:16,RED:17,BLUE:18,YELLOW:19,WHITE:20,OAK_PLANKS:21,SPRUCE_PLANKS:22,BIRCH_PLANKS:23,OAK_SLAB:24,STONE_SLAB:25,COBBLE_SLAB:26,BRICK_SLAB:27,SANDSTONE:28,COAL_ORE:29,IRON_ORE:30,GOLD_ORE:31,OAK_STAIRS:32,STONE_STAIRS:36,COBBLE_STAIRS:40,BRICK_STAIRS:44,SANDSTONE_STAIRS:48,SPRUCE_STAIRS:52,BIRCH_STAIRS:56,END_STONE:64};
@@ -395,9 +395,10 @@ test("v9 through v11 remain selectable for old saves while v12 is the default", 
   assert.equal(WORLDGEN_VERSION, 12);
 });
 
-test("26.3 emerald and infested ore use the exact is_mountain biome tag", () => {
-  assert.deepEqual(MINECRAFT_263_MOUNTAIN_BIOMES, [
-    "meadow","frozen_peaks","jagged_peaks","stony_peaks","snowy_slopes","cherry_grove",
+test("26.3 emerald and infested ore use the exact placed-feature biome list", () => {
+  assert.deepEqual(MINECRAFT_263_EMERALD_ORE_BIOMES, [
+    "cherry_grove","windswept_gravelly_hills","snowy_slopes","meadow","grove",
+    "jagged_peaks","stony_peaks","windswept_forest","windswept_hills","frozen_peaks",
   ]);
 });
 

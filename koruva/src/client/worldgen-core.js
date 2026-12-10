@@ -2102,13 +2102,13 @@ export function createDimensionWorldgen({ blocks: B, blockIds = {}, chunkSize: S
     const blackstone = block("blackstone", B.BLACKSTONE);
     const lava = block("lava", B.LAVA);
     const replaceable = new Set([netherrack, basalt, blackstone].filter(Boolean));
+    const targetMiddleX = targetCx * S + Math.floor(S / 2);
+    const targetMiddleZ = targetCz * S + Math.floor(S / 2);
     const minSourceX = targetCx - 8, maxSourceX = targetCx + 8;
     const minSourceZ = targetCz - 8, maxSourceZ = targetCz + 8;
 
     const carveEllipsoid = (centerX, centerY, centerZ, horizontalRadius, verticalRadius, floorLevel) => {
       if (!(horizontalRadius > 0) || !(verticalRadius > 0)) return;
-      const targetMiddleX = targetCx * S + Math.floor(S / 2);
-      const targetMiddleZ = targetCz * S + Math.floor(S / 2);
       const padding = 16 + 2 * horizontalRadius;
       if (Math.abs(centerX - targetMiddleX) > padding || Math.abs(centerZ - targetMiddleZ) > padding) return;
       const minX = Math.max(Math.floor(centerX - horizontalRadius) - ox - 1, 0);

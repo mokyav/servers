@@ -188,11 +188,11 @@ const ORE_CONFIGS = Object.freeze({
 const NORMAL_STONE = new Set(["stone","granite","diorite","andesite"]);
 const BASE_OVERWORLD = new Set(["stone","granite","diorite","andesite","tuff","deepslate"]);
 const BASE_NETHER = new Set(["netherrack","basalt","blackstone"]);
-const MOUNTAIN_BIOMES = new Set([
-  "cherry_grove","frozen_peaks","grove","jagged_peaks","meadow",
-  "snowy_slopes","stony_peaks","windswept_forest",
-  "windswept_gravelly_hills","windswept_hills",
+// Exact minecraft:is_mountain biome tag from the supplied 26.3 data pack.
+export const MINECRAFT_263_MOUNTAIN_BIOMES = Object.freeze([
+  "meadow","frozen_peaks","jagged_peaks","stony_peaks","snowy_slopes","cherry_grove",
 ]);
+const MOUNTAIN_BIOMES = new Set(MINECRAFT_263_MOUNTAIN_BIOMES);
 const NETHER_NON_BASALT_BIOMES = new Set([
   "nether_wastes","crimson_forest","soul_sand_valley","warped_forest",
 ]);

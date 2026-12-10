@@ -1698,6 +1698,7 @@ export function createWorldgen({ blocks: B, blockIds = {}, chunkSize: S, chunkVo
         blockIds, sourceToLocalY: localYFromSourceV12,
         localToSourceY: sourceYFromLocalV12,
         biomeAt: (worldSeed, x, z) => biomeAt(worldSeed, x, z, version),
+        caveBiomeAt: (worldSeed, x, y, z) => caveBiomeAtV12(worldSeed, x, y, z),
       });
     } else if (version >= 6) {
       generateOreVeinsV4(data, ox, oz, seed, cx, cz, surfaceHeights, caveAt, {

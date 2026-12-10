@@ -15,7 +15,7 @@ const hash = value =>
     .update(new Uint8Array(value.buffer, value.byteOffset, value.byteLength))
     .digest("hex");
 
-test("saved Nether worldgen v11 stays on its legacy path while v12 uses the new 26.3 path", () => {
+test("saved v1-v11 worlds use the 26.3 Nether generator without changing their Overworld version", () => {
   const dimensions = createDimensionWorldgen({
     blocks,
     blockIds: MINECRAFT_BLOCK_TO_RUNTIME_ID,
@@ -24,10 +24,25 @@ test("saved Nether worldgen v11 stays on its legacy path while v12 uses the new 
     worldHeight: 128,
   });
   const seed = 20261210;
-  const legacy = dimensions.generateChunk(seed, -1, 1, "minecraft:the_nether", 11);
-  const current = dimensions.generateChunk(seed, -1, 1, "minecraft:the_nether", 12);
-  assert.equal(legacy.length, 16 * 16 * 128);
+  const cx = -1, cz = 1;
+  const current = dimensions.generateChunk(seed, cx, cz, "minecraft:the_nether", 12);
+  const currentHash = hash(current);
   assert.equal(current.length, 16 * 16 * 128);
-  assert.notEqual(hash(legacy), hash(current),
-    "v11 worlds must not silently receive the new v12 Nether generation");
+
+  for (const savedVersion of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]) {
+    const legacySave = dimensions.generateChunk(
+      seed, cx, cz, "minecraft:the_nether", savedVersion,
+    );
+    assert.equal(legacySave.length, 16 * 16 * 128);
+    assert.equal(
+      hash(legacySave),
+      currentHash,
+      `saved worldgen v${savedVersion} must not retain the empty legacy Nether sky`,
+    );
+    assert.equal(
+      dimensions.biomeAt(seed, 24, -36, "minecraft:the_nether", savedVersion),
+      dimensions.biomeAt(seed, 24, -36, "minecraft:the_nether", 12),
+      `saved worldgen v${savedVersion} must use the same 26.3 Nether biome source`,
+    );
+  }
 });

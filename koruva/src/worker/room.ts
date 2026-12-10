@@ -255,9 +255,11 @@ export class Room extends DurableObject<Env> {
     ctx.blockConcurrencyWhile(async () => {
       this.meta = (await ctx.storage.get<Meta>("meta")) ?? null;
       // Migrate old rooms without changing their player edits:
-      // - v8/v9 terrain moves to the current versioned generator, preserving
-      //   the established upgrade path for saves from before cave corrections.
-      // - v10/v11 rooms remain on their saved generator to preserve their terrain.
+      // - v8/v9 Overworld terrain moves to the current versioned generator,
+      //   preserving the established upgrade path for saves from before cave corrections.
+      // - v10/v11 Overworld terrain remains on its saved generator.
+      // - Nether generation is version-independent and always uses the 26.3
+      //   Nether adapter, so old rooms do not retain the former empty-sky terrain.
       // - the old host token becomes the owner credential for the new settings UI.
       // - older room metadata receives safe defaults and idle lifecycle state.
       if (this.meta) {

@@ -47,8 +47,8 @@ const OVERWORLD_FEATURES = Object.freeze([
   { name:"iron_middle", salt:12, count:10, min:-24, max:56, shape:"trapezoid", ore:"iron_ore", deep:"deepslate_iron_ore", size:9, discard:0 },
   { name:"iron_upper", salt:11, count:90, min:80, max:319, shape:"trapezoid", ore:"iron_ore", deep:"deepslate_iron_ore", size:9, discard:0 },
   { name:"iron_small", salt:13, count:10, min:-64, max:72, shape:"uniform", ore:"iron_ore", deep:"deepslate_iron_ore", size:4, discard:0 },
-  { name:"copper_small", salt:24, count:16, min:-16, max:112, shape:"trapezoid", ore:"copper_ore", deep:"deepslate_copper_ore", size:10, discard:0 },
-  { name:"copper_large", salt:24, count:16, min:-16, max:112, shape:"trapezoid", ore:"copper_ore", deep:"deepslate_copper_ore", size:20, discard:0 },
+  { name:"copper_small", salt:24, count:16, min:-16, max:112, shape:"trapezoid", ore:"copper_ore", deep:"deepslate_copper_ore", size:10, discard:0, caveBiome:"not_dripstone_caves" },
+  { name:"copper_large", salt:24, count:16, min:-16, max:112, shape:"trapezoid", ore:"copper_ore", deep:"deepslate_copper_ore", size:20, discard:0, caveBiome:"dripstone_caves" },
   { name:"gold", salt:14, count:4, min:-64, max:32, shape:"trapezoid", ore:"gold_ore", deep:"deepslate_gold_ore", size:9, discard:0.5 },
   { name:"gold_lower", salt:15, countMin:0, countMax:1, min:-64, max:-48, shape:"uniform", ore:"gold_ore", deep:"deepslate_gold_ore", size:9, discard:0.5 },
   { name:"gold_extra", salt:26, count:50, min:32, max:256, shape:"uniform", ore:"gold_ore", deep:"deepslate_gold_ore", size:9, discard:0, biome:"badlands" },
@@ -205,7 +205,7 @@ function placeOreBlob({data,view,ox,oz,chunkSize,worldHeight,blockIds,feature,ra
 
 function generateFeatures({
   data,chunkX,chunkZ,seed,chunkSize,worldHeight,blockIds,features,
-  sourceToLocalY,localToSourceY,biomeAt,hostKind,
+  sourceToLocalY,localToSourceY,biomeAt,caveBiomeAt,hostKind,
 }) {
   const ox=chunkX*chunkSize,oz=chunkZ*chunkSize;
   const view=makeWorldView({data,ox,oz,chunkSize,worldHeight,blockIds,hostKind});
@@ -230,6 +230,11 @@ function generateFeatures({
           const sourceY=sampleHeight(random,minSource,maxSource,feature.shape);
           const y=Math.round(sourceToLocalY(sourceY));
           if(y<1||y>=worldHeight-1) continue;
+          if(feature.caveBiome && typeof caveBiomeAt==="function") {
+            const caveBiome=caveBiomeAt(seed,x,y,z);
+            if(feature.caveBiome==="dripstone_caves" && caveBiome!=="dripstone_caves") continue;
+            if(feature.caveBiome==="not_dripstone_caves" && caveBiome==="dripstone_caves") continue;
+          }
           placed+=placeOreBlob({
             data,view,ox,oz,chunkSize,worldHeight,blockIds,
             feature:{...feature,localToSourceY},

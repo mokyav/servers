@@ -1,12 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  MINECRAFT_263_NETHER_STRUCTURE_TEMPLATES,
+  getMinecraft263NetherStructureTemplates,
   minecraft263NetherTemplate,
 } from "../src/client/mc263/nether-structure-templates.js";
 
 test("all 194 vanilla Nether structure-template NBT records are decoded from the client bundle", () => {
-  const templates = MINECRAFT_263_NETHER_STRUCTURE_TEMPLATES;
+  const templates = getMinecraft263NetherStructureTemplates();
   const keys = Object.keys(templates);
   assert.equal(keys.length, 194);
   assert.equal(keys.filter(key => key.startsWith("minecraft:bastion/")).length, 167);

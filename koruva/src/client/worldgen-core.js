@@ -512,6 +512,29 @@ export function createWorldgen({ blocks: B, blockIds = {}, chunkSize: S, chunkVo
   // v11 follows the 26.3 underground parameter points, including the
   // corrected dripstone humidity axis. As in v10, the deep-dark depth point
   // uses only the vertical quantization tolerance introduced by the 3:1 Y map.
+  function caveBiomeAtV12(seed, x, y, z) {
+    const climate = caveClimateFor(seed, x, z);
+    const sourceY = sourceYFromLocalV12(y);
+    const depth = 1.5 - (sourceY - MINECRAFT_263_WORLD_BOUNDS.minY) / 128;
+    const values = [
+      climate.temperature, climate.humidity, climate.continentalness,
+      climate.erosion, depth, climate.foldedWeirdness, 0,
+    ];
+    const depthQuantizationTolerance =
+      Math.max(SEA / 127, (H - 1 - SEA) / 256) / (2 * 128) + 1e-6;
+    for (const point of CAVE_BIOME_PARAMETER_POINTS_263_V11) {
+      const matches = point.ranges.every((range, axis) => {
+        const value = values[axis];
+        if (point.name === "deep_dark" && axis === 4) {
+          return Math.abs(value - range[0]) <= depthQuantizationTolerance;
+        }
+        return value >= range[0] && value <= range[1];
+      });
+      if (matches) return point.name;
+    }
+    return "cave";
+  }
+
   function caveBiomeAtV11(seed, x, y, z) {
     const climate = caveClimateFor(seed, x, z);
     const sourceY = MINECRAFT_263_WORLD_BOUNDS.minY + y * MINECRAFT_263_WORLD_BOUNDS.verticalScale;
@@ -816,7 +839,7 @@ export function createWorldgen({ blocks: B, blockIds = {}, chunkSize: S, chunkVo
    * noises, density-function ordering, thresholds and interpolation cells
    * below come from the supplied 26.3 data/bytecode.
    */
-  function carveMinecraft263DensityCavesV8(data, caveKinds, rockIds, seed, cx, cz, ox, oz, surfaceHeights, aquifer, caveBiomeSelector = caveBiomeAtV8) {
+  function carveMinecraft263DensityCavesV8(data, caveKinds, rockIds, seed, cx, cz, ox, oz, surfaceHeights, aquifer, caveBiomeSelector = caveBiomeAtV8, mapping = null) {
     const noises = caveNoisesFor(seed);
     const gridX = S / 4 + 1, gridZ = S / 4 + 1;
     const gridY = 384 / 8 + 1;
@@ -837,7 +860,8 @@ export function createWorldgen({ blocks: B, blockIds = {}, chunkSize: S, chunkVo
           const surfaceY = heightAt(seed, worldX, worldZ);
           // Density proxy adapter only: preserve Koruva's existing terrain,
           // while using the source cave graph to shape its underground volume.
-          const slopedCheese = ((surfaceY * 3 - 64) - sourceY) * 0.025;
+          const mappedSurfaceY = mapping?.sourceYFromLocal ? mapping.sourceYFromLocal(surfaceY) : surfaceY * 3 - 64;
+          const slopedCheese = (mappedSurfaceY - sourceY) * 0.025;
           const sampled = noises.sampleNode(worldX, sourceY, worldZ, slopedCheese);
           const i = nodeIndex(gx, gy, gz);
           main[i] = sampled.mainDensity;
@@ -878,7 +902,8 @@ export function createWorldgen({ blocks: B, blockIds = {}, chunkSize: S, chunkVo
         const index = idx(x, y, z);
         if (!rockIds.has(data[index])) continue;
         // Source Y=-64+3*y; the vanilla 8-block Y cells map to 8/3 Koruva blocks.
-        const gyFloat = (3 * y) / 8;
+        const sourceBlockY = mapping?.sourceYFromLocal ? mapping.sourceYFromLocal(y) : 3 * y - 64;
+        const gyFloat = (sourceBlockY + 64) / 8;
         const gy = Math.min(gridY - 2, Math.floor(gyFloat));
         const ty = gyFloat - gy;
         const density = squeeze(interpolate(main, gx, gy, gz, tx, ty, tz));
@@ -1953,8 +1978,9 @@ export function createWorldgen({ blocks: B, blockIds = {}, chunkSize: S, chunkVo
   }
   function caveBiomeAt(seed, x, y, z, version = WORLDGEN_VERSION) {
     const normalized = normalizeWorldgenVersion(version);
-    return normalized >= 11 ? caveBiomeAtV11(seed, x, y, z)
-      : normalized >= 10 ? caveBiomeAtV10(seed, x, y, z)
+    return normalized >= 12 ? caveBiomeAtV12(seed, x, y, z)
+      : normalized >= 11 ? caveBiomeAtV11(seed, x, y, z)
+        : normalized >= 10 ? caveBiomeAtV10(seed, x, y, z)
         : normalized >= 9 ? caveBiomeAtV9(seed, x, y, z)
         : normalized >= 8 ? caveBiomeAtV8(seed, x, y, z)
           : caveBiomeAtV4(seed, x, y, z);

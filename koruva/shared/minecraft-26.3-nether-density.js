@@ -168,8 +168,11 @@ function clamp(value, min, max) {
 }
 
 function gradient(y, fromY, fromValue, toY, toValue) {
-  const alpha = clamp((y - fromY) / (toY - fromY), 0, 1);
-  return F(fromValue + F(F(toValue - fromValue) * F(alpha)));
+  const minimum = Math.min(fromY, toY);
+  const maximum = Math.max(fromY, toY);
+  const coordinate = clamp(y, minimum, maximum) - fromY;
+  const factor = F(F(toValue - fromValue) / (toY - fromY));
+  return F(fromValue + F(F(coordinate) * factor));
 }
 
 function squeeze(value) {

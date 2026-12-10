@@ -142,10 +142,10 @@ const NETHER_FEATURES = Object.freeze([
   {placed:"ore_gold_deltas", index:13, step:7, config:"nether_gold", count:20, height:UNIFORM(BOTTOM(10),TOP(10)), condition:"basalt_deltas"},
   {placed:"ore_quartz_deltas", index:14, step:7, config:"quartz", count:32, height:UNIFORM(BOTTOM(10),TOP(10)), condition:"basalt_deltas"},
   {placed:"ore_soul_sand", index:16, step:7, config:"soul_sand", count:12, height:UNIFORM(BOTTOM(0),ABS(31)), condition:"soul_sand_valley"},
-  {placed:"ore_gravel_nether", index:17, step:7, config:"gravel_nether", count:2, height:UNIFORM(ABS(5),ABS(41))},
-  {placed:"ore_blackstone", index:18, step:7, config:"blackstone", count:2, height:UNIFORM(ABS(5),ABS(31))},
-  {placed:"ore_gold_nether", index:19, step:7, config:"nether_gold", count:10, height:UNIFORM(BOTTOM(10),TOP(10))},
-  {placed:"ore_quartz_nether", index:20, step:7, config:"quartz", count:16, height:UNIFORM(BOTTOM(10),TOP(10))},
+  {placed:"ore_gravel_nether", index:17, step:7, config:"gravel_nether", count:2, height:UNIFORM(ABS(5),ABS(41)), condition:"nether_non_basalt"},
+  {placed:"ore_blackstone", index:18, step:7, config:"blackstone", count:2, height:UNIFORM(ABS(5),ABS(31)), condition:"nether_non_basalt"},
+  {placed:"ore_gold_nether", index:19, step:7, config:"nether_gold", count:10, height:UNIFORM(BOTTOM(10),TOP(10)), condition:"nether_non_basalt"},
+  {placed:"ore_quartz_nether", index:20, step:7, config:"quartz", count:16, height:UNIFORM(BOTTOM(10),TOP(10)), condition:"nether_non_basalt"},
   {placed:"ore_ancient_debris_large", index:21, step:7, config:"ancient_debris_large", count:1, height:TRAPEZOID(ABS(8),ABS(24)), noCount:true},
   {placed:"ore_debris_small", index:22, step:7, config:"ancient_debris_small", count:1, height:UNIFORM(BOTTOM(8),TOP(8)), noCount:true},
 ]);
@@ -192,6 +192,9 @@ const MOUNTAIN_BIOMES = new Set([
   "cherry_grove","frozen_peaks","grove","jagged_peaks","meadow",
   "snowy_slopes","stony_peaks","windswept_forest",
   "windswept_gravelly_hills","windswept_hills",
+]);
+const NETHER_NON_BASALT_BIOMES = new Set([
+  "nether_wastes","crimson_forest","soul_sand_valley","warped_forest",
 ]);
 const BADLANDS_BIOMES = new Set(["badlands","eroded_badlands","wooded_badlands"]);
 const clamp = (value,min,max) => Math.max(min,Math.min(max,value));
@@ -396,6 +399,7 @@ function conditionMatches(feature,biome,caveBiome) {
     case "lush": return caveBiome==="lush_caves";
     case "basalt_deltas": return biome==="basalt_deltas";
     case "soul_sand_valley": return biome==="soul_sand_valley";
+    case "nether_non_basalt": return NETHER_NON_BASALT_BIOMES.has(biome);
     default: return false;
   }
 }

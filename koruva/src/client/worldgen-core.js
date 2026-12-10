@@ -2132,14 +2132,14 @@ export function createDimensionWorldgen({ blocks: B, blockIds = {}, chunkSize: S
       }
     };
 
-    const createTunnel = (random, x, y, z, thickness, yaw, pitch, startStep, steps, startVerticalMultiplier, floorLevel) => {
+    const createTunnel = (random, x, y, z, thickness, yaw, pitch, startStep, steps, startVerticalMultiplier, floorLevel, horizontalMultiplier = 1.0, verticalMultiplier = 1.0) => {
       const maxStep = random.nextInt(Math.floor(steps / 2)) + Math.floor(steps / 4);
       const carveWide = random.nextInt(6) === 0;
       let yawDelta = 0, pitchDelta = 0;
       for (let step = startStep; step < steps; step++) {
         const progress = f32(f32(PI_F * step) / steps);
         const horizontalRadius = 1.5 + f32(sinF(progress) * thickness);
-        const verticalRadius = horizontalRadius * startVerticalMultiplier;
+        const verticalRadius = horizontalRadius * startVerticalMultiplier * verticalMultiplier;
         const cosPitch = cosF(pitch);
         x += f32(cosF(yaw) * cosPitch);
         y += sinF(pitch);
@@ -2154,17 +2154,17 @@ export function createDimensionWorldgen({ blocks: B, blockIds = {}, chunkSize: S
         if (step === maxStep && thickness > 1) {
           const firstSeed = random.nextLong();
           const firstThickness = f32(f32(random.nextFloat() * 0.5) + 0.5);
-          createTunnel(createLegacyRandom(firstSeed), x, y, z, firstThickness, f32(yaw - HALF_PI_F), f32(pitch / 3), step, steps, 1.0, floorLevel);
+          createTunnel(createLegacyRandom(firstSeed), x, y, z, firstThickness, f32(yaw - HALF_PI_F), f32(pitch / 3), step, steps, 1.0, floorLevel, horizontalMultiplier, verticalMultiplier);
           const secondSeed = random.nextLong();
           const secondThickness = f32(f32(random.nextFloat() * 0.5) + 0.5);
-          createTunnel(createLegacyRandom(secondSeed), x, y, z, secondThickness, f32(yaw + HALF_PI_F), f32(pitch / 3), step, steps, 1.0, floorLevel);
+          createTunnel(createLegacyRandom(secondSeed), x, y, z, secondThickness, f32(yaw + HALF_PI_F), f32(pitch / 3), step, steps, 1.0, floorLevel, horizontalMultiplier, verticalMultiplier);
           return;
         }
         if (random.nextInt(4) === 0) continue;
         const dx = targetMiddleX - x, dz = targetMiddleZ - z;
         const remaining = steps - step;
         if (dx * dx + dz * dz - remaining * remaining > (thickness + 18) * (thickness + 18)) return;
-        carveEllipsoid(x, y, z, horizontalRadius, verticalRadius, floorLevel);
+        carveEllipsoid(x, y, z, horizontalRadius * horizontalMultiplier, verticalRadius, floorLevel);
       }
     };
 
@@ -2180,17 +2180,21 @@ export function createDimensionWorldgen({ blocks: B, blockIds = {}, chunkSize: S
           let branchCount = 1;
           if (random.nextInt(4) === 0) {
             const roomRadius = f32(1 + f32(random.nextFloat() * 6));
+            const roomVerticalMultiplier = uniformFloat(random, 0.5, 0.5);
             const roomHorizontalRadius = 1.5 + sinF(f32(1.5707963705062866)) * roomRadius;
-            carveEllipsoid(x, y + 1, z, roomHorizontalRadius, roomHorizontalRadius * 0.5, -0.7);
+            carveEllipsoid(x, y + 1, z, roomHorizontalRadius, roomHorizontalRadius * roomVerticalMultiplier, -0.7);
             branchCount += 1 + random.nextInt(4);
           }
           for (let branch = 0; branch < branchCount; branch++) {
             const yaw = f32(random.nextFloat() * TWO_PI_F);
             const pitch = f32(f32(random.nextFloat() - 0.5) / 4);
+            const horizontalMultiplier = uniformFloat(random, 1.0, 1.0);
+            const verticalMultiplier = uniformFloat(random, 1.0, 1.0);
+            const floorLevel = uniformFloat(random, -0.7, -0.7);
             const thickness = trapezoidFloat(random, 0, 6, 2);
             const steps = maxDistance - random.nextInt(Math.floor(maxDistance / 4));
             const tunnelSeed = random.nextLong();
-            createTunnel(createLegacyRandom(tunnelSeed), x, y, z, thickness, yaw, pitch, 0, steps, 5.0, -0.7);
+            createTunnel(createLegacyRandom(tunnelSeed), x, y, z, thickness, yaw, pitch, 0, steps, 5.0, floorLevel, horizontalMultiplier, verticalMultiplier);
           }
         }
       }

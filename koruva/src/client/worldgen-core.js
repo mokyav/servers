@@ -2092,6 +2092,102 @@ export function createDimensionWorldgen({ blocks: B, blockIds = {}, chunkSize: S
     }
   }
 
+  // 26.3 nether_cave.json uses the same CaveWorldCarver algorithm, with
+  // nether-specific height and radius settings.
+  function carveMinecraft263NetherCaves(data, seed, targetCx, targetCz, ox, oz) {
+    const maxDistance = (4 * 2 - 1) * 16;
+    const netherrack = block("netherrack", B.NETHERRACK);
+    const basalt = block("basalt", B.BASALT);
+    const blackstone = block("blackstone", B.BLACKSTONE);
+    const lava = block("lava", B.LAVA);
+    const replaceable = new Set([netherrack, basalt, blackstone].filter(Boolean));
+    const minSourceX = targetCx - 8, maxSourceX = targetCx + 8;
+    const minSourceZ = targetCz - 8, maxSourceZ = targetCz + 8;
+
+    const carveEllipsoid = (centerX, centerY, centerZ, horizontalRadius, verticalRadius, floorLevel) => {
+      if (!(horizontalRadius > 0) || !(verticalRadius > 0)) return;
+      const targetMiddleX = targetCx * S + Math.floor(S / 2);
+      const targetMiddleZ = targetCz * S + Math.floor(S / 2);
+      const padding = 16 + 2 * horizontalRadius;
+      if (Math.abs(centerX - targetMiddleX) > padding || Math.abs(centerZ - targetMiddleZ) > padding) return;
+      const minX = Math.max(Math.floor(centerX - horizontalRadius) - ox - 1, 0);
+      const maxX = Math.min(Math.floor(centerX + horizontalRadius) - ox, S - 1);
+      const minZ = Math.max(Math.floor(centerZ - horizontalRadius) - oz - 1, 0);
+      const maxZ = Math.min(Math.floor(centerZ + horizontalRadius) - oz, S - 1);
+      const minY = Math.max(Math.floor(centerY - verticalRadius) - 1, 1);
+      const maxY = Math.min(Math.floor(centerY + verticalRadius) + 1, H - 8);
+      for (let lx = minX; lx <= maxX; lx++) {
+        const nx = (ox + lx + 0.5 - centerX) / horizontalRadius;
+        for (let lz = minZ; lz <= maxZ; lz++) {
+          const nz = (oz + lz + 0.5 - centerZ) / horizontalRadius;
+          if (nx * nx + nz * nz >= 1) continue;
+          for (let y = maxY; y > minY; y--) {
+            const ny = (y - 0.5 - centerY) / verticalRadius;
+            if (ny <= floorLevel || nx * nx + ny * ny + nz * nz >= 1) continue;
+            const at = idx(lx, y, lz);
+            if (!replaceable.has(data[at])) continue;
+            data[at] = y <= 32 ? lava : B.AIR;
+          }
+        }
+      }
+    };
+
+    const createTunnel = (random, x, y, z, thickness, yaw, pitch, startStep, steps, startVerticalMultiplier, floorLevel) => {
+      const maxStep = random.nextInt(Math.floor(steps / 2)) + Math.floor(steps / 4);
+      const carveWide = random.nextInt(6) === 0;
+      let yawDelta = 0, pitchDelta = 0;
+      for (let step = startStep; step < steps; step++) {
+        const progress = f32(f32(PI_F * step) / steps);
+        const horizontalRadius = 1.5 + f32(sinF(progress) * thickness);
+        const verticalRadius = horizontalRadius * startVerticalMultiplier;
+        const cosPitch = cosF(pitch);
+        x += f32(cosF(yaw) * cosPitch);
+        y += sinF(pitch);
+        z += f32(sinF(yaw) * cosPitch);
+        pitch = f32(pitch * (carveWide ? 0.92 : 0.7));
+        pitch = f32(pitch + f32(pitchDelta * 0.1));
+        yaw = f32(yaw + f32(yawDelta * 0.1));
+        yawDelta = f32(yawDelta * 0.9);
+        pitchDelta = f32(pitchDelta * 0.75);
+        yawDelta = f32(yawDelta + f32(f32(f32(random.nextFloat() - random.nextFloat()) * random.nextFloat()) * 2));
+        pitchDelta = f32(pitchDelta + f32(f32(f32(random.nextFloat() - random.nextFloat()) * random.nextFloat()) * 4));
+        if (random.nextInt(4) === 0) continue;
+        const dx = targetMiddleX - x, dz = targetMiddleZ - z;
+        const remaining = steps - step;
+        if (dx * dx + dz * dz - remaining * remaining > (thickness + 18) * (thickness + 18)) return;
+        carveEllipsoid(x, y, z, horizontalRadius, verticalRadius, floorLevel);
+      }
+    };
+
+    for (let sourceCx = minSourceX; sourceCx <= maxSourceX; sourceCx++) {
+      for (let sourceCz = minSourceZ; sourceCz <= maxSourceZ; sourceCz++) {
+        const random = createLargeFeatureRandom(seed, sourceCx, sourceCz);
+        if (random.nextFloat() > 0.2) continue;
+        const count = veryBiasedToBottomInt(random, 0, 9);
+        for (let attempt = 0; attempt < count; attempt++) {
+          const x = sourceCx * S + random.nextInt(16);
+          const y = random.nextInt(Math.max(1, H - 1));
+          const z = sourceCz * S + random.nextInt(16);
+          let branchCount = 1;
+          if (random.nextInt(4) === 0) {
+            const roomRadius = f32(1 + f32(random.nextFloat() * 6));
+            const roomHorizontalRadius = 1.5 + sinF(f32(1.5707963705062866)) * roomRadius;
+            carveEllipsoid(x, y + 1, z, roomHorizontalRadius, roomHorizontalRadius * 0.5, -0.7);
+            branchCount += 1 + random.nextInt(4);
+          }
+          for (let branch = 0; branch < branchCount; branch++) {
+            const yaw = f32(random.nextFloat() * TWO_PI_F);
+            const pitch = f32(f32(random.nextFloat() - 0.5) / 4);
+            const thickness = trapezoidFloat(random, 0, 6, 2);
+            const steps = maxDistance - random.nextInt(Math.floor(maxDistance / 4));
+            const tunnelSeed = random.nextLong();
+            createTunnel(createLegacyRandom(tunnelSeed), x, y, z, thickness, yaw, pitch, 0, steps, 5.0, -0.7);
+          }
+        }
+      }
+    }
+  }
+
   function generateNether(seed, cx, cz) {
     const data = new Uint16Array(V), ox = cx * S, oz = cz * S;
     for (let z = 0; z < S; z++) for (let x = 0; x < S; x++) {
@@ -2116,6 +2212,7 @@ export function createDimensionWorldgen({ blocks: B, blockIds = {}, chunkSize: S
         data[idx(x, y, z)] = id;
       }
     }
+    carveMinecraft263NetherCaves(data, seed, cx, cz, ox, oz);
     generateMinecraft263NetherOres({
       data, chunkX: cx, chunkZ: cz, seed, chunkSize: S, worldHeight: H, blockIds,
       sourceToLocalY: sourceY => sourceY / 2,

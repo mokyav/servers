@@ -458,6 +458,13 @@ test("v12 cave entrances can reach the surface without removing most surface blo
   let columns = 0;
   let opened = 0;
   let connected = 0;
+  const caveNoises = createMinecraft263CaveNoises(seed);
+  let negativeEntranceSamples = 0;
+  for (let cz=-1;cz<=1;cz++) for (let cx=-1;cx<=1;cx++) for (let z=0;z<S;z++) for (let x=0;x<S;x++) {
+    const h=genV11_128.heightAt(seed,cx*S+x,cz*S+z);
+    const sourceY=h<=22 ? -64+(h/22)*127 : 63+((h-22)/105)*256;
+    if(caveNoises.sampleNode(cx*S+x,sourceY,cz*S+z,0).entranceDensity<0) negativeEntranceSamples++;
+  }
   for (let cz=-1;cz<=1;cz++) for (let cx=-1;cx<=1;cx++) {
     const chunk = genV11_128.generateChunk(seed,cx,cz,12);
     for (let z=0;z<S;z++) for (let x=0;x<S;x++) {
@@ -468,6 +475,7 @@ test("v12 cave entrances can reach the surface without removing most surface blo
       if(openIds.has(chunk[idx128(x,h-1,z)])) connected++;
     }
   }
+  console.log("V12 ENTRANCE DIAGNOSTIC", JSON.stringify({negativeEntranceSamples,opened,columns,connected}));
   assert.ok(opened>0,"v12 should create some density-based surface cave entrances, got "+opened+"/"+columns);
   assert.ok(opened<columns*0.2,"surface openings should remain selective, got "+opened+"/"+columns);
   assert.ok(connected>0,"at least one surface opening should connect to underground air/fluid, got "+connected);

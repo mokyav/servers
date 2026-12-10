@@ -2,9 +2,10 @@ import { MINECRAFT_BIOME_IDS } from "../../shared/minecraft-worldgen-catalog.js"
 import { minecraftBlockVariantId, MINECRAFT_BLOCK_STATE_BY_RUNTIME_ID } from "../../shared/minecraft-block-runtime.js";
 import { createMinecraft263CaveNoises } from "../../shared/minecraft-26.3-cave-density.js";
 import { createMinecraft263Aquifer } from "../../shared/minecraft-26.3-aquifer.js";
+import { generateMinecraft263OverworldOres, generateMinecraft263NetherOres } from "../../shared/minecraft-26.3-ore-generation.js";
 import { END_CENTER_SURFACE_Y, END_CONTINENT_RADIUS, END_OUTER_ISLAND_MIN_DISTANCE } from "../../shared/dimensions.js";
 
-const LEGACY_WORLDGEN_VERSION = 1, WORLDGEN_VERSION = 11;
+const LEGACY_WORLDGEN_VERSION = 1, WORLDGEN_VERSION = 12;
 
 // Source bounds from the supplied Minecraft Java 26.3 overworld noise settings.
 export const MINECRAFT_263_WORLD_BOUNDS = Object.freeze({ minY: -64, maxY: 319, height: 384, localMinY: 0, localMaxY: 127, localHeight: 128, verticalScale: 3 });
@@ -139,7 +140,7 @@ function noise3(s, x, y, z) {
   return lerp(lerp(lerp(a, b, fx), lerp(c, d, fx), fy), lerp(lerp(e, f, fx), lerp(g, h, fx), fy), fz);
 }
 export { LEGACY_WORLDGEN_VERSION, WORLDGEN_VERSION };
-export function normalizeWorldgenVersion(v) { return v === 1 ? 1 : v === 2 ? 2 : v === 3 ? 3 : v === 4 ? 4 : v === 5 ? 5 : v === 6 ? 6 : v === 7 ? 7 : v === 8 ? 8 : v === 9 ? 9 : v === 10 ? 10 : 11; }
+export function normalizeWorldgenVersion(v) { return v === 1 ? 1 : v === 2 ? 2 : v === 3 ? 3 : v === 4 ? 4 : v === 5 ? 5 : v === 6 ? 6 : v === 7 ? 7 : v === 8 ? 8 : v === 9 ? 9 : v === 10 ? 10 : v === 11 ? 11 : 12; }
 
 
 // Minecraft 26.3 WorldgenRandom#setLargeFeatureSeed + LegacyRandomSource.
@@ -247,11 +248,26 @@ export function createWorldgen({ blocks: B, blockIds = {}, chunkSize: S, chunkVo
   const idx = (x, y, z) => (y * S + z) * S + x;
   const block = (name, fallback) => Number.isInteger(blockIds[`minecraft:${name}`]) ? blockIds[`minecraft:${name}`] : fallback;
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
-  let aquiferSeed = null, aquiferRuntime = null;
-  function aquiferFor(seed) {
-    if (aquiferSeed !== seed || !aquiferRuntime) {
-      aquiferRuntime = createMinecraft263Aquifer({ seed, seaLevel: SEA, heightAt });
+  // Version 12 maps the complete 26.3 source range onto Koruva's 128-block
+  // world while anchoring vanilla sea level 63 to Koruva's SEA_LEVEL (22).
+  // Older saved worldgen versions retain their historical 3*y-64 mapping.
+  const sourceYFromLocalV12 = y => y <= SEA
+    ? -64 + (y / Math.max(1, SEA)) * 127
+    : 63 + ((y - SEA) / Math.max(1, H - 1 - SEA)) * 256;
+  const localYFromSourceV12 = y => y <= 63
+    ? ((y + 64) / 127) * SEA
+    : SEA + ((y - 63) / 256) * (H - 1 - SEA);
+  const localBlocksPerSourceYV12 = y => y < SEA ? SEA / 127 : (H - 1 - SEA) / 256;
+  let aquiferSeed = null, aquiferRuntime = null, aquiferVersion = null;
+  function aquiferFor(seed, version = WORLDGEN_VERSION) {
+    const mapped = version >= 12;
+    if (aquiferSeed !== seed || !aquiferRuntime || aquiferVersion !== mapped) {
+      aquiferRuntime = createMinecraft263Aquifer({
+        seed, seaLevel: SEA, heightAt,
+        ...(mapped ? { localToSourceY: sourceYFromLocalV12, sourceToLocalY: localYFromSourceV12 } : {}),
+      });
       aquiferSeed = seed;
+      aquiferVersion = mapped;
     }
     return aquiferRuntime;
   }

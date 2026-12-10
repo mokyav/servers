@@ -2228,8 +2228,8 @@ export function createDimensionWorldgen({ blocks: B, blockIds = {}, chunkSize: S
     carveMinecraft263NetherCaves(data, seed, cx, cz, ox, oz);
     generateMinecraft263NetherOres({
       data, chunkX: cx, chunkZ: cz, seed, chunkSize: S, worldHeight: H, blockIds,
-      sourceToLocalY: sourceY => sourceY / 2,
-      localToSourceY: localY => localY * 2,
+      sourceToLocalY: sourceY => sourceY,
+      localToSourceY: localY => localY,
       biomeAt: (worldSeed, x, z) => netherBiome(worldSeed, x, z),
     });
     addNetherStructures(data, seed, ox, oz);

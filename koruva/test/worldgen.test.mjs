@@ -2,6 +2,7 @@ import test from "node:test"; import assert from "node:assert/strict"; import {c
 import {minecraftBlockVariantId, MINECRAFT_BLOCK_STATE_BY_RUNTIME_ID, MINECRAFT_BLOCK_TO_RUNTIME_ID} from "../shared/minecraft-block-runtime.js";
 import {createMinecraft263Aquifer} from "../shared/minecraft-26.3-aquifer.js";
 import {createMinecraft263CaveNoises} from "../shared/minecraft-26.3-cave-density.js";
+import {createMinecraft263NetherDensity,MINECRAFT_263_NETHER_NOISE_SETTINGS} from "../shared/minecraft-26.3-nether-density.js";
 import {MINECRAFT_263_EMERALD_ORE_BIOMES,MINECRAFT_263_ORE_FEATURE_COUNTS,MINECRAFT_263_ORE_FEATURE_INDEXES} from "../shared/minecraft-26.3-ore-generation.js";
 import {DIMENSION_IDS, END_CENTER_SURFACE_Y, END_CONTINENT_RADIUS, mapDimensionCoordinates} from "../shared/dimensions.js"; import {MINECRAFT_BIOME_IDS,MINECRAFT_STRUCTURE_IDS,MINECRAFT_WORLDGEN_REGISTRY_COUNTS} from "../shared/minecraft-worldgen-catalog.js";
 
@@ -788,6 +789,30 @@ test("v8 does not alter saved worldgen versions 1-7 at the same world height", (
   }
 });
 
+
+test("Minecraft 26.3 Nether old blended density is seeded, finite, and uses the official cell settings", () => {
+  assert.deepEqual(MINECRAFT_263_NETHER_NOISE_SETTINGS, {
+    minY: 0, height: 128, seaLevel: 32, cellWidth: 4, cellHeight: 8,
+    xzScale: 0.25, yScale: 0.375, xzFactor: 80, yFactor: 60,
+    smearScaleMultiplier: 8, legacyRandomSource: true,
+  });
+  const first = createMinecraft263NetherDensity(20261210);
+  const repeat = createMinecraft263NetherDensity(20261210);
+  const otherSeed = createMinecraft263NetherDensity(20261211);
+  const points = [[0, 0, 0], [32, 24, -48], [-80, 64, 48], [120, 112, -96]];
+  const values = points.map(([x, y, z]) => first.sampleFinalDensity(x, y, z));
+  for (let i = 0; i < points.length; i++) {
+    const [x, y, z] = points[i];
+    assert.equal(values[i], repeat.sampleFinalDensity(x, y, z));
+    assert.ok(Number.isFinite(first.sampleBlendedNoise(x, y, z)));
+    assert.ok(Number.isFinite(first.sampleDensityInput(x, y, z)));
+    assert.ok(values[i] >= -0.5 && values[i] <= 0.5);
+  }
+  assert.ok(new Set(values).size > 1, "Nether terrain density must vary in all three dimensions");
+  assert.ok(points.some(([x, y, z]) =>
+    first.sampleBlendedNoise(x, y, z) !== otherSeed.sampleBlendedNoise(x, y, z)),
+  "world seed must change the official Nether noise field");
+});
 
 test("Minecraft 26.3 Nether cave carver and ore features are deterministic and bounded", () => {
   const nether = createDimensionWorldgen({

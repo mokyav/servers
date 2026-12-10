@@ -211,6 +211,9 @@ for (let i=0;i<SIN_TABLE.length;i++) {
 function minecraftSin(value) {
   return SIN_TABLE[Math.trunc(value * 10430.378350470453) & 65535];
 }
+function minecraftCos(value) {
+  return SIN_TABLE[Math.trunc(value * 10430.378350470453 + 16384) & 65535];
+}
 
 function getBlockId(blockIds,name) {
   const id = blockIds["minecraft:"+name];
@@ -309,8 +312,8 @@ function placeOreFeature({data,view,blockIds,config,random,originX,originY,origi
   const size=config.size;
   const angle=f32(random.nextFloat()*f32(3.1415927));
   const scale=f32(size/8);
-  const sin=Math.sin(angle);
-  const cos=Math.cos(angle);
+  const sin=minecraftSin(angle);
+  const cos=minecraftCos(angle);
   const startX=originX+sin*scale;
   const endX=originX-sin*scale;
   const startZ=originZ+cos*scale;
@@ -422,7 +425,8 @@ function generateFeatures({
       const originBlockZ=sourceZ*chunkSize;
       for(const feature of features) {
         const random=featureRandom(seed,originBlockX,originBlockZ,feature.index,feature.step);
-        if(feature.rarity && random.nextFloat()>=1/feature.rarity) continue;
+        // RarityFilter#shouldPlace consumes nextInt(chance) and accepts zero.
+        if(feature.rarity && random.nextInt(feature.rarity)!==0) continue;
         let count=feature.noCount?1:feature.count;
         if(count && typeof count==="object") {
           count=randomBetweenInclusive(random,count.min,count.max);

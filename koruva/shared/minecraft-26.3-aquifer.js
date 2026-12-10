@@ -20,10 +20,10 @@ const key3 = (x,y,z) => x+","+y+","+z;
  * Uses the real 26.3 aquifer cell spacing, positional seeding, nearest-four
  * center selection, pressure calculation, floodedness/spread and lava rule.
  */
-export function createMinecraft263Aquifer({ seed, seaLevel, heightAt }) {
+export function createMinecraft263Aquifer({ seed, seaLevel, heightAt, localToSourceY = y => y * 3 - 64, sourceToLocalY = y => (y + 64) / 3 }) {
   if (!Number.isFinite(seed) || typeof heightAt !== "function") throw new TypeError("Aquifer requires a finite seed and heightAt");
   const noises = createMinecraft263CaveNoises(seed);
-  const sourceSeaLevel = seaLevel * 3 - 64;
+  const sourceSeaLevel = localToSourceY(seaLevel);
   const statusCache = new Map();
   const locationCache = new Map();
   const surfaceCache = new Map();
@@ -45,7 +45,7 @@ export function createMinecraft263Aquifer({ seed, seaLevel, heightAt }) {
     const qx=floorDiv(x,4)*4,qz=floorDiv(z,4)*4,key=qx+","+qz;
     let value=surfaceCache.get(key);
     if(value===undefined) {
-      value=heightAt(seed,qx,qz)*3-64;
+      value=localToSourceY(heightAt(seed,qx,qz));
       surfaceCache.set(key,value);
       if(surfaceCache.size>16384) surfaceCache.clear();
     }

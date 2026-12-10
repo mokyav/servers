@@ -10,6 +10,7 @@ import { createPlacer } from "./mc263/structures/place.js";
 import { minecraft263NetherTemplate } from "./mc263/nether-structure-templates.js";
 import { minecraft263NetherJson } from "./mc263/nether-data.js";
 import { minecraft263StructureJson } from "./mc263/nether-structure-resources.js";
+import { ALL_STRUCTURES } from "./mc263/structures/util.js";
 import { MINECRAFT_BLOCK_TO_RUNTIME_ID, minecraftBlockVariantId } from "../../shared/minecraft-block-runtime.js";
 
 const VANILLA_NETHER_HEIGHT = 256;
@@ -18,17 +19,36 @@ const VANILLA_CHUNK_VOLUME = 16 * 16 * VANILLA_NETHER_HEIGHT;
 const NETHER_NOISE_HEIGHT = 128;
 const MAX_SEED_CONTEXTS = 2;
 
-export function createMinecraft263NetherLoader() {
+export const NON_SURFACE_STRUCTURE_STEPS = Object.freeze({
+  ancient_city: "underground_decoration",
+  buried_treasure: "underground_structures",
+  fortress: "underground_decoration",
+  mineshaft: "underground_structures",
+  mineshaft_mesa: "underground_structures",
+  nether_fossil: "underground_decoration",
+  trail_ruins: "underground_structures",
+  trial_chambers: "underground_structures",
+});
+
+function createMinecraft263NetherLoader() {
   return {
     json(path) {
-      // Structure sets, structure definitions, processor lists and biome tags
-      // live in the dedicated 482-entry structure registry. Terrain, noise,
-      // carver and biome JSON stays in the Nether worldgen registry.
+      // The dimension only needs full structure definitions for its active sets.
+      // The placement sorter also asks for the vanilla decoration step of every
+      // registered structure, including structures from other dimensions. Those
+      // steps are derived from all 52 structure JSONs in the supplied Java 26.3 client.
       const structurePath = path.startsWith("minecraft/") ? path.slice("minecraft/".length) : path;
       try {
         return minecraft263StructureJson(structurePath);
       } catch (error) {
         if (!String(error).includes("Missing bundled Minecraft 26.3 structure resource:")) throw error;
+        const match = /^minecraft\/worldgen\/structure\/([a-z0-9_]+)\.json$/.exec(path);
+        if (match) {
+          const id = "minecraft:" + match[1];
+          if (ALL_STRUCTURES.includes(id)) {
+            return { step: NON_SURFACE_STRUCTURE_STEPS[match[1]] ?? "surface_structures" };
+          }
+        }
         return minecraft263NetherJson(path);
       }
     },

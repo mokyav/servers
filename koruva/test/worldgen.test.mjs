@@ -712,3 +712,22 @@ test("v8 does not alter saved worldgen versions 1-7 at the same world height", (
     );
   }
 });
+
+
+test("Minecraft 26.3 Nether cave carver and ore features are deterministic and bounded", () => {
+  const nether = createDimensionWorldgen({
+    blocks: B, blockIds: MINECRAFT_BLOCK_TO_RUNTIME_ID,
+    chunkSize: S, chunkVolume: S * S * H128, worldHeight: H128,
+  });
+  const seed = 20261210;
+  const first = nether.generateChunk(seed, -1, 1, "minecraft:the_nether");
+  const second = nether.generateChunk(seed, -1, 1, "minecraft:the_nether");
+  assert.equal(first.length, S * S * H128);
+  assert.equal(sha(first), sha(second), "Nether carver and ore features must be deterministic");
+  const air = first.filter(id => id === B.AIR).length;
+  const netherrack = MINECRAFT_BLOCK_TO_RUNTIME_ID["minecraft:netherrack"];
+  assert.ok(air > 0, "Nether generation must retain open cave space");
+  assert.ok(first.some(id => id === netherrack), "Nether cave carving must preserve solid host terrain");
+  assert.ok(first.every(id => Number.isInteger(id) && id >= 0 && id <= 65535),
+    "Nether cave and ore output must remain within the chunk block-state storage range");
+});

@@ -9,6 +9,7 @@ import { createStructureGenerator } from "./mc263/structures/index.js";
 import { createPlacer } from "./mc263/structures/place.js";
 import { minecraft263NetherTemplate } from "./mc263/nether-structure-templates.js";
 import { minecraft263NetherJson } from "./mc263/nether-data.js";
+import { minecraft263StructureJson } from "./mc263/nether-structure-resources.js";
 import { MINECRAFT_BLOCK_TO_RUNTIME_ID, minecraftBlockVariantId } from "../../shared/minecraft-block-runtime.js";
 
 const VANILLA_NETHER_HEIGHT = 256;
@@ -20,7 +21,16 @@ const MAX_SEED_CONTEXTS = 2;
 function makeLoader() {
   return {
     json(path) {
-      return minecraft263NetherJson(path);
+      // Structure sets, structure definitions, processor lists and biome tags
+      // live in the dedicated 482-entry structure registry. Terrain, noise,
+      // carver and biome JSON stays in the Nether worldgen registry.
+      const structurePath = path.startsWith("minecraft/") ? path.slice("minecraft/".length) : path;
+      try {
+        return minecraft263StructureJson(structurePath);
+      } catch (error) {
+        if (!String(error).includes("Missing bundled Minecraft 26.3 structure resource:")) throw error;
+        return minecraft263NetherJson(path);
+      }
     },
   };
 }

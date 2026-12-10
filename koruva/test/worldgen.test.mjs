@@ -448,6 +448,31 @@ test("v12 generates deterministic 26.3-style overworld ores with mapped height b
     "main common ores should occur in a normal generated chunk: " + JSON.stringify(counts));
 });
 
+test("v12 cave entrances can reach the surface without removing most surface blocks", () => {
+  const seed = 20261211;
+  const openIds = new Set([
+    B.AIR,
+    MINECRAFT_BLOCK_TO_RUNTIME_ID["minecraft:water"],
+    MINECRAFT_BLOCK_TO_RUNTIME_ID["minecraft:lava"],
+  ].filter(Number.isInteger));
+  let columns = 0;
+  let opened = 0;
+  let connected = 0;
+  for (let cz=-1;cz<=1;cz++) for (let cx=-1;cx<=1;cx++) {
+    const chunk = genV11_128.generateChunk(seed,cx,cz,12);
+    for (let z=0;z<S;z++) for (let x=0;x<S;x++) {
+      const h=genV11_128.heightAt(seed,cx*S+x,cz*S+z);
+      columns++;
+      if(!openIds.has(chunk[idx128(x,h,z)])) continue;
+      opened++;
+      if(openIds.has(chunk[idx128(x,h-1,z)])) connected++;
+    }
+  }
+  assert.ok(opened>0,"v12 should create some density-based surface cave entrances, got "+opened+"/"+columns);
+  assert.ok(opened<columns*0.2,"surface openings should remain selective, got "+opened+"/"+columns);
+  assert.ok(connected>0,"at least one surface opening should connect to underground air/fluid, got "+connected);
+});
+
 test("v10 uses the 26.3 world bounds and limits special caves to their parameter ranges", () => {
   assert.deepEqual(MINECRAFT_263_WORLD_BOUNDS, {
     minY: -64, maxY: 319, height: 384,

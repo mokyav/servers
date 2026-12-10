@@ -30,7 +30,7 @@ export const NON_SURFACE_STRUCTURE_STEPS = Object.freeze({
   trial_chambers: "underground_structures",
 });
 
-function createMinecraft263NetherLoader() {
+export function createMinecraft263NetherLoader() {
   return {
     json(path) {
       // The dimension only needs full structure definitions for its active sets.

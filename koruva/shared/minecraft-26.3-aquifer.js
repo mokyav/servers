@@ -31,8 +31,8 @@ export function createMinecraft263Aquifer({ seed, seaLevel, heightAt, localToSou
 
   // RandomState#create uses Xoroshiro128++ and forks one positional factory.
   const positionalRandom = noises.positionalRandomAt;
-  const sourceY = y => y * 3 - 64;
-  const gameY = y => Math.floor((y + 64) / 3);
+  const sourceY = y => localToSourceY(y);
+  const gameY = y => Math.floor(sourceToLocalY(y));
   const fluidStatus = (level,type) => ({ level, type });
   const globalFluidAt = (x,y,z) =>
     y < Math.min(-54,sourceSeaLevel)

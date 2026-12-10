@@ -18,7 +18,7 @@ const VANILLA_CHUNK_VOLUME = 16 * 16 * VANILLA_NETHER_HEIGHT;
 const NETHER_NOISE_HEIGHT = 128;
 const MAX_SEED_CONTEXTS = 2;
 
-function makeLoader() {
+export function createMinecraft263NetherLoader() {
   return {
     json(path) {
       // Structure sets, structure definitions, processor lists and biome tags
@@ -34,7 +34,7 @@ function makeLoader() {
     },
   };
 }
-const loader = makeLoader();
+const loader = createMinecraft263NetherLoader();
 
 function stateNameToRuntimeId(name) {
   const match = /^(minecraft:[a-z0-9_]+)(?:\[([^\]]+)\])?$/.exec(name);

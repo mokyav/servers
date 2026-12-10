@@ -11,4 +11,8 @@ test("Nether worldgen loader resolves structure and terrain JSON from their own 
   assert.equal(structure.type, "minecraft:jigsaw");
   assert.equal(terrain.default_block, "minecraft:netherrack");
   assert.equal(terrain.default_fluid, "minecraft:lava");
+  assert.equal(loader.json("minecraft/worldgen/structure/abandoned_camp_bamboo_jungle.json").step, "surface_structures");
+  assert.equal(loader.json("minecraft/worldgen/structure/fortress.json").step, "underground_decoration");
+  assert.equal(loader.json("minecraft/worldgen/structure/nether_fossil.json").step, "underground_decoration");
+  assert.equal(loader.json("minecraft/worldgen/structure/trial_chambers.json").step, "underground_structures");
 });

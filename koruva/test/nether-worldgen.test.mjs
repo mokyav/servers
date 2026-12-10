@@ -100,6 +100,56 @@ test("Java 26.3 Nether generation is deterministic, bounded, and resolves every 
   }
 });
 
+test("26.3 Nether terrain remains populated from Y=30 through the upper roof instead of becoming an empty sky", () => {
+  const worldgen = createMinecraft263NetherWorldgen();
+  const seed = 20261210;
+  const lava = id("lava");
+  const bedrock = id("bedrock");
+  const bands = [
+    { name: "Y=30..47", min: 30, max: 47 },
+    { name: "Y=48..63", min: 48, max: 63 },
+    { name: "Y=64..79", min: 64, max: 79 },
+    { name: "Y=80..95", min: 80, max: 95 },
+    { name: "Y=96..111", min: 96, max: 111 },
+    { name: "Y=112..125", min: 112, max: 125 },
+  ];
+  const counts = Object.fromEntries(bands.map(band => [band.name, 0]));
+  const totalColumns = 9 * 16 * 16;
+  const occupiedColumns = Object.fromEntries(bands.map(band => [band.name, 0]));
+
+  // Sample adjacent chunks so a single unusual cave column cannot hide a
+  // vertical density regression. The bands cover the previously empty Y=36..113 range
+  // and the upper roof immediately below randomized bedrock.
+  for (let cz = -1; cz <= 1; cz++) for (let cx = -1; cx <= 1; cx++) {
+    const chunk = worldgen.generateChunk(seed, cx, cz);
+    for (const band of bands) {
+      for (let z = 0; z < 16; z++) for (let x = 0; x < 16; x++) {
+        let columnHasTerrain = false;
+        for (let y = band.min; y <= band.max; y++) {
+          const blockId = chunk[y * 256 + z * 16 + x];
+          if (blockId !== 0 && blockId !== lava && blockId !== bedrock) {
+            counts[band.name]++;
+            columnHasTerrain = true;
+          }
+        }
+        if (columnHasTerrain) occupiedColumns[band.name]++;
+      }
+    }
+  }
+
+  for (const band of bands) {
+    const cells = totalColumns * (band.max - band.min + 1);
+    assert.ok(
+      counts[band.name] > cells * 0.02,
+      `${band.name} must contain distributed Nether terrain, got ${counts[band.name]} / ${cells} solid cells`,
+    );
+    assert.ok(
+      occupiedColumns[band.name] > totalColumns * 0.5,
+      `more than half the columns in ${band.name} must intersect terrain, got ${occupiedColumns[band.name]} / ${totalColumns}`,
+    );
+  }
+});
+
 test("Nether biome lookup returns only one of the five vanilla biome registry entries", () => {
   const worldgen = createMinecraft263NetherWorldgen();
   for (let z = -4096; z <= 4096; z += 256) {

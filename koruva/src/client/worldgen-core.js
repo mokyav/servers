@@ -2116,6 +2116,12 @@ export function createDimensionWorldgen({ blocks: B, blockIds = {}, chunkSize: S
         data[idx(x, y, z)] = id;
       }
     }
+    generateMinecraft263NetherOres({
+      data, chunkX: cx, chunkZ: cz, seed, chunkSize: S, worldHeight: H, blockIds,
+      sourceToLocalY: sourceY => sourceY / 2,
+      localToSourceY: localY => localY * 2,
+      biomeAt: (worldSeed, x, z) => netherBiome(worldSeed, x, z),
+    });
     addNetherStructures(data, seed, ox, oz);
     return data;
   }

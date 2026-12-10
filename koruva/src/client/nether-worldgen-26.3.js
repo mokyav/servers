@@ -5,6 +5,9 @@
 // Vanilla Nether chunks are 256 blocks tall; this game stores the 0..127 noise range.
 import { createChunkGenerator } from "./mc263/chunkgen.js";
 import { createDecorator } from "./mc263/decorate.js";
+import { createStructureGenerator } from "./mc263/structures/index.js";
+import { createPlacer } from "./mc263/structures/place.js";
+import { minecraft263NetherTemplate } from "./mc263/nether-structure-templates.js";
 import { minecraft263NetherJson } from "./mc263/nether-data.js";
 import { MINECRAFT_BLOCK_TO_RUNTIME_ID, minecraftBlockVariantId } from "../../shared/minecraft-block-runtime.js";
 
@@ -51,12 +54,23 @@ function createSeedContext(seed) {
       || chunkGenerator.gen.genDepth !== NETHER_NOISE_HEIGHT) {
     throw new Error("Minecraft 26.3 Nether dimension/noise bounds do not match 0..255 / 0..127");
   }
+  const structureGenerator = createStructureGenerator({
+    seed: chunkGenerator.gen.seed,
+    loader,
+    generator: chunkGenerator.gen,
+    biomeSource: chunkGenerator.biomes,
+    templates: minecraft263NetherTemplate,
+    dimension: "nether",
+  });
   const decorator = createDecorator(chunkGenerator, loader, {
     mode: "shared",
     cacheChunks: 64,
     hot: 8,
     finalsCache: 64,
   });
+  const structurePlacer = createPlacer(structureGenerator, decorator.B);
+  // Rebuild the empty proto-chunk store with the structure beardifier enabled before generating any chunk.
+  decorator.setStructures({ sg: structureGenerator, placer: structurePlacer });
   const stateIdCache = new Map();
   function runtimeIdsFor(states) {
     let ids = stateIdCache.get(states);

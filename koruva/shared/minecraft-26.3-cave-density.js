@@ -364,6 +364,7 @@ export function createMinecraft263CaveNoises(worldSeed) {
     try {
       return {
         mainDensity:mainDensity(x,y,z,terrainDensity),
+        entranceDensity:entrances(x,y,z),
         noodle:noodleInputs(x,y,z),
       };
     } finally {

@@ -5,6 +5,9 @@
 // Vanilla Nether chunks are 256 blocks tall; this game stores the 0..127 noise range.
 import { createChunkGenerator } from "./mc263/chunkgen.js";
 import { createDecorator } from "./mc263/decorate.js";
+import { createStructureGenerator } from "./mc263/structures/index.js";
+import { createPlacer } from "./mc263/structures/place.js";
+import { minecraft263NetherStructureTemplate } from "./mc263/nether-structure-templates.js";
 import { minecraft263NetherJson } from "./mc263/nether-data.js";
 import { MINECRAFT_BLOCK_TO_RUNTIME_ID, minecraftBlockVariantId } from "../../shared/minecraft-block-runtime.js";
 
@@ -57,6 +60,19 @@ function createSeedContext(seed) {
     hot: 8,
     finalsCache: 64,
   });
+  // Wire the complete vanilla structure pipeline into the same decoration region:
+  // bastion remnants use the 60 template pools, fortresses use code-built pieces,
+  // Nether fossils and ruined portals use the 194 bundled NBT templates.
+  const structures = createStructureGenerator({
+    seed: BigInt(Math.trunc(seed)),
+    loader: { json: minecraft263NetherJson },
+    generator: chunkGenerator.gen,
+    biomeSource: chunkGenerator.biomes,
+    templates: minecraft263NetherStructureTemplate,
+    dimension: "nether",
+  });
+  const placer = createPlacer(structures, decorator.B);
+  decorator.setStructures({ sg: structures, placer });
   const stateIdCache = new Map();
   function runtimeIdsFor(states) {
     let ids = stateIdCache.get(states);
@@ -100,6 +116,7 @@ function createSeedContext(seed) {
   return {
     generateChunk,
     biomeAt,
+    structureStarts(cx, cz) { return structures.startsInChunk(cx, cz).map(start => start.structure); },
     cacheSizes() {
       return {
         baseChunks: decorator.world?.chunks?.size ?? 0,

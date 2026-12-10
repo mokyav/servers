@@ -891,8 +891,10 @@ export function createWorldgen({ blocks: B, blockIds = {}, chunkSize: S, chunkVo
       return lerp(tz, z0, z1);
     };
     const squeeze = value => {
-      const v = Math.max(-1, Math.min(1, value));
-      return v / 2 - (v * v * v) / 24;
+      const v = Math.fround(Math.max(-1, Math.min(1, value)));
+      const half = Math.fround(v / 2);
+      const cube = Math.fround(Math.fround(v * v) * v);
+      return Math.fround(half - Math.fround(cube / 24));
     };
 
     for (let z = 0; z < S; z++) for (let x = 0; x < S; x++) {

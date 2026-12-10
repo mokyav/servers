@@ -1719,7 +1719,8 @@ export function createWorldgen({ blocks: B, blockIds = {}, chunkSize: S, chunkVo
         localToSourceY: sourceYFromLocalV12,
         biomeAt: (worldSeed, x, z) => biomeAt(worldSeed, x, z, version),
         caveBiomeAt: (worldSeed, x, y, z) => caveBiomeAtV12(worldSeed, x, y, z),
-        surfaceHeightAt: (worldSeed, x, z) => heightAt(worldSeed, x, z),
+        // OCEAN_FLOOR_WG returns the first free Y above the top solid block.
+        surfaceHeightAt: (worldSeed, x, z) => heightAt(worldSeed, x, z) + 1,
       });
     } else if (version >= 6) {
       generateOreVeinsV4(data, ox, oz, seed, cx, cz, surfaceHeights, caveAt, {
@@ -2253,8 +2254,8 @@ export function createDimensionWorldgen({ blocks: B, blockIds = {}, chunkSize: S
       sourceToLocalY: sourceY => sourceY,
       localToSourceY: localY => localY,
       biomeAt: (worldSeed, x, z) => netherBiome(worldSeed, x, z),
-      surfaceHeightAt: (worldSeed, x, z) =>
-        H - 7 - Math.floor(fbm(worldSeed + 3107, x / 95, z / 95, 3) * 7),
+      // Nether's top bedrock is included in OCEAN_FLOOR_WG.
+      surfaceHeightAt: () => H,
     });
     addNetherStructures(data, seed, ox, oz);
     return data;

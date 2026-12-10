@@ -288,7 +288,7 @@ function placeScatteredFeature({data,view,blockIds,config,random,centerX,centerY
     const y=centerY+offset();
     const z=centerZ+offset();
     if(!view.inChunk(x,y,z)) continue;
-    const sourceY=localToSourceY(y);
+    const sourceY=Math.round(localToSourceY(y));
     for(const rawTarget of config.targets) {
       const target={...rawTarget,discard:config.discard,sourceY};
       if(canPlaceTarget({data,view,blockIds,target,random,x,y,z})) {
